@@ -14,6 +14,11 @@ public final class CalledClips {
     /** On its knees while he laughs and sinks (from {@link TollerClip#wonRings} to the end of his sinking), and up again. */
     public static final int KNEEL_TICKS = 120;
 
+    /** The same in the act he wins in: act one's last toll dies away to a slower beat. */
+    public static int kneels(TollerAct act) {
+        return act == TollerAct.ONE ? (int) Math.round(TollerClip.WON.lasts() - TollerClip.WON.after(TollerClip.WON.wonRings())) + TollerClip.SINK.lasts() : KNEEL_TICKS;
+    }
+
     public static final VillagerAnimations.State SNAP = add("called_snap", false), WALK = add("called_walk", true),
             /** Both together, for as long as a defender holds it back: the one behind and the called one ({@code tools/toller/hold}). */
             HOLD = add("called_hold", true), STRUGGLE = add("called_struggle", true),

@@ -202,11 +202,17 @@ public final class TollerRaid {
         BlockPos to = walk.goal(level);
         if (start == null || to == null) return null;
         BlockPos at = start.at();
-        float yaw = (float) (Mth.atan2(to.getZ() - at.getZ(), to.getX() - at.getX()) * Mth.RAD_TO_DEG) - 90;
+        float yaw = TollerWalk.facing(at, to);
         toller.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, yaw, 0);
         toller.setYHeadRot(yaw);
         toller.setYBodyRot(yaw);
         return begin(level, village, toller, start.way(), to, stage) ? toller : null;
+    }
+
+    /** His arrival is filmed for that player just now, however far off. */
+    public static boolean isSeenArrivingBy(net.minecraft.world.entity.player.Player player) {
+        for (Toller toller : NOW.values()) if (toller.level() == player.level() && toller.isSeenArrivingBy(player)) return true;
+        return false;
     }
 
     /** The same with one who stands where he is to rise already. */
@@ -228,6 +234,7 @@ public final class TollerRaid {
         TollerClip opens = memory.opens(stage, random.nextDouble());
         toller.remembers(memory.rises(Math.toDegrees(Math.atan2(toller.getX() - to.getX(), toller.getZ() - to.getZ())), random.nextDouble()), memory.torn(), opens);
         toller.play(village, raid);
+        toller.isSeenBy(RaidMessages.playersNear(village, level));
         if (!level.addFreshEntity(toller)) return false;
         rains(level, memory.brings(stage, random.nextDouble()));
         NOW.put(village.getVillageId(), toller);
@@ -590,9 +597,9 @@ public final class TollerRaid {
         return TollerRules.step(toWin);
     }
 
-    /** The same for the act he is in, in blocks a second: a beat is shorter in the second. */
+    /** The same for the act he is in, in blocks a second: each has a beat of its own. */
     public double pace(TollerAct act) {
-        return act.isChained() ? secondStep * TollerAct.ONE.beat() / act.beat() : step();
+        return (act.isChained() ? secondStep : step()) * 20.0 / act.beat();
     }
 
     /** He sets off with the bell on its chain, so many blocks from the village's bell. */

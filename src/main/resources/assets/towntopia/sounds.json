@@ -280,6 +280,8 @@
   "toller_ground_note": { "subtitle": "subtitles.dynamicvillages.toller_ground_note", "sounds": [ { "name": "towntopia:toller/ground_note", "attenuation_distance": 32 } ] },
   "toller_wave": { "subtitle": "subtitles.dynamicvillages.toller_wave", "sounds": [ { "name": "towntopia:toller/wave", "attenuation_distance": 32 } ] },
   "toller_step": { "subtitle": "subtitles.dynamicvillages.toller_step", "sounds": [ "towntopia:toller/step1", "towntopia:toller/step2" ] },
+  "toller_footstep": { "subtitle": "subtitles.dynamicvillages.toller_footstep", "sounds": [ "towntopia:toller/footstep" ] },
+  "toller_climb": { "subtitle": "subtitles.dynamicvillages.toller_climb", "sounds": [ { "name": "towntopia:toller/climb_out", "attenuation_distance": 32 } ] },
   "toller_staff": { "subtitle": "subtitles.dynamicvillages.toller_staff", "sounds": [ "towntopia:toller/staff1", "towntopia:toller/staff2" ] },
   "toller_drag": { "sounds": [ "towntopia:toller/drag" ] },
   "toller_earth": { "subtitle": "subtitles.dynamicvillages.toller_earth", "sounds": [ { "name": "minecraft:dig/gravel1", "pitch": 0.55 }, { "name": "minecraft:dig/gravel2", "pitch": 0.55 }, { "name": "minecraft:dig/gravel3", "pitch": 0.5 }, { "name": "minecraft:dig/gravel4", "pitch": 0.6 } ] },
@@ -308,7 +310,7 @@
   "risen_swing": { "subtitle": "subtitles.dynamicvillages.risen_swing", "sounds": [ { "name": "minecraft:entity.player.attack.sweep", "type": "event", "pitch": 0.75 } ] },
   "risen_earth": { "subtitle": "subtitles.dynamicvillages.risen_earth", "sounds": [ { "name": "minecraft:dig/gravel1", "pitch": 0.6 }, { "name": "minecraft:dig/gravel2", "pitch": 0.6 }, { "name": "minecraft:dig/gravel3", "pitch": 0.6 }, { "name": "minecraft:dig/gravel4", "pitch": 0.6 } ] },
   "risen_bones": { "subtitle": "subtitles.dynamicvillages.risen_bones", "sounds": [ { "name": "minecraft:mob/skeleton/hurt1", "pitch": 0.7, "volume": 0.8 }, { "name": "minecraft:mob/skeleton/hurt3", "pitch": 0.7, "volume": 0.8 } ] },
-  "toller_march": { "sounds": [ { "name": "towntopia:toller/march_drum", "stream": true } ] },
+  "toller_march": { "sounds": [ { "name": "towntopia:toller/procession_drum", "stream": true } ] },
   "toller_ending_won": { "sounds": [ { "name": "towntopia:toller/ending_won", "stream": true } ] },
   "toller_ending_lost": { "sounds": [ { "name": "towntopia:toller/ending_lost", "stream": true } ] },
   "villager_snore": {

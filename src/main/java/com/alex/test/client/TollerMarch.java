@@ -34,7 +34,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * The music of the Toller's march. The server says when beat one was ({@link Toller#firstBeat}) and every step he takes is on a
  * beat counted from it; the music is kept to the same count, so the drum is his footfall. Parts come and go with what he
- * does. Under the slider for hostile creatures; one march at a time.
+ * does. Under the slider for hostile creatures; one march at a time. Act one is the musician's (stereo), the rest is our own.
  */
 @EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class TollerMarch extends AbstractTickableSoundInstance {
@@ -58,11 +58,16 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
     private static final int HUSH = 14, BACK = 40, SEEN_AFTER = 40;
 
     @Nullable private static TollerMarch playing;
+    /** For comparing (/vtest toller music): our old act one instead of the musician's, and the musician's drum and dread in act three. */
+    private record Choice(boolean oldFirst, boolean newThird) {}
+    private static volatile Choice wanted = new Choice(false, false);
 
     private final Toller toller;
     private final long firstBeat, askedAt;
-    private final int samples;
+    /** Of the whole round, one for each channel. */
+    private final int frames;
     private final TollerAct act;
+    private final Choice choice = wanted;
     private double ticksThen;
     private long lastTick;
     private boolean wasMute;
@@ -77,13 +82,27 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         this.toller = toller;
         this.firstBeat = toller.firstBeat();
         this.act = toller.act();
-        this.samples = act.beats(BEATS) * TollerMarchStream.RATE / 20;
+        // Act three goes twice as fast as act one: the musician's round is two of ours there.
+        this.frames = framesOf(isNewThird() ? 2 * BEATS : BEATS);
         this.askedAt = System.nanoTime();
         this.ticksThen = beat();
         this.lastTick = askedAt;
         this.relative = true;
         this.attenuation = SoundInstance.Attenuation.NONE;
         this.volume = 0;
+    }
+
+    private boolean isNewThird() {
+        return act == TollerAct.THREE && choice.newThird;
+    }
+
+    private int framesOf(int beats) {
+        return act.beats(beats) * TollerMarchStream.RATE / 20;
+    }
+
+    /** The musician's music or ours, in act one or in act three. When the game starts, act one has the musician's and act three ours. The march begins anew with the next tick; any thread. */
+    public static void choose(boolean third, boolean musicians) {
+        wanted = third ? new Choice(wanted.oldFirst, musicians) : new Choice(!musicians, wanted.newThird);
     }
 
     /** Once a tick for every Toller in sight. */
@@ -93,9 +112,10 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         Minecraft mc = Minecraft.getInstance();
         // Turned away at the door (no sound at all, or no room for one more): it never ticks, and would be waited for for good.
         boolean never = now != null && now.age == 0 && System.nanoTime() - now.askedAt > NEVER_CAME;
-        if (now != null && !now.isStopped() && !never && (now.age < SEEN_AFTER || mc.getSoundManager().isActive(now))) return;
+        boolean same = now != null && now.choice.equals(wanted);
+        if (same && !now.isStopped() && !never && (now.age < SEEN_AFTER || mc.getSoundManager().isActive(now))) return;
         // A slider at zero: asked again only now and then.
-        if (now != null && toller.tickCount % SEEN_AFTER != 0 && !now.isStopped()) return;
+        if (same && toller.tickCount % SEEN_AFTER != 0 && !now.isStopped()) return;
         if (now != null) now.stop();
         playing = new TollerMarch(toller);
         mc.getSoundManager().play(playing);
@@ -116,8 +136,7 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
 
     /** How loud his music is for the player here: 0 to 1. */
     static float loudness(Toller toller) {
-        Minecraft mc = Minecraft.getInstance();
-        double share = mc.player == null ? 0 : Mth.clamp((FAR - mc.player.distanceTo(toller)) / (FAR - NEAR), 0, 1);
+        double share = Mth.clamp((FAR - TollerSight.away(toller)) / (FAR - NEAR), 0, 1);
         return (float) (share * share);
     }
 
@@ -155,7 +174,7 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
             return;
         }
         // Before his winning toll he walks no more, but the drum and the dread swell up to it.
-        boolean lastToll = toller.show().clip().kin() == TollerClip.WON && toller.tickCount - toller.show().startedAt() < toller.show().clip().wonRings();
+        boolean lastToll = toller.show().clip().kin() == TollerClip.WON && isBeforeLastToll(toller);
         boolean over = toller.isRemoved() || toller.firstBeat() != firstBeat && !lastToll;
         if (over && volume <= 0.01F) {
             ends();
@@ -167,6 +186,11 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         volume = wanted < volume && !over ? Math.max(wanted, volume - 0.3F) : Mth.approach(volume, wanted, 0.04F);
         if (volume > 0.2F && age % 60 == 1) mc.getMusicManager().stopPlaying();
         keepStep(now);
+    }
+
+    private static boolean isBeforeLastToll(Toller toller) {
+        TollerClip clip = toller.show().clip();
+        return toller.tickCount - toller.show().startedAt() < clip.after(clip.wonRings());
     }
 
     /**
@@ -189,7 +213,7 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
             case SINK, RISE -> new float[] {0.6F, 0, 0, 0.8F};
             case CLANG, CLANG_PERFECT -> new float[] {0.7F, 0.2F * strings, 0, 0};
             // The march is over and an ending of its own follows (TollerSight): at his last toll, or with the last crack.
-            case WON -> toller.tickCount - toller.show().startedAt() < clip.wonRings() ? new float[] {1, 0.35F * strings, 0, 1} : new float[4];
+            case WON -> isBeforeLastToll(toller) ? new float[] {1, 0.35F * strings, 0, 1} : new float[4];
             case BEATEN -> new float[4];
             case THIRD_KNEEL, THIRD_KNELT, THIRD_SHATTER -> new float[4];
             // Act three: he stands at the bell, and the march goes on without a step.
@@ -248,34 +272,52 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
     @Override
     public CompletableFuture<AudioStream> getStream(SoundBufferLibrary buffers, Sound sound, boolean looping) {
         CompletableFuture<?>[] opening = new CompletableFuture<?>[PARTS.length + CHOIR];
-        short[][] parts = new short[opening.length][];
-        // Acts two and three have the same four, faster.
-        String two = act == TollerAct.THREE ? "3_" : act == TollerAct.TWO ? "2_" : "_";
+        TollerMarchStream.Part[] parts = new TollerMarchStream.Part[opening.length];
+        // Every act has the same four and its own choir, each at its own speed.
+        String march = act == TollerAct.THREE ? "march3_" : act == TollerAct.TWO ? "march2_" : choice.oldFirst ? "march50_" : "procession_";
+        String choir = act == TollerAct.THREE ? "choir3_" : act == TollerAct.TWO ? "choir2_" : "choir_";
         for (int i = 0; i < opening.length; i++) {
             int part = i;
-            String name = "sounds/toller/" + (i < PARTS.length ? "march" + two + PARTS[i] : "choir" + two + (i - PARTS.length + 1));
+            boolean isNew = isNewThird() && (i == 0 || i == 3);
+            int lasts = isNew ? frames : framesOf(BEATS);
+            String name = "sounds/toller/" + (i < PARTS.length ? (isNew ? "procession_" : march) + PARTS[i] : choir + (i - PARTS.length + 1));
             opening[i] = buffers.getStream(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name + ".ogg"), false)
-                    .thenAccept(from -> parts[part] = readAll(from, samples));
+                    .thenAccept(from -> parts[part] = readAll(name, from, lasts));
         }
         return CompletableFuture.allOf(opening).thenApply(done -> {
-            TollerMarchStream mixed = new TollerMarchStream(parts, gains, this::heard);
+            TollerMarchStream mixed = new TollerMarchStream(parts, frames, gains, this::heard);
             stream = mixed;
             return mixed;
         });
     }
 
-    private static short[] readAll(AudioStream from, int samples) {
-        short[] all = new short[samples];
+    /** The whole file, as many frames as the round has: the beat comes from the game, so a file that is too short is filled up with silence and one too long is cut. */
+    static TollerMarchStream.Part readAll(String name, AudioStream from, int frames) {
+        int channels = Math.min(2, from.getFormat().getChannels());
+        short[] all = new short[frames * channels];
+        // So much (a hundredth of a second) more or less is nothing to speak of.
+        int little = channels * TollerMarchStream.RATE / 100;
         int[] count = {0};
         FloatConsumer into = value -> {
-            if (count[0] < samples) all[count[0]++] = (short) (Mth.clamp(value, -1, 1) * 32767);
+            if (count[0] < all.length) all[count[0]] = (short) (Mth.clamp(value, -1, 1) * 32767);
+            count[0]++;
         };
         try (AudioStream open = from) {
             FloatSampleSource source = (FloatSampleSource) open;
-            while (count[0] < samples && source.readChunk(into)) { }
+            while (count[0] <= all.length + little && source.readChunk(into)) { }
         } catch (IOException e) {
             DynamicVillages.LOGGER.warn("Could not read the Toller's march: {}", e.toString());
         }
-        return all;
+        if (count[0] != all.length) {
+            int has = Math.min(count[0], all.length) / channels, soft = Math.min(TollerMarchStream.RATE / 200, has / 2);
+            // No click where it is cut or ends too early.
+            for (int i = 0; i < soft; i++) for (int c = 0; c < channels; c++) {
+                all[i * channels + c] = (short) (all[i * channels + c] * i / soft);
+                all[(has - 1 - i) * channels + c] = (short) (all[(has - 1 - i) * channels + c] * i / soft);
+            }
+            if (Math.abs(count[0] - all.length) > little)
+                DynamicVillages.LOGGER.warn("{} is not as long as the Toller's march: {} s are needed", name, frames / (float) TollerMarchStream.RATE);
+        }
+        return new TollerMarchStream.Part(all, channels == 2);
     }
 }

@@ -53,16 +53,24 @@ class TollerRulesTest {
 
     @Test
     void blowsDoLittleUntilTheBellIsStruck() {
-        assertEquals(0.5F, TollerRules.hurt(10, -1, false, false), 1e-6F);
-        assertEquals(1.0F, TollerRules.hurt(10, -1, false, true), 1e-6F);
-        assertEquals(10, TollerRules.hurt(10, 0, false, false), 1e-6F);
-        assertEquals(20, TollerRules.hurt(10, 59, false, true), 1e-6F);
-        assertEquals(1.0F, TollerRules.hurt(10, 60, false, true), 1e-6F);
+        assertEquals(0.5F, TollerRules.hurt(10, -1, TollerRules.STAGGER, false), 1e-6F);
+        assertEquals(1.0F, TollerRules.hurt(10, -1, TollerRules.STAGGER, true), 1e-6F);
+        assertEquals(10, TollerRules.hurt(10, 0, TollerRules.STAGGER, false), 1e-6F);
+        assertEquals(20, TollerRules.hurt(10, 59, TollerRules.STAGGER, true), 1e-6F);
+        assertEquals(1.0F, TollerRules.hurt(10, 60, TollerRules.STAGGER, true), 1e-6F);
     }
 
     @Test
     void aPerfectNoteLeavesFiveSeconds() {
-        assertEquals(20, TollerRules.hurt(10, 99, true, true), 1e-6F);
-        assertEquals(1.0F, TollerRules.hurt(10, 100, true, true), 1e-6F);
+        assertEquals(20, TollerRules.hurt(10, 99, TollerRules.STAGGER_PERFECT, true), 1e-6F);
+        assertEquals(1.0F, TollerRules.hurt(10, 100, TollerRules.STAGGER_PERFECT, true), 1e-6F);
+    }
+
+    @Test
+    void heIsOpenAsLongAsHeIsSeenToReel() {
+        for (boolean perfect : new boolean[] {false, true}) {
+            assertEquals((perfect ? TollerClip.CLANG_PERFECT : TollerClip.CLANG).lasts(), TollerRules.reels(TollerAct.ONE, perfect));
+            for (TollerAct act : new TollerAct[] {TollerAct.TWO, TollerAct.THREE}) assertEquals(perfect ? 100 : 60, TollerRules.reels(act, perfect));
+        }
     }
 }

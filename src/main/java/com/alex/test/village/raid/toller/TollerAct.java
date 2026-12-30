@@ -2,21 +2,30 @@ package com.alex.test.village.raid.toller;
 
 /**
  * The acts of the fight, each with a beat of its own: everything he does begins on one and lasts whole ones, and so does the music.
- * Another tempo is one number here and a new bake of that act's clips. A clip knows its act ({@link TollerClip#act}), so a player's
+ * Another tempo is one number here: the clips are played to it ({@link TollerTempo}). A clip knows its act ({@link TollerClip#act}), so a player's
  * game hears of both in one word. No Minecraft in here, so it is tested.
  */
 public enum TollerAct implements TollerWindow {
-    /** The bell hangs from his staff: 60 beats a minute. */
-    ONE(20, 20),
+    /** The bell hangs from his staff: 50 beats a minute, the music's own. Its clips were made for 60 ({@link #drawn}). */
+    ONE(24, 20, 20),
     /** It has torn off and he swings it by its chain: 80 beats a minute. */
-    TWO(15, 21),
+    TWO(15, 15, 21),
     /** He stands at the village's own bell and tolls that one: 100 beats a minute. */
-    THREE(12, 17);
+    THREE(12, 12, 17);
 
-    private final int beat, stopsAt;
+    /** Ticks between the blow of the slowest line still allowed for and the end of the opening. */
+    private static final int SPARE = TollClock.MOST_DELAY_MS / 50;
 
-    TollerAct(int beat, int stopsAt) {
+    private final int beat, drawn, stopsAt;
+    private final TollerTempo tempo;
+
+    /** {@code beat}: ticks a beat. {@code drawn}: ticks of a clip that are one. */
+    TollerAct(int beat, int drawn, int stopsAt) {
         this.beat = beat;
+        this.drawn = drawn;
+        // A toll: slower up to the opening, which begins on a beat and is as long as ever, and slower again once the bell has rung.
+        int opens = 2 * beat, rings = opens + drawn + SPARE;
+        this.tempo = beat == drawn ? TollerTempo.PLAIN : new TollerTempo(0, 0, opens, 2 * drawn, rings, 3 * drawn + SPARE, 4 * beat, 4 * drawn);
         this.stopsAt = stopsAt;
     }
 
@@ -35,22 +44,38 @@ public enum TollerAct implements TollerWindow {
         return count * beat;
     }
 
-    /** A toll is four beats long. */
+    /** So many beats in ticks of a clip: all that is counted along a clip goes by this one. */
+    public int drawn(int count) {
+        return count * drawn;
+    }
+
+    /** How fast its clips are played, on the whole. */
+    public double speed() {
+        return (double) drawn / beat;
+    }
+
+    /** How a toll's clip is played. */
+    @Override
+    public TollerTempo tempo() {
+        return tempo;
+    }
+
+    /** A toll is four beats long (clip time). */
     public int length() {
-        return beats(4);
+        return drawn(4);
     }
 
     /** Clip times: the bell hangs open to a blow from here until {@link #closes}; until {@link #perfectUntil} the blow is perfect. */
     public int opens() {
-        return beats(2);
+        return drawn(2);
     }
 
     public double perfectUntil() {
-        return opens() + beat / 4.0;
+        return opens() + drawn / 4.0;
     }
 
     public int closes() {
-        return beats(3);
+        return drawn(3);
     }
 
     @Override

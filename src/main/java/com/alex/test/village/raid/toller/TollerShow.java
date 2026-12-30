@@ -161,8 +161,7 @@ public final class TollerShow {
     public double clipTime(double now) {
         TollerClip clip = clip();
         double elapsed = elapsed(now);
-        if (clip.isToll()) elapsed = TollClock.clipTime(clip.window(), elapsed, first);
-        return clip.loops() ? elapsed % clip.ticks() : Math.min(clip.ticks(), elapsed);
+        return clip.isToll() ? Math.min(clip.ticks(), TollClock.clipTime(clip.window(), elapsed, first)) : clip.at(elapsed);
     }
 
     private boolean isShoving(double now) {

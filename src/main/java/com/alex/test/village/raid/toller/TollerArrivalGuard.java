@@ -7,7 +7,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 
-/** While he climbs out of the ground no player near him is hurt: they may be watching it through a camera. */
+/** While he climbs out of the ground no player near him is hurt, nor who sees it from further off: they may be watching it through a camera. */
 @EventBusSubscriber
 public final class TollerArrivalGuard {
 

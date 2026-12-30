@@ -113,15 +113,15 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     private static final int TURNED_BY = 20;
     /** The nearest village this near hears his toll. */
     private static final int HEARD = 32;
-    /** His arrival is a camera shot for players this near (blocks), and nobody there is hurt meanwhile. */
-    public static final int ARRIVAL_SEEN = 40;
+    /** Players this near (blocks) see what is filmed of him, and nobody there is hurt meanwhile. His arrival is seen by everybody in the village, as far as that. */
+    public static final int ARRIVAL_SEEN = 40, ARRIVAL_FAR = 150;
     /** Nobody strikes the bell by hand from further off, and his staff pushes nobody there (blocks). */
     private static final double BLOW_FAR = 12;
     /** Somebody thrown back comes down within so many blocks. */
     private static final double FLIES = 4.5;
     /** This young (ticks) on a screen he has just come into sight there. */
     private static final int JUST_SEEN = 5;
-    /** Blocks a tick his feet are made for ("walk" goes 20.8 pixels in 40 ticks, "chain_walk" 25.6 in 30). */
+    /** Blocks a tick his feet are made for ("walk" goes 20.8 pixels in 40 ticks of its clip, "chain_walk" 25.6 in 30). */
     private static final double PACE = 0.0325, PACE_TWO = 0.0533;
     /** Where he lets go of his staff (blocks to his right, ahead; tools/toller TollerBroken.STAFF_X, STAFF_Z). */
     private static final double STAFF_RIGHT = 12.5 / 16, STAFF_AHEAD = 0.5;
@@ -151,6 +151,9 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     private int knockedAt;
     /** Until this age nobody near is hurt: the camera shot of his arrival, and a moment to look round after it. */
     private int guardsUntil;
+    /** Who sees his arrival from further off, and until when they are kept safe as well. Not saved: a world loaded again shows no film. */
+    private final Set<UUID> filmed = new HashSet<>();
+    private int filmedUntil;
     @Nullable private TollerWalk way;
     @Nullable private TollerPace march;
     private final TollerCalling calling = new TollerCalling(this);
@@ -446,8 +449,23 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     void arrive(boolean quick) {
         entityData.set(DATA_FOG, true);
         // No shot of the short one, so nothing to be kept safe from.
-        guardsUntil = quick ? 0 : tickCount + TollerClip.CLIMB.ticks() + TollerAct.ONE.beats(2);
+        guardsUntil = quick ? 0 : tickCount + TollerClip.CLIMB.lasts() + TollerAct.ONE.beats(2);
         begin(quick ? TollerClip.RISE : TollerClip.CLIMB, false);
+    }
+
+    /** These players are to see his arrival wherever they stand. Called before he is in the world: their game has to know it when he appears. */
+    public void isSeenBy(List<ServerPlayer> players) {
+        for (ServerPlayer player : players) {
+            if (player.distanceTo(this) > ARRIVAL_FAR) continue;
+            filmed.add(player.getUUID());
+            PacketDistributor.sendToPlayer(player, new TollerPayloads.Film(getId()));
+        }
+        filmedUntil = guardsUntil;
+    }
+
+    /** He is just climbing out, and this player may be watching it from far off. */
+    public boolean isSeenArrivingBy(Player player) {
+        return tickCount < filmedUntil && filmed.contains(player.getUUID()) && (clip() == TollerClip.CLIMB || isAt(TollerClip.IDLE));
     }
 
     /** Arrives and marches on {@code to}, until one side has won. */
@@ -473,7 +491,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
 
     /** Nobody near is hurt while he climbs out, while his bell tears off or bursts, or while he goes as the winner: some of them see it through a camera and cannot help themselves. */
     public static boolean isArrivingNear(Player player) {
-        return !player.level().getEntitiesOfClass(Toller.class, player.getBoundingBox().inflate(ARRIVAL_SEEN),
+        return TollerRaid.isSeenArrivingBy(player) || !player.level().getEntitiesOfClass(Toller.class, player.getBoundingBox().inflate(ARRIVAL_SEEN),
                 one -> one.tickCount < one.guardsUntil && (one.clip() == TollerClip.CLIMB || one.clip().isTear() || one.isAt(TollerClip.IDLE)
                         || one.clip() == TollerClip.THIRD_SHATTER || one.raid != null && one.raid.isOver() && (one.isAt(TollerClip.WON) || one.clip().isInGround() || one.clip().kin() == TollerClip.SINK))).isEmpty();
     }
@@ -499,7 +517,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** After a CLANG, while whole blows get through to him: ticks left of it. 0: swords do nothing worth the swing. Server only. */
     public int reelsFor() {
         if (clangAt == 0 || raid == null || raid.isOver() || !raid.goesFurther() || clip().isTear() || clip().isKnelt() || clip().isInGround()) return 0;
-        return (int) Math.max(0, clangAt + (clangPerfect ? TollerRules.STAGGER_PERFECT : TollerRules.STAGGER) - level().getGameTime());
+        return (int) Math.max(0, clangAt + TollerRules.reels(act(), clangPerfect) - level().getGameTime());
     }
 
     /** A bell of the village has rung: one true note, and the Hush is broken. */
@@ -592,7 +610,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         double dx = getX() - xo, dy = getY() - yo, dz = getZ() - zo, gone = Math.sqrt(dx * dx + dz * dz);
         boolean carried = gone > 1 || Math.abs(dy) > 1.5;
         paceBefore = pace;
-        if (!carried) pace += ((float) Mth.clamp(gone / (show.clip().act().isChained() ? PACE_TWO : PACE), 0, 1.2) - pace) * 0.25F;
+        if (!carried) pace += ((float) Mth.clamp(gone / (show.clip().act().isChained() ? PACE_TWO : PACE * show.clip().act().speed()), 0, 1.2) - pace) * 0.25F;
         duckBefore = duck;
         duck = Mth.approach(duck, show.clip().kin() == TollerClip.WALK && !isRoomAbove(STANDS) ? 1 : 0, 0.1F);
         climbBefore = climb;
@@ -647,7 +665,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             }
             case WALK -> walk(level);
             case SINK -> {
-                if (since >= clip.ticks()) {
+                if (since >= clip.lasts()) {
                     if (leaves) discard();
                     else if (toBell) comesToBell(level);
                     else if (under) goesBelow(level);
@@ -675,7 +693,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
                 if (since >= TollClock.elapsedAt(act(), act().length(), swing)) afterToll(level);
             }
             case BEATEN -> {
-                if (since >= clip.ticks()) discard();
+                if (since >= clip.lasts()) discard();
             }
             case CHAIN_FALL -> fall(level, since);
             case CHAIN_CATCH -> flings(level, since);
@@ -684,10 +702,10 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             case STRIKE, BOLT -> blow(level, since, clip);
             case WON -> {
                 if (act() == TollerAct.THREE && since == clip.wonRings()) swingsTheirs(level);
-                if (since >= clip.ticks()) leave();
+                if (since >= clip.lasts()) leave();
             }
             case THIRD_KNEEL -> {
-                if (since >= clip.ticks()) {
+                if (since >= clip.lasts()) {
                     if (answered) shatters();
                     else change(TollerClip.THIRD_KNELT, false);
                 }
@@ -697,12 +715,12 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             }
             case THIRD_SHATTER -> {
                 if (since >= TollerClip.BURSTS && raid != null && !raid.isOver()) raid.beaten(level);
-                if (since >= clip.ticks()) discard();
+                if (since >= clip.lasts()) discard();
             }
             default -> {
                 // His own hands do what the fourth wrong note would have done.
                 if (clip == TollerClip.TEAR_OWN && since >= clip.splits() && cracks() < TollerMath.CLANGS) entityData.set(DATA_CRACKS, TollerMath.CLANGS);
-                if (since >= clip.ticks()) next(level);
+                if (since >= clip.lasts()) next(level);
             }
         }
         if (act() == TollerAct.THREE && looksToBell(clip())) setYRot(Mth.approachDegrees(getYRot(), bellYaw, 16));
@@ -714,7 +732,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         if (isHushOn() != silence.isOn()) entityData.set(DATA_HUSH, silence.isOn());
         if (raid != null) raid.tick(level, this);
         clip = clip();
-        double time = clip.isToll() ? TollClock.clipTime(clip.window(), sinceBegan(), swing()) : sinceBegan() % (clip.ticks() + 1);
+        double time = clip.isToll() ? TollClock.clipTime(clip.window(), sinceBegan(), swing()) : clip.at(sinceBegan());
         bell.hangAt(bellAt(clip.id(), time));
         if (tickCount % MEASURE_EVERY == 1) TollerDelays.measure(this);
         Player near = level.getNearestPlayer(this, clip.kin() == TollerClip.WALK ? 10 : 24);
@@ -746,7 +764,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
                 raid.secondWay(left >= 0 ? left : 1.2 * Math.sqrt(blockPosition().distSqr(to.goal(level))));
             }
             to.setStep(raid.pace(act()));
-        }
+        } else to.setStep(TollerWalk.STEP * act().speed());
         way = to;
         march = new TollerPace(level.getGameTime() + 1, act());
         entityData.set(DATA_BEAT, march.start());
@@ -1066,7 +1084,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** One true note of the village's bell, and his own bursts. */
     private void shatters() {
         change(TollerClip.THIRD_SHATTER, false);
-        guardsUntil = tickCount + clip().ticks() + 20;
+        guardsUntil = tickCount + clip().lasts() + 20;
     }
 
     /** His bell comes off the staff, by the last wrong note or by his own hands, and act two begins. The staff stays where it is. */
@@ -1076,7 +1094,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         lockedOut.clear();
         setDeltaMovement(Vec3.ZERO);
         change(own ? TollerClip.TEAR_OWN : TollerClip.TEAR, false);
-        guardsUntil = tickCount + clip().ticks() + TollerAct.TWO.beats(2);
+        guardsUntil = tickCount + clip().lasts() + TollerAct.TWO.beats(2);
         Vec3 ahead = Vec3.directionFromRotation(0, getYRot());
         staffAt = position().add(ahead.x * STAFF_AHEAD - ahead.z * STAFF_RIGHT, 0, ahead.z * STAFF_AHEAD + ahead.x * STAFF_RIGHT);
         staffYaw = getYRot();
@@ -1109,13 +1127,13 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     private void win(ServerLevel level) {
         halt();
         begin(TollerClip.WON, false);
-        guardsUntil = tickCount + clip().ticks() + TollerClip.SINK.as(act()).ticks() + 20;
+        guardsUntil = tickCount + clip().lasts() + TollerClip.SINK.as(act()).lasts() + 20;
         raid.won(level);
     }
 
     /** His last toll has rung: whoever is in his hold goes down on their knees until the ground has him. */
     public boolean hasThemKneel() {
-        return isAt(TollerClip.WON) && sinceBegan() >= clip().wonRings();
+        return isAt(TollerClip.WON) && sinceBegan() >= clip().after(clip().wonRings());
     }
 
     public void giveUp(ServerLevel level) {
@@ -1342,7 +1360,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             hits(foe, TollerHarder.hurts(TollerFall.HURTS, 12, step()), FALL, bell, far < 0.05 ? Vec3.directionFromRotation(0, getYRot()) : off.scale(1 / far), TollerFall.PUSH, TollerFall.LIFT);
         }
         if (!rung && since >= TollerFall.WINDOW.rings() + TollClock.WORD_LEAVES) rung = true;
-        if (since >= clip().ticks()) {
+        if (since >= clip().lasts()) {
             meant = null;
             next(level);
         }
@@ -1384,7 +1402,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         }
         if (since >= TollerCatch.THROWN && hauled == null && entityData.get(DATA_CAUGHT) == 0) catches(level, since, new Vec3(to.x, to.y - 1.4, to.z));
         haul(level);
-        if (since >= clip().ticks()) {
+        if (since >= clip().lasts()) {
             meant = null;
             next(level);
         }
@@ -1530,7 +1548,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             BlockPos spot = behind(level, one);
             if (spot != null) entityData.set(DATA_FALL, Optional.of(spot));
         }
-        if (since < clip().ticks()) return;
+        if (since < clip().lasts()) return;
         BlockPos spot = entityData.get(DATA_FALL).orElse(null);
         Vec3 at = fallsAt();
         // Something was built there meanwhile, or its land has gone to sleep.
@@ -1559,7 +1577,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             if (farFrom(foe) > TollerCatch.BURST_WIDE || Math.abs(foe.getY() - getY()) > 2.5 || !isSeenFrom(level, position().add(0, 1, 0), foe)) continue;
             hits(foe, TollerHarder.hurts(TollerCatch.BURST_HURTS, 8, step()), BURST, this, off.lengthSqr() < 0.01 ? Vec3.directionFromRotation(0, getYRot()) : off.normalize(), TollerCatch.BURST_PUSH, TollerCatch.BURST_LIFT);
         }
-        if (since >= clip().ticks()) {
+        if (since >= clip().lasts()) {
             meant = null;
             next(level);
         }
@@ -1606,7 +1624,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             int after = late.computeIfAbsent(foe.getUUID(), id -> TollerBlows.judgedAfter(delayOf(foe)));
             // Asked once each, on the tick it comes by them or the next: who steps into its way far behind it is not met.
             double moment = falls + after;
-            if (since >= clip.ticks() && moment > since) {
+            if (since >= clip.lasts() && moment > since) {
                 if (met.add(foe.getUUID())) owed.add(new Owed(foe.getUUID(), level.getGameTime() + (long) Math.ceil(moment - since), position(), getYRot(), clip));
                 continue;
             }
@@ -1677,7 +1695,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
                 }
             }
         }
-        if (since >= clip.ticks()) {
+        if (since >= clip.lasts()) {
             meant = null;
             next(level);
         }
@@ -1914,7 +1932,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         }
         if (raid != null && !raid.isOver() && raid.goesFurther() && !clip().isTear() && !clip().isKnelt()) {
             double since = clangAt == 0 ? -1 : level().getGameTime() - clangAt;
-            float hurts = TollerRules.hurt(amount, since, clangPerfect, source.getEntity() instanceof Player);
+            float hurts = TollerRules.hurt(amount, since, TollerRules.reels(act(), clangPerfect), source.getEntity() instanceof Player);
             float left = act() == TollerAct.THREE ? ThirdRules.left(getHealth(), hurts, since, clangHealth, getMaxHealth(), clangPerfect) : TollerRules.left(getHealth(), getMaxHealth(), hurts, act(), since);
             // Never dead: at nothing he kneels, and only the village's bell ends him.
             setHealth(Math.max(1, left));

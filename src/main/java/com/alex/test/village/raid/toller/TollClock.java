@@ -3,14 +3,16 @@ package com.alex.test.village.raid.toller;
 /**
  * The four beats of a toll and what a blow on the bell is worth at each moment. No Minecraft in here, so it is tested.
  *
- * <p>Two times are used. <b>Elapsed</b>: ticks since the toll began. <b>Clip time</b>: how far the move is. They are the same,
- * but for the first toll a player ever sees: its opening goes by at half speed, so it is twice as long and looks it.
+ * <p>Two times are used. <b>Elapsed</b>: ticks since the toll began. <b>Clip time</b>: how far the move is. The act's tempo
+ * ({@link TollerWindow#tempo}) turns one into the other. The first toll a player ever sees has its opening at half speed, so it is
+ * twice as long and looks it. Whatever the swing, a toll takes whole beats.
  *
  * <p>How long a beat is, is the act's ({@link TollerAct}). The numbers here are act one's.
  */
 public final class TollClock {
 
-    public static final int BEAT = TollerAct.ONE.beat();
+    /** All of these along the clip: act one's was made for 20 ticks a beat, and is played to 24 ({@link TollerAct#tempo}). */
+    public static final int BEAT = TollerAct.ONE.drawn(1);
     public static final int LENGTH = 4 * BEAT;
     /** Clip times: the bell hangs open to a blow from here until {@link #CLOSES}; until {@link #PERFECT_UNTIL} the blow is perfect. */
     public static final int OPENS = 2 * BEAT, PERFECT_UNTIL = OPENS + BEAT / 4, CLOSES = 3 * BEAT;
@@ -44,24 +46,44 @@ public final class TollClock {
 
     /** How far the move is, {@code elapsed} ticks after it began. */
     public static double clipTime(TollerWindow act, double elapsed, Swing swing) {
+        TollerTempo tempo = act.tempo();
         if (swing == Swing.FAKE) {
-            double stops = act.stopsAt(), lasts = act.stop() + CREEPS;
-            return elapsed <= stops ? elapsed : elapsed < stops + lasts ? stops + (elapsed - stops) * CREEPS / lasts : elapsed - act.stop();
+            double stops = tempo.real(act.stopsAt()), lasts = stopLasts(act);
+            return elapsed <= stops ? tempo.clip(elapsed) : elapsed < stops + lasts ? act.stopsAt() + (elapsed - stops) * CREEPS / lasts : tempo.clip(elapsed - act.stop());
         }
-        double opens = act.opens(), open = act.closes() - opens;
-        if (swing != Swing.FIRST || elapsed <= opens) return elapsed;
-        return elapsed < opens + 2 * open ? opens + (elapsed - opens) / 2 : elapsed - open;
+        double opens = tempo.real(act.opens());
+        if (swing != Swing.FIRST || elapsed <= opens) return tempo.clip(elapsed);
+        double closes = firstCloses(act), rings = tempo.real(act.rings()) + firstLonger(act);
+        if (elapsed < closes) return act.opens() + (elapsed - opens) / 2;
+        return elapsed < rings ? act.closes() + (elapsed - closes) * (act.rings() - act.closes()) / (rings - closes) : tempo.clip(elapsed - firstLonger(act));
     }
 
     /** The other way round: how long after it began the move is that far. */
     public static double elapsedAt(TollerWindow act, double clipTime, Swing swing) {
+        TollerTempo tempo = act.tempo();
         if (swing == Swing.FAKE) {
-            double stops = act.stopsAt(), lasts = act.stop() + CREEPS;
-            return clipTime <= stops ? clipTime : clipTime < stops + CREEPS ? stops + (clipTime - stops) * lasts / CREEPS : clipTime + act.stop();
+            double stopsAt = act.stopsAt();
+            return clipTime <= stopsAt ? tempo.real(clipTime) : clipTime < stopsAt + CREEPS ? tempo.real(stopsAt) + (clipTime - stopsAt) * stopLasts(act) / CREEPS : tempo.real(clipTime) + act.stop();
         }
-        double opens = act.opens(), open = act.closes() - opens;
-        if (swing != Swing.FIRST || clipTime <= opens) return clipTime;
-        return clipTime < act.closes() ? opens + (clipTime - opens) * 2 : clipTime + open;
+        if (swing != Swing.FIRST || clipTime <= act.opens()) return tempo.real(clipTime);
+        double closes = firstCloses(act), rings = tempo.real(act.rings()) + firstLonger(act);
+        if (clipTime < act.closes()) return tempo.real(act.opens()) + (clipTime - act.opens()) * 2;
+        return clipTime < act.rings() ? closes + (clipTime - act.closes()) * (rings - closes) / (act.rings() - act.closes()) : tempo.real(clipTime) + firstLonger(act);
+    }
+
+    /** A false swing stands for a beat, and creeps on over what the clip needs for that bit anyway. */
+    private static double stopLasts(TollerWindow act) {
+        return act.stop() + act.tempo().real(act.stopsAt() + CREEPS) - act.tempo().real(act.stopsAt());
+    }
+
+    /** The first toll: when its opening ends, twice as long as any other's. */
+    private static double firstCloses(TollerWindow act) {
+        return 2 * act.tempo().real(act.closes()) - act.tempo().real(act.opens());
+    }
+
+    /** By how much the first toll is longer: a beat, or its opening where that has no beat of its own. */
+    private static double firstLonger(TollerWindow act) {
+        return Math.max(act.stop(), act.tempo().real(act.closes()) - act.tempo().real(act.opens()));
     }
 
     public static Verdict judge(TollerWindow act, double elapsed, Swing swing) {

@@ -6,19 +6,19 @@ public enum TollerClip {
     TOLL("toll", TollerAct.ONE, TollerAct.ONE.length(), false),
     CLANG("clang", TollerAct.ONE, 60, false),
     CLANG_PERFECT("clang_perfect", TollerAct.ONE, 100, false),
-    WALK("walk", TollerAct.ONE, TollerAct.ONE.beats(2), true),
-    SINK("sink", TollerAct.ONE, TollerAct.ONE.beats(3), false),
-    RISE("rise", TollerAct.ONE, TollerAct.ONE.beats(3), false),
+    WALK("walk", TollerAct.ONE, TollerAct.ONE.drawn(2), true),
+    SINK("sink", TollerAct.ONE, TollerAct.ONE.drawn(3), false),
+    RISE("rise", TollerAct.ONE, TollerAct.ONE.drawn(3), false),
     /** Out of the ground for the first time. */
-    CLIMB("climb", TollerAct.ONE, TollerAct.ONE.beats(6), false),
+    CLIMB("climb", TollerAct.ONE, TollerAct.ONE.drawn(6), false),
     /** The fourth wrong note: down on one knee, a last look at who struck it, and the ground takes him. */
-    BEATEN("beaten", TollerAct.ONE, TollerAct.ONE.beats(5), false),
+    BEATEN("beaten", TollerAct.ONE, TollerAct.ONE.drawn(5), false),
     /** Half the way is his: one toll nobody can stop, and he laughs. */
-    WON("won", TollerAct.ONE, TollerAct.ONE.beats(5), false),
+    WON("won", TollerAct.ONE, TollerAct.ONE.drawn(5), false),
     /** The staff drawn back over his shoulder, then swept through before him ({@link TollerBlows#FALLS}). */
-    STRIKE("strike", TollerAct.ONE, TollerAct.ONE.beats(2), false),
+    STRIKE("strike", TollerAct.ONE, TollerAct.ONE.drawn(2), false),
     /** A finger taps the bell, and a pale ring flies from it. */
-    BOLT("bolt", TollerAct.ONE, TollerAct.ONE.beats(2), false),
+    BOLT("bolt", TollerAct.ONE, TollerAct.ONE.drawn(2), false),
     /** The other toll: he strikes the staff on the ground first, and if nobody stops him a ring runs out from it ({@link TollerWave}). */
     WAVE("wave", TollerAct.ONE, TollerAct.ONE.length(), false),
 
@@ -95,11 +95,27 @@ public enum TollerClip {
 
     private static final TollerClip[] ALL = values();
 
+    // Act one's moves were made for 60 beats a minute and are played to 50. What has to be seen coming keeps its own speed: the
+    // opening, the start of a CLANG, a blow before it falls. The rest takes the time up to the next beat. Going under and coming
+    // up, climbing out and the end stay as they are: whole beats, or nothing follows them.
+    static {
+        for (TollerClip clip : ALL) {
+            if (clip.act != TollerAct.ONE) continue;
+            if (clip.isToll()) clip.tempo = TollerAct.ONE.tempo();
+            else if (clip.loop) clip.tempo = new TollerTempo(0, 0, TollerAct.ONE.beats(4), TollerAct.ONE.drawn(4));
+        }
+        CLANG.tempo = new TollerTempo(0, 0, 12, 12, TollerAct.ONE.beats(3), CLANG.ticks);
+        CLANG_PERFECT.tempo = new TollerTempo(0, 0, 12, 12, TollerAct.ONE.beats(5), CLANG_PERFECT.ticks);
+        WON.tempo = new TollerTempo(0, 0, TollerAct.ONE.beats(3), TollerAct.ONE.drawn(3));
+        STRIKE.tempo = BOLT.tempo = new TollerTempo(0, 0, TollerBlows.FALLS, TollerBlows.FALLS, TollerAct.ONE.beats(2), TollerAct.ONE.drawn(2));
+    }
+
     private final String id;
     private final TollerClip kin, second;
     private final TollerAct act;
     private final int ticks;
     private final boolean loop;
+    private TollerTempo tempo = TollerTempo.PLAIN;
 
     TollerClip(String id, TollerAct act, int ticks, boolean loop) {
         this.id = id;
@@ -167,8 +183,24 @@ public enum TollerClip {
         return act;
     }
 
+    /** How long its clip is. How long the move takes is {@link #lasts}. */
     public int ticks() {
         return ticks;
+    }
+
+    /** Ticks from its beginning to its end, for a loop once round; a toll's swing ({@link TollClock.Swing}) comes on top. */
+    public int lasts() {
+        return (int) Math.round(tempo.real(ticks));
+    }
+
+    /** How far the clip is so long after the move began. For a toll ask {@link TollClock}, which knows its swing. */
+    public double at(double elapsed) {
+        return loop ? tempo.clip(elapsed % lasts()) : Math.min(ticks, tempo.clip(elapsed));
+    }
+
+    /** So long after its beginning the clip is that far. */
+    public double after(double clipTime) {
+        return tempo.real(clipTime);
     }
 
     public boolean loops() {
@@ -192,7 +224,7 @@ public enum TollerClip {
 
     /** That toll nobody can stop sounds so far into {@link #WON}. */
     public int wonRings() {
-        return act.beats(act == TollerAct.THREE ? 3 : 2);
+        return act.drawn(act == TollerAct.THREE ? 3 : 2);
     }
 
     /** Beaten, he looks up at who struck it from here on, and until {@link #lastLookEnds}. */

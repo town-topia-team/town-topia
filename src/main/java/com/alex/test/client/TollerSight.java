@@ -2,6 +2,7 @@ package com.alex.test.client;
 
 import com.alex.test.ModSounds;
 import com.alex.test.client.cinema.CameraKick;
+import com.alex.test.client.cinema.CameraShot;
 import com.alex.test.network.TollerPayloads;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerBlows;
@@ -93,7 +94,7 @@ public final class TollerSight {
     private static void walk(Toller toller, double before, double time) {
         float share = Math.min(1, toller.paceShare(1)), loud = 0.45F + 0.55F * share;
         if (passed(before, time, 0)) {
-            sound(toller, ModSounds.TOLLER_STEP.get(), 0.9F * loud, 0.9F);
+            footstep(toller, 0.9F * loud, 1.0F);
             if (share > 0.4F) dust(toller, foot(toller, -0.2, 0.35), 4, 0.04);
             CameraKick.shake(near(toller) * near(toller) * 0.1F * share, 4);
         }
@@ -102,7 +103,7 @@ public final class TollerSight {
             sound(toller, ModSounds.TOLLER_DRAG.get(), 0.6F, 1.0F);
             dust(toller, foot(toller, 0.2, -0.3), 3, 0.03);
         }
-        if (passed(before, time, 20)) sound(toller, ModSounds.TOLLER_STEP.get(), 0.4F * loud, 1.2F);
+        if (passed(before, time, 20)) footstep(toller, 0.45F * loud, 1.12F);
         if (passed(before, time, 33)) sound(toller, ModSounds.TOLLER_CREAK.get(), 0.3F, 0.9F);
     }
 
@@ -135,11 +136,14 @@ public final class TollerSight {
 /** Out of the ground: the ground heaves, a hand, the staff, the hood, then all of him. */
 private static void climb(Toller toller, double before, double time) {
     if (passed(before, time, 0) && time < 8) TollerArrival.begin(toller, time);
+    // One recording for all of it, six seconds as the clip: never faster or slower.
+    if (passed(before, time, 0)) toller.level().playLocalSound(toller.getX(), toller.getY() + 1.4, toller.getZ(), ModSounds.TOLLER_CLIMB.get(), SoundSource.HOSTILE, 1.8F, 1, false);
     if (passed(before, time, 1)) {
-        sound(toller, ModSounds.TOLLER_RUMBLE.get(), 1.8F, 0.9F);
+        // Softer than the sound of his climb, which it lies under.
+        sound(toller, ModSounds.TOLLER_RUMBLE.get(), 0.5F, 0.9F);
         CameraKick.shake(near(toller) * 0.3F, 40);
     }
-    if (passed(before, time, 56)) sound(toller, ModSounds.TOLLER_RUMBLE.get(), 1.6F, 1.0F);
+    if (passed(before, time, 56)) sound(toller, ModSounds.TOLLER_RUMBLE.get(), 0.45F, 1.0F);
     Vec3 hand = foot(toller, 0.47, 0.8), staff = foot(toller, -0.45, 0.45);
     if (time >= 4 && time < 20) dust(toller, hand, 2, 0.05);
     if (passed(before, time, 20)) {
@@ -214,7 +218,7 @@ private static void climb(Toller toller, double before, double time) {
             sound(toller, ModSounds.TOLLER_WAVE.get(), 4.0F, 1.0F);
             dust(toller, foot(toller, -0.35, 0.75), 24, 0.2);
             CameraKick.shake(near(toller) * 0.9F, 18);
-            TollerWaveSight.begin(toller, (int) (time - 65));
+            TollerWaveSight.begin(toller, (int) (TollerClip.WAVE.after(time) - TollerClip.WAVE.after(65)));
         }
     }
 
@@ -348,12 +352,27 @@ private static void climb(Toller toller, double before, double time) {
         toller.level().playLocalSound(toller.getX(), toller.getY() + 1.4, toller.getZ(), sound, SoundSource.HOSTILE, volume, pitch * off, false);
     }
 
+    /** A step of his walk. There is one recording: each time a little higher or lower, a little louder or softer. */
+    static void footstep(Toller toller, float volume, float pitch) {
+        RandomSource random = toller.getRandom();
+        sound(toller, ModSounds.TOLLER_FOOTSTEP.get(), volume * (0.92F + 0.16F * random.nextFloat()), pitch * (0.95F + 0.1F * random.nextFloat()));
+    }
+
+    /** He is about to come up, and this player is to see it from wherever they are. */
+    public static void isFilmed(int toller) {
+        TollerArrival.isFilmed(toller);
+    }
+
     /** 1 beside him, 0 from {@link #FAR} on. */
     static float near(Toller toller) {
+        return (float) Mth.clamp((1 - away(toller) / FAR) * 1.15, 0, 1);
+    }
+
+    /** How far he is from this player (blocks); through the camera of a shot one is as near as that. */
+    static double away(Toller toller) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) return 0;
-        double share = 1 - mc.player.distanceTo(toller) / FAR;
-        return (float) Mth.clamp(share * 1.15, 0, 1);
+        if (mc.player == null) return Double.MAX_VALUE;
+        return (CameraShot.isOn() && mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player).distanceTo(toller);
     }
 
     private static void sparks(Toller toller, int count) {

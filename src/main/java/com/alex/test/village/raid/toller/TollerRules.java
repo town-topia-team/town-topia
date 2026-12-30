@@ -17,6 +17,11 @@ public final class TollerRules {
     public static final int STAGGER = 60, STAGGER_PERFECT = 100;
     static final float OUTSIDE = 0.05F, PLAYER = 2;
 
+    /** Just as long as he is seen to reel: in act one that goes to its slower beat. */
+    public static int reels(TollerAct act, boolean perfect) {
+        return act == TollerAct.ONE ? (perfect ? TollerClip.CLANG_PERFECT : TollerClip.CLANG).lasts() : perfect ? STAGGER_PERFECT : STAGGER;
+    }
+
     /** Act two: he has won after so long (ticks); no CLANG stops that clock. Act one may end a few steps from the bell in a small village: there he fights on before it. */
     public static final int SECOND_LASTS = 100 * 20;
     /** Blocks a beat then, and in about so many beats of walking he would be at the bell. */
@@ -93,9 +98,9 @@ public final class TollerRules {
         return Math.min(health, Math.max(least, health - Math.max(0, hurt)));
     }
 
-    /** What a blow on him (not the bell) takes from his health; used from step 2 on. {@code sinceClang}: ticks, below 0 when there was none. */
-    public static float hurt(float blow, double sinceClang, boolean perfect, boolean byPlayer) {
-        boolean reeling = sinceClang >= 0 && sinceClang < (perfect ? STAGGER_PERFECT : STAGGER);
+    /** What a blow on him (not the bell) takes from his health; used from step 2 on. {@code sinceClang}: ticks, below 0 when there was none; {@code reels}: {@link #reels}. */
+    public static float hurt(float blow, double sinceClang, int reels, boolean byPlayer) {
+        boolean reeling = sinceClang >= 0 && sinceClang < reels;
         return blow * (reeling ? 1 : OUTSIDE) * (byPlayer ? PLAYER : 1);
     }
 }

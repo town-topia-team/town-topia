@@ -8,23 +8,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TollerPaceTest {
 
-    private static final double SPEED = 0.0325;
+    private static final double SPEED = 0.0271;
 
     @Test
     void beatsAreCountedFromHisFirst() {
         TollerPace pace = new TollerPace(1007);
         assertTrue(pace.isBeat(1007));
-        assertTrue(pace.isBeat(1007 + 5 * TollClock.BEAT));
+        assertTrue(pace.isBeat(1007 + 5 * TollerAct.ONE.beat()));
         assertFalse(pace.isBeat(1008));
-        assertTrue(pace.isBeat(1007 - TollClock.BEAT));
+        assertTrue(pace.isBeat(1007 - TollerAct.ONE.beat()));
     }
 
     @Test
     void everyMoveOfHisMarchIsWholeBeatsLong() {
-        for (TollerClip clip : new TollerClip[] {TollerClip.WALK, TollerClip.TOLL, TollerClip.SINK, TollerClip.RISE}) {
-            assertEquals(0, clip.ticks() % TollClock.BEAT, clip.id());
+        for (TollerClip clip : new TollerClip[] {TollerClip.WALK, TollerClip.TOLL, TollerClip.STRIKE, TollerClip.BOLT, TollerClip.CLIMB}) {
+            assertEquals(0, clip.lasts() % TollerAct.ONE.beat(), clip.id());
         }
-        assertEquals(0, TollClock.elapsedAt(TollClock.LENGTH, true) % TollClock.BEAT);
+        assertEquals(0, (TollerClip.SINK.lasts() + TollerClip.RISE.lasts()) % TollerAct.ONE.beat());
+        for (TollClock.Swing swing : TollClock.Swing.values()) assertEquals(0, TollClock.elapsedAt(TollerAct.ONE, TollClock.LENGTH, swing) % TollerAct.ONE.beat(), 1e-9);
     }
 
     @Test

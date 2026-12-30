@@ -9,6 +9,11 @@ public interface TollerWindow {
 
     int closes();
 
+    /** How its clip is played. */
+    default TollerTempo tempo() {
+        return TollerTempo.PLAIN;
+    }
+
     /** How long a false swing stops (ticks): a beat of its act. 0: it has none. */
     default int stop() {
         return 0;

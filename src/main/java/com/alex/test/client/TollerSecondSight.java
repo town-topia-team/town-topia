@@ -103,11 +103,11 @@ final class TollerSecondSight {
         if (passed(before, time, 56)) lands(toller, clip, time, 1);
     }
 
-    /** Two steps, both alike heavy, and after each the bell comes on over the ground with a jerk. */
+    /** Two steps, the right one heavier, and after each the bell comes on over the ground with a jerk. */
     private static void walk(Toller toller, double before, double time) {
         float share = Math.min(1, toller.paceShare(1)), loud = 0.45F + 0.55F * share;
         if (passed(before, time, 0) || passed(before, time, 15)) {
-            TollerSight.sound(toller, ModSounds.TOLLER_STEP.get(), 0.9F * loud, time < 10 ? 0.95F : 1.05F);
+            TollerSight.footstep(toller, (time < 10 ? 0.9F : 0.65F) * loud, time < 10 ? 1.0F : 1.08F);
             if (share > 0.4F) TollerSight.dust(toller, TollerSight.foot(toller, time < 10 ? -0.2 : 0.2, 0.4), 4, 0.05);
             CameraKick.shake(TollerSight.near(toller) * TollerSight.near(toller) * 0.1F * share, 4);
         }

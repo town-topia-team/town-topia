@@ -1,5 +1,6 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.client.cinema.CameraView;
 import com.alex.test.village.AStarPathfinder;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
@@ -9,6 +10,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.TownHallBuilding;
+import com.alex.test.village.raid.toller.ArrivalPath;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerMemory;
 import com.alex.test.village.raid.toller.TollerRules;
@@ -18,6 +20,7 @@ import com.alex.test.village.walk.WalkMind.State;
 import com.alex.test.village.walk.WalkRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -63,6 +66,10 @@ public final class TollerWalk {
     /** So far to either side of the one he is wanted from (degrees). */
     private static final double SIDE_WIDE = 40;
     private static final int START_CHECKS = 12;
+    /** For a spot where his arrival can be filmed: so many are looked at, so far from one another (blocks). */
+    private static final int VIEW_CHECKS = 60, VIEW_APART = 5;
+    /** So much farther from the right length of way (blocks) for being seen. */
+    private static final double SEEN_WORTH = 12;
     private static final int RISE_ROOM = 3, RISE_CHECKS = 6, RISE_TILES = 6000;
 
     private final Toller toller;
@@ -94,9 +101,12 @@ public final class TollerWalk {
         return !WalkFeel.ownWalkToller ? map.rulesNow(level) : graph == null ? null : own.mayWalkOn(graph);
     }
 
-    /** Blocks a beat; asked for as Minecraft counts speed, which goes with its square. */
+    /** What he walks as he was made. */
+    public static final double STEP = 0.65;
+
+    /** Blocks a beat of 20 ticks; asked for as Minecraft counts speed, which goes with its square. */
     public void setStep(double blocks) {
-        pace = PACE * Math.sqrt(blocks / 0.65);
+        pace = PACE * Math.sqrt(blocks / STEP);
     }
 
     /** The open tile he walks to, before the village bell nearest the Town Hall, else before the Town Hall's door; null: nothing to walk to. */
@@ -431,17 +441,33 @@ public final class TollerWalk {
         // As the crow flies it is always less than on foot.
         double spread = spread(to), wayLeast = TollerRules.wayLeast(spread), wayMost = TollerRules.wayMost(spread);
         double least = 0.8 * wayLeast, most = 0.85 * wayMost;
-        record Spot(BlockPos at, double off) {}
+        record Spot(BlockPos at, double off, boolean aside) {}
         List<Spot> spots = new ArrayList<>();
         for (NavNode node : graph.nodesInBox(to, (int) wayMost, 40)) {
             double far = Math.sqrt(node.feetPos().distSqr(to));
             if (far < START_LEAST || far > wayMost || !joined.test(node)) continue;
             // By chance among those equally good, the wanted side before the others.
             boolean aside = !Double.isNaN(side) && TollerMemory.between(Math.toDegrees(Math.atan2(node.feetPos().getX() - to.getX(), node.feetPos().getZ() - to.getZ())), side) > SIDE_WIDE;
-            spots.add(new Spot(node.feetPos(), Math.floor(Math.max(0, Math.max(least - far, far - most)) / 4) + (aside ? 1 : 0) + 0.9 * level.random.nextDouble()));
+            spots.add(new Spot(node.feetPos(), Math.floor(Math.max(0, Math.max(least - far, far - most)) / 4) + (aside ? 1 : 0) + 0.9 * level.random.nextDouble(), aside));
         }
         spots.sort(Comparator.comparingDouble(Spot::off));
+        // First where his arrival can be filmed, on the side he was heard from.
+        List<BlockPos> looked = new ArrayList<>();
+        int ways = 0;
         double wanted = (wayLeast + wayMost) / 2;
+        Start seen = null;
+        for (Spot spot : spots) {
+            if (looked.size() >= VIEW_CHECKS || ways >= START_CHECKS) break;
+            if (spot.aside || looked.stream().anyMatch(other -> other.distSqr(spot.at) < VIEW_APART * VIEW_APART)) continue;
+            NavNode node = graph.nodeAt(spot.at.getX(), spot.at.getY(), spot.at.getZ());
+            if (node == null || !level.isPositionEntityTicking(spot.at) || !isRoomToRise(level, node, rules)) continue;
+            looked.add(spot.at);
+            if (!isWorthFilming(level, spot.at, to)) continue;
+            ways++;
+            double way = length(level, spot.at);
+            if (way >= wayLeast && way <= wayMost) return new Start(spot.at, way);
+            if (way >= 0 && (seen == null || Math.abs(way - wanted) < Math.abs(seen.way - wanted))) seen = new Start(spot.at, way);
+        }
         List<BlockPos> tried = new ArrayList<>();
         Start best = null;
         for (Spot spot : spots) {
@@ -455,7 +481,19 @@ public final class TollerWalk {
             if (way >= wayLeast && way <= wayMost) return new Start(spot.at, way);
             if (best == null || Math.abs(way - wanted) < Math.abs(best.way - wanted)) best = new Start(spot.at, way);
         }
-        return best;
+        // None is as long as it should be: then hardly worse, but seen.
+        return best == null || seen != null && Math.abs(seen.way - wanted) <= Math.abs(best.way - wanted) + SEEN_WORTH ? seen : best;
+    }
+
+    /** Which way he looks when he rises there. */
+    public static float facing(BlockPos at, BlockPos to) {
+        return (float) (Mth.atan2(to.getZ() - at.getZ(), to.getX() - at.getX()) * Mth.RAD_TO_DEG) - 90;
+    }
+
+    /** From before him, that is: his face is seen. */
+    private static boolean isWorthFilming(ServerLevel level, BlockPos at, BlockPos to) {
+        for (double side : ArrivalPath.SIDES) if (CameraView.isClear(level, ArrivalPath.from(side), Vec3.atBottomCenterOf(at), facing(at, to))) return true;
+        return false;
     }
 
     /** How far from the bell the houses reach: three of four doors are nearer than this (blocks). */

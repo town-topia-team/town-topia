@@ -1,6 +1,7 @@
 package com.alex.test.client.cinema;
 
 import com.alex.test.ClientConfig;
+import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.toller.TollerStaff;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
@@ -17,10 +18,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -53,8 +52,6 @@ public final class CameraShot {
     /** Of the picture's height, each bar; how fast they come and go (ticks). */
     private static final double BAR = 0.11, BARS_IN = 8;
     private static final int NAME = 0xE9E1CB;
-    /** The camera needs that much room round it, and its view is tried this often along the way (ticks). */
-    private static final double ROOM = 0.25, TRY_EVERY = 8;
     /** The chat lies over the name: what is said meanwhile stands in it afterwards. */
     private static final Set<ResourceLocation> STAY = Set.of(VanillaGuiLayers.SUBTITLE_OVERLAY, VanillaGuiLayers.DEBUG_OVERLAY);
 
@@ -95,12 +92,13 @@ public final class CameraShot {
     public static boolean begin(List<Script> sides) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (script != null || !ClientConfig.cameraShots() || player == null || mc.level == null || mc.screen != null || mc.getCameraEntity() != player) return false;
-        if (!player.isAlive() || player.isSleeping() || player.isPassenger() || player.isSpectator() || player.isFallFlying()) return false;
-        // In the air the body would fall on unseen.
-        if (!player.onGround() && !player.getAbilities().flying && !player.isInWater()) return false;
+        String hinders = player == null || mc.level == null ? "no world" : hinders(mc, player);
+        if (hinders != null) {
+            DynamicVillages.LOGGER.info("[Film] not shown: {}", hinders);
+            return false;
+        }
         for (Script side : sides) {
-            if (!isClear(mc.level, side)) continue;
+            if (!CameraView.isClear(mc.level, side.path, side.spot, side.facing)) continue;
             script = side;
             eye = new Eye(mc.level, player.getEyeHeight());
             view = mc.options.getCameraType();
@@ -112,21 +110,20 @@ public final class CameraShot {
             mc.setCameraEntity(eye);
             return true;
         }
+        DynamicVillages.LOGGER.info("[Film] not shown: no clear view from any of {} sides", sides.size());
         return false;
     }
 
-    private static boolean isClear(Level level, Script side) {
-        for (double tick = 0; tick <= side.path.length(); tick += TRY_EVERY) {
-            CameraPath.Pose pose = side.path.at(tick, side.facing);
-            Vec3 at = side.spot.add(pose.x(), pose.y(), pose.z()), way = Vec3.directionFromRotation((float) pose.pitch(), (float) pose.yaw());
-            AABB room = AABB.ofSize(at, ROOM * 2, ROOM * 2, ROOM * 2);
-            if (level.getBlockCollisions(null, room).iterator().hasNext() || level.containsAnyLiquid(room)) return false;
-            // Up to a block before him: he himself comes out of the ground there.
-            double far = Math.hypot(pose.x(), pose.z()) - 0.8;
-            Entity by = Minecraft.getInstance().player;
-            if (level.clip(new ClipContext(at, at.add(way.scale(far)), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, by)).getType() != HitResult.Type.MISS) return false;
-        }
-        return true;
+    /** Why this player cannot or will not see one now; null: nothing. */
+    @Nullable
+    private static String hinders(Minecraft mc, LocalPlayer player) {
+        if (script != null) return "another is on";
+        if (!ClientConfig.cameraShots()) return "switched off in the settings";
+        if (mc.screen != null) return "a window is open";
+        if (mc.getCameraEntity() != player) return "seen through other eyes already";
+        if (!player.isAlive() || player.isSleeping() || player.isPassenger() || player.isSpectator() || player.isFallFlying()) return "dead, asleep, riding, gliding or only watching";
+        // In the air the body would fall on unseen.
+        return !player.onGround() && !player.getAbilities().flying && !player.isInWater() ? "in the air" : null;
     }
 
     /** Back into the player's own eyes at once. */

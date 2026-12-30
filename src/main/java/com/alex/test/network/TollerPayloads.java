@@ -58,6 +58,20 @@ public final class TollerPayloads {
         @Override public Type<Slow> type() { return TYPE; }
     }
 
+    /** To a player: act one or act three with the musician's music or with ours ({@code /vtest toller music}). */
+    public record Music(boolean third, boolean musicians) implements CustomPacketPayload {
+        public static final Type<Music> TYPE = named("music");
+        public static final StreamCodec<FriendlyByteBuf, Music> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Music::third, ByteBufCodecs.BOOL, Music::musicians, Music::new);
+        @Override public Type<Music> type() { return TYPE; }
+    }
+
+    /** To a player in the village he comes to, just before he is there: his arrival is filmed for you, however far off you are. */
+    public record Film(int toller) implements CustomPacketPayload {
+        public static final Type<Film> TYPE = named("film");
+        public static final StreamCodec<FriendlyByteBuf, Film> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Film::toller, Film::new);
+        @Override public Type<Film> type() { return TYPE; }
+    }
+
     static void register(PayloadRegistrar registrar) {
         registrar.playToServer(Strike.TYPE, Strike.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player && player.level().getEntity(payload.toller()) instanceof Toller toller) {
@@ -73,5 +87,9 @@ public final class TollerPayloads {
                 com.alex.test.client.TollerLine.answer(payload)));
         registrar.playToClient(Slow.TYPE, Slow.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
                 com.alex.test.client.TollerLine.slow(payload.ms())));
+        registrar.playToClient(Film.TYPE, Film.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
+                com.alex.test.client.TollerSight.isFilmed(payload.toller())));
+        registrar.playToClient(Music.TYPE, Music.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
+                com.alex.test.client.TollerMarch.choose(payload.third(), payload.musicians())));
     }
 }

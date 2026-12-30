@@ -85,7 +85,7 @@ class TollerBlowsTest {
         assertEquals(2, TollerBlows.hurts(2, 2));
         assertEquals(4.5F, TollerBlows.hurts(3, 3));
         assertEquals(0, TollerBlows.hurts(3, 0));
-        assertEquals(0, TollerClip.STRIKE.ticks() % TollClock.BEAT);
+        assertEquals(0, TollerClip.STRIKE.lasts() % TollerAct.ONE.beat());
         assertEquals(TollerClip.STRIKE.ticks(), TollerClip.BOLT.ticks());
     }
 }

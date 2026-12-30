@@ -65,6 +65,9 @@ public final class CalledActivity extends Activity {
     private long stoodSince;
     private boolean stoodBefore;
     private boolean wake, over, leftBehind;
+    /** How fast its steps are, 1 as they were made. */
+    private float steps = 1;
+    private int kneels = CalledClips.KNEEL_TICKS;
     /** A cursed worker on its way for goods: the chest, whether it has them, since when, and when it may go again. */
     private static final double GOODS_FROM = 56, AT_CHEST = 2.6, HANDS_OVER = 3.6;
     /** On its errand it goes faster than behind him (1.2 blocks a second), its steps too. */
@@ -243,8 +246,21 @@ public final class CalledActivity extends Activity {
         };
     }
 
-    private static void show(Context ctx, VillagerAnimations.State clip) {
-        VillagerAnimations.play(ctx.npc(), clip, 1);
+    private void show(Context ctx, VillagerAnimations.State clip) {
+        VillagerAnimations.play(ctx.npc(), clip, clip == CalledClips.WALK ? steps : clip == CalledClips.KNEEL ? CalledClips.KNEEL_TICKS / (float) kneels : 1);
+    }
+
+    private float speed() {
+        return SPEED * (float) Math.sqrt(steps);
+    }
+
+    /** One dragged step a beat: as slowly as his act one goes. */
+    private void keepsStep(Context ctx, Toller toller) {
+        float now = (float) toller.act().speed();
+        if (now == steps) return;
+        steps = now;
+        aim = null;
+        if (!brisk && VillagerAnimations.playing(ctx.npc()) == CalledClips.WALK) show(ctx, CalledClips.WALK);
     }
 
     @Override
@@ -262,6 +278,7 @@ public final class CalledActivity extends Activity {
             heldUntil++;
             return Status.RUNNING;
         }
+        if (toller != null) keepsStep(ctx, toller);
         if (phase != Phase.WOKEN && (wake || isLetGo(toller, gone))) {
             // Woken by somebody: he has it no more. Left behind or let go: he has had it.
             if (wake && !leftBehind && toller != null && toller.raid() != null) toller.raid().freed(npc);
@@ -284,6 +301,7 @@ public final class CalledActivity extends Activity {
         }
         if (phase != Phase.KNEEL && phase != Phase.HELD && toller.hasThemKneel()) {
             ctx.model().stopMoving();
+            kneels = CalledClips.kneels(toller.act());
             begin(ctx, Phase.KNEEL);
             return Status.RUNNING;
         }
@@ -434,6 +452,7 @@ public final class CalledActivity extends Activity {
         // Also while the ground has him: whose errand is broken off gives its place to another.
         TollerRaid raid = toller == null ? null : toller.raid();
         if (toller != null && (toller.level() != ctx.level() || toller.clip().isInGround() || toller.clip().isTear())) toller = null;
+        if (toller != null) keepsStep(ctx, toller);
         if (toller != null) com.alex.test.village.raid.toller.CursedBlows.strikeBack(ctx.mgr(), ctx.level(), npc);
         if (fetchesGoods(ctx, toller, raid, now)) return Status.RUNNING;
         double far = toller == null ? 0 : npc.distanceTo(toller);
@@ -456,7 +475,7 @@ public final class CalledActivity extends Activity {
             askedAt = ctx.model().isMoving() || aim == null ? now : now + 3 * ASK_TICKS;
             aim = toller.blockPosition();
             place = graph == null ? null : placeBefore(ctx, graph, aim, keepsOff ? AT_BELL : 2);
-            if (graph != null && (place != null || !keepsOff)) ctx.model().requestMoveTo(graph, place == null ? aim : place, SPEED);
+            if (graph != null && (place != null || !keepsOff)) ctx.model().requestMoveTo(graph, place == null ? aim : place, speed());
         }
         if (VillagerAnimations.playing(npc) != clip()) show(ctx, clip());
         return Status.RUNNING;
@@ -464,7 +483,7 @@ public final class CalledActivity extends Activity {
 
     /** He is gone or going. On its knees it stays there until the ground has him. */
     private boolean isLetGo(@Nullable Toller toller, int gone) {
-        return phase == Phase.KNEEL ? gone >= CalledClips.KNEEL_TICKS : toller == null || toller.clip().isInGround();
+        return phase == Phase.KNEEL ? gone >= kneels : toller == null || toller.clip().isInGround();
     }
 
     private void walk(Context ctx, Toller toller, long now, int gone) {
@@ -503,7 +522,7 @@ public final class CalledActivity extends Activity {
         aim = he;
         if (graph == null) return;
         place = fails > 1 ? null : placeBefore(ctx, graph, he, 2);
-        ctx.model().requestMoveTo(graph, place == null ? he : place, SPEED);
+        ctx.model().requestMoveTo(graph, place == null ? he : place, speed());
     }
 
     /** The free cell so many blocks round him that is nearest to it, so that several do not stand in one another. */

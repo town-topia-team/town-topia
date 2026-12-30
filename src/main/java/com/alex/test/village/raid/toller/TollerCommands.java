@@ -80,6 +80,8 @@ public final class TollerCommands {
                 .then(Commands.literal("gone").executes(TollerCommands::gone))
                 .then(Commands.literal("delay").then(Commands.argument("ms", IntegerArgumentType.integer(0, 1000))
                         .executes(ctx -> delay(ctx, IntegerArgumentType.getInteger(ctx, "ms")))))
+                .then(Commands.literal("music").then(Commands.literal("old").executes(ctx -> music(ctx, false, false))).then(Commands.literal("new").executes(ctx -> music(ctx, false, true)))
+                        .then(Commands.literal("third").then(Commands.literal("old").executes(ctx -> music(ctx, true, false))).then(Commands.literal("new").executes(ctx -> music(ctx, true, true)))))
                 .then(Commands.literal("score").executes(TollerCommands::score)
                         .then(Commands.literal("clear").executes(TollerCommands::clearScore)));
     }
@@ -307,6 +309,13 @@ public final class TollerCommands {
         TollerDelays.forget(player.getUUID());
         return say(ctx, ms == 0 ? "Your line is as it is" : "The bell fight now reaches you over a line " + ms
                 + " ms longer. Wait 5 seconds: he measures it anew" + (ms > TollClock.MOST_DELAY_MS ? " (only " + TollClock.MOST_DELAY_MS + " ms are allowed for)" : ""));
+    }
+
+    private static int music(CommandContext<CommandSourceStack> ctx, boolean third, boolean musicians) {
+        ServerPlayer player = player(ctx);
+        if (player == null) return 0;
+        PacketDistributor.sendToPlayer(player, new TollerPayloads.Music(third, musicians));
+        return say(ctx, (third ? "Act three plays " : "Act one plays ") + (musicians ? "the musician's music" + (third ? " (drum and dread)" : "") : "our own music"));
     }
 
     private static int score(CommandContext<CommandSourceStack> ctx) {

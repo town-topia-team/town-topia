@@ -79,7 +79,7 @@ final class TollerThirdSight {
     private static void walk(Toller toller, double before, double time) {
         float share = Math.min(1, toller.paceShare(1));
         if (passed(before, time, 0) || passed(before, time, 12)) {
-            TollerSight.sound(toller, ModSounds.TOLLER_STEP.get(), 0.4F + 0.5F * share, time < 8 ? 1.0F : 1.1F);
+            TollerSight.footstep(toller, (time < 8 ? 1 : 0.7F) * (0.4F + 0.5F * share), time < 8 ? 1.0F : 1.08F);
             if (share > 0.4F) TollerSight.dust(toller, TollerSight.foot(toller, time < 8 ? -0.2 : 0.2, 0.4), 4, 0.05);
         }
         if (share > 0.4F && (passed(before, time, 5) || passed(before, time, 17))) TollerSight.sound(toller, ModSounds.TOLLER_DRAG.get(), 0.8F, 0.9F);

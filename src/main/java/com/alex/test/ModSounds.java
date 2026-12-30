@@ -104,6 +104,9 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_TAP = simple("toller_tap");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_RING_HIT = simple("toller_ring_hit");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_STEP = simple("toller_step");
+    /** Of his walk only; knees, falls and blows are {@link #TOLLER_STEP}. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_FOOTSTEP = simple("toller_footstep");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CLIMB = simple("toller_climb");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_STAFF = simple("toller_staff");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_DRAG = simple("toller_drag");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_EARTH = simple("toller_earth");

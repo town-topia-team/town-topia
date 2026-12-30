@@ -2,6 +2,7 @@ package com.alex.test.client;
 
 import com.alex.test.client.cinema.CameraPath;
 import com.alex.test.client.cinema.CameraShot;
+import com.alex.test.village.raid.toller.ArrivalPath;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerClip;
 import net.minecraft.client.Minecraft;
@@ -14,11 +15,19 @@ import java.util.function.DoubleFunction;
 /** The film shots of him: his arrival (low at the crack, up with him, then back with his name), his bell tearing off, his bell bursting, and how he goes when he has won. */
 final class TollerArrival {
 
-    /** Which side of him it is taken from: the first with a clear view (degrees from straight before him). His left first: on the other the bell hangs before his face. */
-    private static final double[] SIDES = {-34, 28, -78};
     private static final double NAME_FROM = 94;
 
+    /** Whose arrival this player sees from any distance, and when that was said (ns): he comes up right after. */
+    private static int filmed = -1;
+    private static long filmedAt;
+    private static final long COMES_WITHIN = 10_000_000_000L;
+
     private TollerArrival() {}
+
+    static void isFilmed(int toller) {
+        filmed = toller;
+        filmedAt = System.nanoTime();
+    }
 
     /** After the shot of the bell tearing off no name is shown: it is known by then. */
     private static final double NO_NAME = 1.0e9;
@@ -71,35 +80,34 @@ final class TollerArrival {
         begin(toller, time, side -> leaving(side, share), NO_NAME, () -> toller.show().clip().kin() == TollerClip.WON || toller.show().clip().isInGround());
     }
 
-    private static CameraPath path(double side) {
-        double turn = -Math.signum(side);
-        return new CameraPath(List.of(
-                new CameraPath.Key(0, side, 3.5, 0.5, 0.25, 50, CameraPath.Ease.SMOOTH),
-                new CameraPath.Key(38, side + 3 * turn, 3, 0.42, 0.35, 48, CameraPath.Ease.SMOOTH),
-                new CameraPath.Key(58, side + 6 * turn, 3.5, 0.45, 0.65, 50, CameraPath.Ease.SMOOTH),
-                new CameraPath.Key(84, side + 10 * turn, 3.3, 0.6, 0.85, 48, CameraPath.Ease.SMOOTH),
-                new CameraPath.Key(108, side + 16 * turn, 3.9, 1.1, 1.4, 48, CameraPath.Ease.SMOOTH),
-                new CameraPath.Key(130, side + 20 * turn, 6.2, 2.3, 1.35, 52, CameraPath.Ease.SMOOTH)));
-    }
-
     /** {@code time}: how far into his climb this screen is already. Without a shot one sees it with one's own eyes. */
     static void begin(Toller toller, double time) {
         begin(toller, time, false);
     }
 
     private static void begin(Toller toller, double time, boolean tears) {
-        begin(toller, time, tears ? TollerArrival::tearing : TollerArrival::path, tears ? NO_NAME : NAME_FROM,
+        begin(toller, time, tears ? TollerArrival::tearing : ArrivalPath::from, tears ? NO_NAME : NAME_FROM,
                 () -> tears ? toller.show().clip().isTear() || toller.show().clip().kin() == TollerClip.IDLE
                         : toller.show().clip() == TollerClip.CLIMB || toller.show().clip() == TollerClip.IDLE);
     }
 
     private static void begin(Toller toller, double time, DoubleFunction<CameraPath> path, double nameFrom, BooleanSupplier goesOn) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.player.distanceTo(toller) > Toller.ARRIVAL_SEEN) return;
+        if (mc.player == null) return;
+        boolean comes = toller.show().clip() == TollerClip.CLIMB && toller.getId() == filmed && System.nanoTime() - filmedAt < COMES_WITHIN;
+        if (!comes && mc.player.distanceTo(toller) > Toller.ARRIVAL_SEEN) return;
         double start = toller.tickCount - time;
+        List<CameraPath> paths = new ArrayList<>();
+        for (double side : ArrivalPath.SIDES) paths.add(path.apply(side));
+        if (toller.show().clip() == TollerClip.CLIMB) {
+            for (double side : ArrivalPath.LAST_SIDES) paths.add(path.apply(side));
+            for (double side : ArrivalPath.SIDES) paths.add(ArrivalPath.above(side));
+            for (double side : ArrivalPath.LAST_SIDES) paths.add(ArrivalPath.above(side));
+        }
         List<CameraShot.Script> sides = new ArrayList<>();
-        for (double side : SIDES) {
-            sides.add(new CameraShot.Script(toller, path.apply(side), toller.position(), toller.getYRot(), toller.getType().getDescription(), nameFrom,
+        // The first with a clear view.
+        for (CameraPath one : paths) {
+            sides.add(new CameraShot.Script(toller, one, toller.position(), toller.getYRot(), toller.getType().getDescription(), nameFrom,
                     () -> toller.tickCount + mc.getTimer().getGameTimeDeltaPartialTick(true) - start,
                     () -> !toller.isRemoved() && goesOn.getAsBoolean()));
         }

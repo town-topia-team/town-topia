@@ -10,9 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TollerActTest {
 
     @Test
-    void actOneIsWhatItAlwaysWas() {
+    void actOneKeepsItsClipsAndGoesToASlowerBeat() {
         TollerAct one = TollerAct.ONE;
-        assertEquals(20, one.beat());
+        assertEquals(24, one.beat());
+        assertEquals(20, one.drawn(1));
         assertEquals(80, one.length());
         assertEquals(40, one.opens());
         assertEquals(45, one.perfectUntil(), 0);
@@ -43,22 +44,22 @@ class TollerActTest {
         for (TollerAct act : TollerAct.values()) for (double delay : new double[] {0, 100, 250}) {
             int open = 0;
             double lastGood = 0;
-            for (double seen = 0; seen < act.length(); seen += 0.25) {
+            for (double seen = 0; seen < act.beats(4); seen += 0.25) {
                 double arrives = seen + TollClock.WORD_LEAVES + delay / 50;
                 Verdict verdict = TollClock.judge(act, TollClock.settle(seen, TollClock.shownThere(arrives, delay)), TollClock.Swing.PLAIN);
                 if (verdict != Verdict.PERFECT && verdict != Verdict.IN) continue;
                 open++;
                 lastGood = arrives;
             }
-            assertEquals(4 * act.beat(), open, act + " at " + delay + " ms");
+            assertEquals(4 * act.drawn(1), open, act + " at " + delay + " ms");
             // The server rings one tick (WORD_LEAVES) after it: every good blow is there before.
-            assertTrue(lastGood < act.rings() + TollClock.WORD_LEAVES, act + " at " + delay + " ms");
+            assertTrue(lastGood < act.tempo().real(act.rings()) + TollClock.WORD_LEAVES, act + " at " + delay + " ms");
         }
     }
 
     @Test
     void theFirstTollRunsOnWithoutAJumpInBothActs() {
-        for (TollerAct act : TollerAct.values()) for (double t = 0; t <= act.length() + act.beat(); t += 0.25) {
+        for (TollerAct act : TollerAct.values()) for (double t = 0; t <= act.beats(5); t += 0.25) {
             assertEquals(t, TollClock.elapsedAt(act, TollClock.clipTime(act, t, TollClock.Swing.FIRST), TollClock.Swing.FIRST), 1e-9);
         }
     }
@@ -74,9 +75,11 @@ class TollerActTest {
     @Test
     void aDefendersTrueBlowFallsInTheOpeningAndAFalseOneAfterTheToll() {
         for (TollerAct act : TollerAct.values()) {
-            int spread = act.beat() * 11 / 20;
-            assertEquals(Verdict.IN, TollClock.judge(act, Math.round(act.perfectUntil() + 1), TollClock.Swing.PLAIN));
-            assertEquals(Verdict.IN, TollClock.judge(act, Math.round(act.perfectUntil() + spread), TollClock.Swing.PLAIN));
+            TollClock.Swing plain = TollClock.Swing.PLAIN;
+            int spread = act.drawn(1) * 11 / 20;
+            for (double at : new double[] {act.perfectUntil() + 1, act.perfectUntil() + spread}) {
+                assertEquals(Verdict.IN, TollClock.judge(act, Math.round(TollClock.elapsedAt(act, at, plain)), plain));
+            }
         }
     }
 
@@ -91,9 +94,11 @@ class TollerActTest {
     @Test
     void everyMoveOnTheMarchIsWholeBeatsOfItsAct() {
         for (TollerClip clip : TollerClip.values()) {
-            // He stands, or reels from a blow that fell between two beats: then he waits for the next one.
-            if (clip == TollerClip.IDLE || clip.isStruck() && clip != TollerClip.BEATEN) continue;
-            assertEquals(0, clip.ticks() % clip.act().beat(), clip.id());
+            // He stands, or reels from a blow that fell between two beats: then he waits for the next one. After the end nothing follows.
+            if (clip == TollerClip.IDLE || clip.isStruck() && clip.act() == TollerAct.ONE || clip.isStruck() && clip.kin() != TollerClip.BEATEN || clip == TollerClip.WON) continue;
+            // Going under and coming up keep their own speed: only both together are whole beats.
+            int lasts = clip == TollerClip.SINK || clip == TollerClip.RISE ? TollerClip.SINK.lasts() + TollerClip.RISE.lasts() : clip.lasts();
+            assertEquals(0, lasts % clip.act().beat(), clip.id());
         }
     }
 }

@@ -10,30 +10,31 @@ class TollClockTest {
 
     @Test
     void theOpeningHasSharpEdges() {
+        // Two beats of 24 ticks, and then a whole second as ever.
         assertEquals(Verdict.EARLY, TollClock.judge(0, false));
-        assertEquals(Verdict.EARLY, TollClock.judge(39.99, false));
-        assertEquals(Verdict.PERFECT, TollClock.judge(40, false));
-        assertEquals(Verdict.PERFECT, TollClock.judge(44.99, false));
-        assertEquals(Verdict.IN, TollClock.judge(45, false));
-        assertEquals(Verdict.IN, TollClock.judge(59.99, false));
-        assertEquals(Verdict.LATE, TollClock.judge(60, false));
+        assertEquals(Verdict.EARLY, TollClock.judge(47.99, false));
+        assertEquals(Verdict.PERFECT, TollClock.judge(48, false));
+        assertEquals(Verdict.PERFECT, TollClock.judge(52.99, false));
+        assertEquals(Verdict.IN, TollClock.judge(53, false));
+        assertEquals(Verdict.IN, TollClock.judge(67.99, false));
+        assertEquals(Verdict.LATE, TollClock.judge(68, false));
     }
 
     @Test
     void theFirstTollStaysOpenTwiceAsLongAndRunsOnWithoutAJump() {
-        assertEquals(Verdict.EARLY, TollClock.judge(39.99, true));
-        assertEquals(Verdict.PERFECT, TollClock.judge(49.99, true));
-        assertEquals(Verdict.IN, TollClock.judge(50, true));
-        assertEquals(Verdict.IN, TollClock.judge(79.99, true));
-        assertEquals(Verdict.LATE, TollClock.judge(80, true));
+        assertEquals(Verdict.EARLY, TollClock.judge(47.99, true));
+        assertEquals(Verdict.PERFECT, TollClock.judge(57.99, true));
+        assertEquals(Verdict.IN, TollClock.judge(58, true));
+        assertEquals(Verdict.IN, TollClock.judge(87.99, true));
+        assertEquals(Verdict.LATE, TollClock.judge(88, true));
         double before = 0;
-        for (double t = 0; t <= 100; t += 0.25) {
+        for (double t = 0; t <= 120; t += 0.25) {
             double at = TollClock.clipTime(t, true);
             assertTrue(at >= before && at - before <= 0.2501, "jump at " + t);
             assertEquals(t, TollClock.elapsedAt(at, true), 1e-9);
             before = at;
         }
-        assertEquals(TollClock.LENGTH, TollClock.clipTime(100, true), 1e-9);
+        assertEquals(TollClock.LENGTH, TollClock.clipTime(120, true), 1e-9);
     }
 
     @Test
@@ -41,7 +42,7 @@ class TollClockTest {
         for (double delay : new double[] {0, 50, 120, 200, 250}) {
             int open = 0;
             // A blow struck at each moment of what that player sees arrives a whole delay later, and one tick for the word to leave.
-            for (double seen = 0; seen < 80; seen += 0.5) {
+            for (double seen = 0; seen < 100; seen += 0.5) {
                 double arrives = seen + 1 + delay / 50;
                 double worked = TollClock.shownThere(arrives, delay);
                 assertEquals(seen, worked, 1e-9);
@@ -75,10 +76,10 @@ class TollClockTest {
 
     @Test
     void aSlowServerDoesNotTurnAGoodHitIntoAShove() {
-        // 15 ticks a second: 41 on the screen are 30 of the server's own.
-        double byTicks = 30, byRealTime = 41.4;
-        assertEquals(TollClock.Verdict.PERFECT, TollClock.judge(TollClock.settle(41, byTicks, byRealTime), false));
-        assertEquals(TollClock.Verdict.EARLY, TollClock.judge(TollClock.settle(38, byTicks, byRealTime), false));
+        // 15 ticks a second: 49 on the screen are 36 of the server's own.
+        double byTicks = 36, byRealTime = 49.4;
+        assertEquals(TollClock.Verdict.PERFECT, TollClock.judge(TollClock.settle(49, byTicks, byRealTime), false));
+        assertEquals(TollClock.Verdict.EARLY, TollClock.judge(TollClock.settle(46, byTicks, byRealTime), false));
         // A freeze after the blow: it came in late, but it was struck in time.
         assertEquals(50, TollClock.settle(50, 52, 90), 0);
         // A server that keeps up: as before.
@@ -88,9 +89,9 @@ class TollClockTest {
 
     @Test
     void missedByCountsFromTheNearestEdge() {
-        assertEquals(-3, TollClock.missedBy(37, false), 1e-9);
-        assertEquals(0, TollClock.missedBy(50, false), 0);
-        assertEquals(2, TollClock.missedBy(62, false), 1e-9);
-        assertEquals(2, TollClock.missedBy(82, true), 1e-9);
+        assertEquals(-3, TollClock.missedBy(45, false), 1e-9);
+        assertEquals(0, TollClock.missedBy(55, false), 0);
+        assertEquals(2, TollClock.missedBy(70, false), 1e-9);
+        assertEquals(2, TollClock.missedBy(90, true), 1e-9);
     }
 }

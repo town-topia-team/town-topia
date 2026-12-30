@@ -93,11 +93,11 @@ class TollerSecondTest {
     void anOwnClangGoesOnAsTheTearing() {
         TollerShow show = new TollerShow();
         show.hear(TollerClip.TOLL, 100, false, 0, 10);
-        assertEquals(TollerShow.Blow.CLANG_PERFECT, show.strike(52));
-        show.hear(TollerClip.TEAR, 146, false, 0, 56);
+        assertEquals(TollerShow.Blow.CLANG_PERFECT, show.strike(60));
+        show.hear(TollerClip.TEAR, 154, false, 0, 64);
         assertEquals(TollerClip.TEAR, show.clip());
-        assertEquals(4, show.clipTime(56), 1.0e-9);
-        assertNull(show.takeCutOff(56));
+        assertEquals(4, show.clipTime(64), 1.0e-9);
+        assertNull(show.takeCutOff(64));
     }
 
     @Test

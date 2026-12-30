@@ -41,7 +41,7 @@ class TollerHarderTest {
         for (TollerAct act : TollerAct.values()) {
             TollClock.Swing fake = TollClock.Swing.FAKE;
             double last = -1;
-            for (double t = 0; t <= act.length() + act.beat(); t += 0.25) {
+            for (double t = 0; t <= act.beats(5); t += 0.25) {
                 double at = TollClock.clipTime(act, t, fake);
                 assertTrue(at > last, "he never goes back");
                 assertEquals(t, TollClock.elapsedAt(act, at, fake), 1e-9);
@@ -49,9 +49,10 @@ class TollerHarderTest {
             }
             assertEquals(act.length(), last, 1e-9);
             // Who strikes by the beat strikes too early; the opening is as long as ever, a whole beat later.
-            for (double t = act.opens(); t < act.closes() - 0.01; t += 0.5) assertEquals(TollClock.Verdict.EARLY, TollClock.judge(act, t, fake));
-            assertEquals(act.opens() + act.beat(), TollClock.elapsedAt(act, act.opens(), fake), 1e-9);
-            assertEquals(act.closes() + act.beat(), TollClock.elapsedAt(act, act.closes(), fake), 1e-9);
+            double opens = act.beats(2), closes = opens + act.closes() - act.opens();
+            for (double t = opens; t < closes - 0.01; t += 0.5) assertEquals(TollClock.Verdict.EARLY, TollClock.judge(act, t, fake));
+            assertEquals(opens + act.beat(), TollClock.elapsedAt(act, act.opens(), fake), 1e-9);
+            assertEquals(closes + act.beat(), TollClock.elapsedAt(act, act.closes(), fake), 1e-9);
             assertTrue(act.stopsAt() + TollClock.CREEPS < act.opens() - 3, "well short of where it hangs open");
         }
     }
