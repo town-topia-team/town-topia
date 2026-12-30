@@ -25,8 +25,6 @@ import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 
 /**
  * The one walk of a body of ours on a map of ours (12-30): it has the way looked for on another thread ({@link AStarPathfinder}), walks it
@@ -75,7 +73,7 @@ public final class Walker {
     private final Long2LongOpenHashMap blocked = new Long2LongOpenHashMap();
 
     // The way being looked for.
-    @Nullable private CompletableFuture<AStarPathfinder.Route> pending;
+    private final WaySearch search = new WaySearch();
     @Nullable private Plan next;
 
     // The way it walks on.
@@ -88,7 +86,7 @@ public final class Walker {
     private final RouteDoorHandler doorsLeftOpen = new RouteDoorHandler();
 
     /** One way: to which tile, for which goal, on which map, how fast. */
-    private record Plan(NavGraph graph, long version, BlockPos end, BlockPos goal, double speed, boolean exact) {}
+    private record Plan(NavGraph graph, BlockPos end, BlockPos goal, double speed, boolean exact) {}
 
     public Walker(PathfinderMob body, WalkRules rules) {
         this.body = body;
@@ -112,12 +110,12 @@ public final class Walker {
         } else if (!goal.equals(to)) goal = to.immutable();
         this.moving = moving;
 
-        if (pending != null && pending.isDone()) take(graph, now);
+        take(graph, now);
         if (walk == null && on != null) mind.wasPushedOff(distance(on.end));
-        if (pending == null) {
+        if (!search.isLooking()) {
             if (walk instanceof FollowWalk same && on.speed != speed) {
                 same.goesAt((float) speed);
-                on = new Plan(on.graph, on.version, on.end, on.goal, speed, on.exact);
+                on = new Plan(on.graph, on.end, on.goal, speed, on.exact);
             }
             boolean other = walk != null && (on.graph != graph || on.speed != speed);
             double off = on == null ? 0 : Math.sqrt(on.goal.distSqr(goal));
@@ -151,37 +149,37 @@ public final class Walker {
         }
         boolean exact = mind.isExact();
         Set<Long> round = avoidedNow(now);
-        next = new Plan(graph, graph.version(), end, goal, speed, exact);
+        next = new Plan(graph, end, goal, speed, exact);
         int most = rules.tiles();
-        pending = CompletableFuture.supplyAsync(() -> most > 0 ? AStarPathfinder.findRouteOrNear(graph, from, end, !exact, round, mine, most)
+        search.begin(graph, () -> most > 0 ? AStarPathfinder.findRouteOrNear(graph, from, end, !exact, round, mine, most)
                 : AStarPathfinder.findRoute(graph, from, end, !exact, round, Set.of(), mine));
     }
 
     /** The search is done. */
     private void take(NavGraph graph, long now) {
-        CompletableFuture<AStarPathfinder.Route> done = pending;
+        WaySearch.Answer answer = search.take(graph);
+        if (answer == WaySearch.Answer.NONE_YET) return;
         Plan plan = next;
-        // Let go of first: reading a search that broke throws.
-        pending = null;
         next = null;
-        AStarPathfinder.Route route;
-        try {
-            route = done.join();
-        } catch (CompletionException broken) {
-            LOGGER.error("[Walker] The search of {} to {} broke.", body.getName().getString(), plan.end, broken);
-            if (walk == null) mind.inVain(now, Why.CRASHED);
-            return;
+        switch (answer) {
+            case BROKE -> {
+                LOGGER.error("[Walker] The search of {} to {} broke.", body.getName().getString(), plan.end, search.broke());
+                if (walk == null) mind.inVain(now, Why.CRASHED);
+                return;
+            }
+            case NO_WAY -> {
+                // Still on its way behind somebody: on by the old one, it looks again.
+                if (walk == null) mind.inVain(now, Why.NO_ROUTE);
+                return;
+            }
+            // A wall went up on it meanwhile.
+            case STALE -> {
+                mind.stale();
+                return;
+            }
+            default -> { }
         }
-        if (route == null || route.tiles().isEmpty()) {
-            // Still on its way behind somebody: on by the old one, it looks again.
-            if (walk == null) mind.inVain(now, Why.NO_ROUTE);
-            return;
-        }
-        // A wall went up on it meanwhile.
-        if (graph != plan.graph || graph.changedSince(plan.version, route.cells())) {
-            mind.stale();
-            return;
-        }
+        AStarPathfinder.Route route = search.way();
         MoveToCommand found = FollowWalk.forRoute(graph, body, route, (float) plan.speed, !plan.exact, mind.stucks(), Set.of());
         if (found == null) {
             if (walk == null) mind.inVain(now, Why.NO_ROUTE);
@@ -193,7 +191,7 @@ public final class Walker {
         walk = found;
         BlockPos last = route.tiles().get(route.tiles().size() - 1).feetPos();
         partly = rules.tiles() > 0 && last.distSqr(plan.end) > 2;
-        on = partly ? new Plan(plan.graph, plan.version, last, plan.goal, plan.speed, plan.exact) : plan;
+        on = partly ? new Plan(plan.graph, last, plan.goal, plan.speed, plan.exact) : plan;
         mind.found();
         WITH_DOORS.add(this);
     }
@@ -210,7 +208,7 @@ public final class Walker {
             case DONE -> {
                 endWalk();
                 // They have walked on, and the way there is being looked for.
-                if (pending != null) return State.GOING;
+                if (search.isLooking()) return State.GOING;
                 mind.arrived(distance(on.end));
                 return moving && Math.sqrt(on.goal.distSqr(goal)) > WalkMind.NEXT_TILE ? State.GOING : State.THERE;
             }
@@ -283,9 +281,7 @@ public final class Walker {
     }
 
     private void cancel() {
-        // This does not stop a search under way, it only lets go of what it finds.
-        if (pending != null) pending.cancel(false);
-        pending = null;
+        search.forget();
         next = null;
     }
 
@@ -330,7 +326,7 @@ public final class Walker {
 
     public Why why() { return mind.why(); }
     public boolean isWalking() { return walk != null; }
-    public boolean isLooking() { return pending != null; }
+    public boolean isLooking() { return search.isLooking(); }
     /** The tile the way it walks or has walked ends on. */
     @Nullable public BlockPos end() { return on == null ? null : on.end; }
     /** The walk itself, to look at. */
@@ -339,7 +335,7 @@ public final class Walker {
     /** In a line, for a log or a test. */
     @Override
     public String toString() {
-        return mind.state() + (mind.why() == Why.NONE ? "" : " " + mind.why()) + (pending == null ? "" : " looks") + (walk == null ? "" : " walks to " + on.end.toShortString() + " " + walk.debugState(body));
+        return mind.state() + (mind.why() == Why.NONE ? "" : " " + mind.why()) + (search.isLooking() ? " looks" : "") + (walk == null ? "" : " walks to " + on.end.toShortString() + " " + walk.debugState(body));
     }
 
     // =========================================================================

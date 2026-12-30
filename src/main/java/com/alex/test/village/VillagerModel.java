@@ -2,6 +2,7 @@ package com.alex.test.village;
 
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.walk.WaySearch;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -27,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * Server-side logical model for one NPC puppet.
@@ -38,7 +38,7 @@ import java.util.concurrent.CompletableFuture;
  *
  * <h3>Thread-safety</h3>
  * All public methods must be called from the server thread, except the
- * {@link CompletableFuture} worker which only reads the captured (immutable)
+ * {@link WaySearch} worker which only reads the captured (immutable)
  * NavGraph.
  */
 public final class VillagerModel {
@@ -237,9 +237,8 @@ public final class VillagerModel {
     public int addBodyMiss() { return ++bodyMisses; }
 
     // Async pathfind state
-    private CompletableFuture<AStarPathfinder.Route> pendingPath;
-    private NavGraph  pendingGraph;
-    private long      pendingGraphVersion = -1L;
+    /** The way being looked for, as everybody's (12-30). What to do when there is none, stuck, in water or off the map stays the villagers' own. */
+    private final WaySearch search = new WaySearch();
     private BlockPos  pendingGoal;
     private float     pendingSpeed;
     private boolean   pendingSmoothPath = true;
@@ -362,7 +361,7 @@ public final class VillagerModel {
         }
     }
     public NpcEntity puppet()               { return puppet; }
-    public boolean   isMoving()             { return activeMove != null || pendingPath != null; }
+    public boolean   isMoving()             { return activeMove != null || search.isLooking(); }
 
     // -------------------------------------------------------------------------
     // Movement telemetry
@@ -391,7 +390,7 @@ public final class VillagerModel {
     }
 
     /** True while an A* request is outstanding — moving, but with no path yet. */
-    public boolean isAwaitingPath() { return pendingPath != null && activeMove == null; }
+    public boolean isAwaitingPath() { return search.isLooking() && activeMove == null; }
 
     /** The walk being followed now, for {@link WalkBackLog}; null when none. */
     @javax.annotation.Nullable
@@ -501,19 +500,13 @@ public final class VillagerModel {
         }
         pendingGoal  = goal;
         pendingSpeed = speed;
-        pendingGraph = graph;
-        // The graph is edited in place now, so its identity no longer changes
-        // when the world does. Remember the version the path was computed
-        // against; anything else and the route may cross a wall that has since
-        // gone up.
-        pendingGraphVersion = graph == null ? -1L : graph.version();
         pendingSmoothPath = smoothPath;
         pendingExcludedCells = excluded;
         lastFailedGoal = null;
         lastCompletedGoal = null;
         if (resetStuckCounter) { stuckRepathAttempts = 0; stuckRecoveries = 0; }
 
-        if (pendingPath != null) pendingPath.cancel(false);
+        search.forget();
         // Capture entity positions on the server thread. The async pathfinder
         // may read the graph, but it must never query live world entities.
         Set<Long> occupied = nearbyOccupiedFeet(goal);
@@ -529,7 +522,7 @@ public final class VillagerModel {
         }
         Set<Long> avoid = occupied;
         RoadTiles roads = graph == null || !smoothPath ? RoadTiles.NONE : RoadPace.roadsFor(graph, puppet, speed);
-        pendingPath = CompletableFuture.supplyAsync(
+        search.begin(graph,
                 () -> !excluded.isEmpty()
                         ? AStarPathfinder.findRoute(graph, start, goal, false, avoid, excluded)
                         : AStarPathfinder.findRoute(graph, start, goal, smoothPath, avoid, Set.of(), RouteRules.VILLAGER, roads));
@@ -561,8 +554,7 @@ public final class VillagerModel {
             walkBack.note(puppet, WalkBackLog.Kind.STOP, " by " + (doing == null ? "nothing" : doing.name()));
         }
         pendingExcludedCells = Set.of();
-        cancelPendingPath();
-        pendingGraph = null;
+        search.forget();
         if (activeMove != null && puppet != null) activeMove.closeAllOpenedDoors(puppet);
         activeMove   = null;
         pendingGoal  = null;
@@ -614,8 +606,7 @@ public final class VillagerModel {
      */
     public void stopMovingForShutdown() {
         pendingExcludedCells = Set.of();
-        cancelPendingPath();
-        pendingGraph = null;
+        search.forget();
         activeMove   = null;
         pendingGoal  = null;
         pendingSmoothPath = true;
@@ -819,32 +810,25 @@ public final class VillagerModel {
             return;
         }
 
-        // Poll a completed async pathfind result
-        if (pendingPath != null && pendingPath.isDone()) {
-            // Let go of it before reading it (12-22). Reading a search that crashed throws, and while it
-            // was still held it threw again every tick: the village's tick ended here, for good.
-            CompletableFuture<AStarPathfinder.Route> finished = pendingPath;
-            pendingPath = null;
-            if (finished.isCompletedExceptionally()) {
-                LOGGER.error("[VillagerModel {}] The route search to {} crashed; goal failed.", shortId(), fmt(pendingGoal),
-                        finished.handle((none, crash) -> crash).getNow(null));
+        // The way that was being looked for.
+        switch (search.take(graph)) {
+            case NONE_YET -> { }
+            case BROKE -> {
+                LOGGER.error("[VillagerModel {}] The route search to {} crashed; goal failed.", shortId(), fmt(pendingGoal), search.broke());
                 // Not "no route": it says nothing about being trapped, so no rescueIfTrapped.
                 markMoveFailed(pendingGoal);
                 return;
             }
-            AStarPathfinder.Route route = finished.getNow(null);
-
-            if (route != null && !route.waypoints().isEmpty()) {
-                // Stale only when a cell the route crosses changed since it
-                // was planned, or the graph was rebuilt whole. An edit at the
-                // far end of the village used to make every walker re-plan.
-                if (graph != pendingGraph
-                        || (graph != null && graph.changedSince(pendingGraphVersion, route.cells()))) {
-                    LOGGER.debug("[VillagerModel {}] Path stale — re-pathing.", shortId());
-                    if (pendingGoal != null) {
-                        requestMoveTo(graph, pendingGoal, pendingSpeed, false, pendingSmoothPath);
-                    }
-                } else {
+            // Only when a cell the route crosses changed since it was planned, or the graph was rebuilt whole. An edit at the
+            // far end of the village used to make every walker re-plan.
+            case STALE -> {
+                LOGGER.debug("[VillagerModel {}] Path stale — re-pathing.", shortId());
+                if (pendingGoal != null) {
+                    requestMoveTo(graph, pendingGoal, pendingSpeed, false, pendingSmoothPath);
+                }
+            }
+            case FOUND -> {
+                    AStarPathfinder.Route route = search.way();
                     // The route follower walks every route (the old walker is gone, 10-18).
                     MoveToCommand next = FollowWalk.forRoute(this, graph, puppet, route, pendingSpeed,
                             pendingSmoothPath, pendingExcludedCells);
@@ -865,8 +849,8 @@ public final class VillagerModel {
                         if (puppet != null) walkBack.noteRoute(puppet, route.waypoints(), pendingRequestedAt, 0);
                         activeMove = next;
                     }
-                }
-            } else {
+            }
+            case NO_WAY -> {
                 LOGGER.debug("[VillagerModel {}] No path to goal {}.", shortId(), fmt(pendingGoal));
                 BlockPos failed = pendingGoal;
                 boolean restricted = !pendingExcludedCells.isEmpty();
@@ -890,7 +874,7 @@ public final class VillagerModel {
                 activeMove.closeAllOpenedDoors(puppet);
                 activeMove = null;
                 // A route already being planned (the swim-out's) takes over when it comes.
-                if (pendingPath == null) requestMoveTo(graph, pendingGoal, pendingSpeed, false, pendingSmoothPath);
+                if (!search.isLooking()) requestMoveTo(graph, pendingGoal, pendingSpeed, false, pendingSmoothPath);
                 return;
             }
         }
@@ -925,7 +909,7 @@ public final class VillagerModel {
         if (activeMove != null && puppet != null) {
             switch (activeMove.tick(puppet)) {
                 case DONE -> {
-                    if (pendingPath != null) {
+                    if (search.isLooking()) {
                         // The walk it finished had already been replaced by a
                         // newer request still being planned (a guard re-aiming
                         // at a mob that moved keeps its old route running
@@ -1089,8 +1073,7 @@ public final class VillagerModel {
         pendingExcludedCells = Set.of();
         if (activeMove != null && puppet != null) activeMove.closeAllOpenedDoors(puppet);
         activeMove = null;
-        pendingPath = null;
-        pendingGraph = null;
+        search.forget();
         pendingGoal = null;
         pendingSmoothPath = true;
         stuckRepathAttempts = 0;
@@ -1113,17 +1096,11 @@ public final class VillagerModel {
     private void cancelActivePathState() {
         if (activeMove != null && puppet != null) activeMove.closeAllOpenedDoors(puppet);
         activeMove = null;
-        cancelPendingPath();
-        pendingGraph = null;
+        search.forget();
         if (puppet != null) {
             puppet.setLadderClimbTarget(null);
             puppet.getNavigation().stop();
         }
-    }
-
-    private void cancelPendingPath() {
-        if (pendingPath != null) pendingPath.cancel(false);
-        pendingPath = null;
     }
 
     private boolean tickWaterEscape(NavGraph graph) {
@@ -1194,14 +1171,11 @@ public final class VillagerModel {
 
         pendingGoal = dryGoal;
         pendingSpeed = DEFAULT_SPEED * 0.45F;
-        pendingGraph = graph;
         pendingSmoothPath = true;
         lastFailedGoal = null;
         lastCompletedGoal = null;
 
-        cancelPendingPath();
-        pendingGraphVersion = graph.version();
-        pendingPath = CompletableFuture.supplyAsync(
+        search.begin(graph,
                 () -> AStarPathfinder.findRoute(graph, startNode.feetPos(), dryGoal, true, Set.of(), Set.of()));
     }
 
@@ -1396,7 +1370,7 @@ public final class VillagerModel {
         String toward = waterExit != null
                 ? "exit " + fmt(waterExit.land()) + " via " + fmt(waterExit.approach())
                 : waterEscapeGoal != null ? "dry tile " + fmt(waterEscapeGoal) : "nothing";
-        String route = activeMove != null ? "walking" : pendingPath != null ? "pathing" : "idle";
+        String route = activeMove != null ? "walking" : search.isLooking() ? "pathing" : "idle";
         LOGGER.info("[VillagerModel {}] Swim-out {} s at {}: inWater={} onGround={} touchingWater={} toward {}; route to {} {}; settle {}.",
                 shortId(), elapsed / 20, fmtNpc(), inWater, puppet.onGround(), puppet.isInWaterOrBubble(),
                 toward, fmt(pendingGoal), route, waterEscapeSettleTicks);
