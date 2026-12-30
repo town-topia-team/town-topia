@@ -526,7 +526,8 @@ public class DynamicVillages {
         serverStopping = true;
         com.alex.test.village.brain.VillagerPause.clear();
         com.alex.test.village.WalkBody.forgetWalkers();
-        com.alex.test.village.golem.walk.FieldMap.forgetAll();
+        com.alex.test.village.walk.WalkEvents.forgetAll();
+        com.alex.test.village.golem.walk.WideGround.forgetAll();
         com.alex.test.village.VillageChairs.forgetAll();
         com.alex.test.village.villagers.enchanter.behavior.EnchanterActivity.clearTestWriting();
         com.alex.test.village.brain.LibraryActivity.forgetVisits();

@@ -11,6 +11,7 @@ import com.alex.test.village.building.Building;
 import com.alex.test.village.golem.GolemKind;
 import com.alex.test.village.golem.copper.CopperGolemEntity;
 import com.alex.test.village.golem.copper.errand.CopperMapWalk;
+import com.alex.test.village.walk.FieldMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -845,7 +846,6 @@ public final class GolemNavigation extends GroundPathNavigation {
     @Override
     public void tick() {
         GolemWalkTally.tick(level.getGameTime());
-        if (level instanceof ServerLevel server) FieldMap.tick(server);
         if (kind == GolemKind.IRON) keepTheMap();
         // Minecraft never taught it to swim: it would sink and drown.
         else if (kind == GolemKind.SNOW && WalkFeel.golemNoWay && village.get() != null && golem.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > golem.getFluidJumpThreshold()) golem.getJumpControl().jump();

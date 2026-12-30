@@ -1,4 +1,4 @@
-package com.alex.test.village.golem.walk;
+package com.alex.test.village.walk;
 
 import com.alex.test.village.NavGraph;
 import net.minecraft.core.BlockPos;
@@ -14,9 +14,9 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Small maps of the ground outside a village's own (golem walking, round 8): five by five chunks round the golem that asks, made a slice a tick, shared by
- * all golems there, made anew once a minute while used and forgotten a minute after the last one asked. They lie across the border too, so a golem finds
- * its way both out and in. Only over loaded chunks. Server thread only.
+ * Small maps of the ground outside a village's own (golem walking, round 8; since 12-30 for every body of ours): five by five chunks round whoever asks, made a slice
+ * a tick, shared by all there, made anew once a minute while used and forgotten a minute after the last one asked. They lie across the border too, so a body finds
+ * its way both out and in. Only over loaded chunks. Ticked by the server ({@link WalkEvents}). Server thread only.
  */
 public final class FieldMap {
 
@@ -62,7 +62,7 @@ public final class FieldMap {
 
     /** The map round there; null: it is still being made, or the ground is not loaded. */
     @Nullable
-    static NavGraph round(ServerLevel level, BlockPos golem) {
+    public static NavGraph round(ServerLevel level, BlockPos golem) {
         long now = level.getGameTime();
         List<FieldMap> maps = ALL.computeIfAbsent(level, l -> new ArrayList<>());
         FieldMap found = null;
@@ -103,12 +103,12 @@ public final class FieldMap {
     }
 
     /** Somebody found no way on it: perhaps the ground has changed. */
-    static void doubt(ServerLevel level, NavGraph graph) {
+    public static void doubt(ServerLevel level, NavGraph graph) {
         List<FieldMap> maps = ALL.get(level);
         if (maps != null) for (FieldMap one : maps) if (one.graph == graph) one.madeAt = Math.min(one.madeAt, level.getGameTime() - FRESH + 100);
     }
 
-    /** Once a tick, whichever golem comes first. */
+    /** Once a tick. */
     static void tick(ServerLevel level) {
         long now = level.getGameTime();
         List<FieldMap> maps = ALL.get(level);
@@ -187,6 +187,5 @@ public final class FieldMap {
         ALL.clear();
         TICKED.clear();
         nanos = 0;
-        WideGround.forgetAll();
     }
 }
