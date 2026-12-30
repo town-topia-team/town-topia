@@ -24,19 +24,21 @@ import javax.annotation.Nullable;
 
 /**
  * The grey green fog the Toller brings: over ten seconds it comes in from his side, first only where one looks towards him,
- * and it goes as slowly when he is gone. One always sees {@link #SEEN} blocks: it must not hide what a player has to fight.
+ * and it goes as slowly when he is gone. One always sees more than 40 blocks: it must not hide what a player has to fight.
  */
 @EventBusSubscriber(value = Dist.CLIENT)
 public final class TollerFog {
 
-    private static final float TICKS = 200, SEEN = 52, FROM = 5;
-    private static final float RED = 0.47F, GREEN = 0.53F, BLUE = 0.45F;
+    private static final float TICKS = 200, FROM = 5;
+    /** By the kind he brings this time ({@code TollerMemory}): the grey green one, a pale cold one with more wisps, a dusty brown one one sees further in. */
+    private static final float[] SEEN = {52, 44, 60}, RED = {0.47F, 0.62F, 0.52F}, GREEN = {0.53F, 0.68F, 0.45F}, BLUE = {0.45F, 0.70F, 0.35F}, THICK_WISPS = {0.22F, 0.34F, 0.12F};
     private static final int WISPS = 12;
 
     private static float share, before;
     /** Which way he is (from the player, level, length 1), and whether he was seen this tick. */
     private static Vec3 side = new Vec3(0, 0, 1);
     private static boolean here;
+    private static int kind;
     @Nullable private static ClientLevel world;
 
     private TollerFog() {}
@@ -46,6 +48,7 @@ public final class TollerFog {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
         here = true;
+        kind = Math.min(SEEN.length - 1, toller.fogKind());
         Vec3 to = toller.position().subtract(mc.player.position()).multiply(1, 0, 1);
         // Beside him the side turns fast: it follows slowly.
         if (to.lengthSqr() > 1) side = side.lerp(to.normalize(), 0.05).normalize();
@@ -84,7 +87,7 @@ public final class TollerFog {
     public static void onFog(ViewportEvent.RenderFog event) {
         float thick = share <= 0 && before <= 0 || isOther(event.getCamera()) ? 0 : thick(event.getCamera(), (float) event.getPartialTick());
         if (thick <= 0) return;
-        event.setFarPlaneDistance(Mth.lerp(thick, event.getFarPlaneDistance(), Math.min(SEEN, event.getFarPlaneDistance())));
+        event.setFarPlaneDistance(Mth.lerp(thick, event.getFarPlaneDistance(), Math.min(SEEN[kind], event.getFarPlaneDistance())));
         event.setNearPlaneDistance(Mth.lerp(thick, event.getNearPlaneDistance(), Math.min(FROM, event.getNearPlaneDistance())));
         event.setCanceled(true);
     }
@@ -95,9 +98,9 @@ public final class TollerFog {
         if (thick <= 0) return;
         // As light as the sky is: at night it is dark too.
         float light = Mth.clamp(0.3F * event.getRed() + 0.59F * event.getGreen() + 0.11F * event.getBlue(), 0.03F, 0.75F) * 1.35F;
-        event.setRed(Mth.lerp(thick, event.getRed(), RED * light));
-        event.setGreen(Mth.lerp(thick, event.getGreen(), GREEN * light));
-        event.setBlue(Mth.lerp(thick, event.getBlue(), BLUE * light));
+        event.setRed(Mth.lerp(thick, event.getRed(), RED[kind] * light));
+        event.setGreen(Mth.lerp(thick, event.getGreen(), GREEN[kind] * light));
+        event.setBlue(Mth.lerp(thick, event.getBlue(), BLUE[kind] * light));
     }
 
     // -------------------------------------------------------------------------
@@ -129,7 +132,8 @@ public final class TollerFog {
             hasPhysics = false;
             friction = 1;
             // The smoke picture is grey itself: lighter than the fog behind it, or it looks like bushes.
-            setColor(0.92F, 1, 0.88F);
+            if (kind == 2) setColor(1, 0.9F, 0.74F);
+            else setColor(0.92F, 1, kind == 1 ? 1 : 0.88F);
             alpha = 0;
             setSprite(sprites.getSprite(ResourceLocation.withDefaultNamespace("big_smoke_" + random.nextInt(WISPS))));
         }
@@ -137,7 +141,7 @@ public final class TollerFog {
         @Override
         public void tick() {
             super.tick();
-            alpha = 0.22F * share * Mth.clamp(Math.min(age, lifetime - age) / 30F, 0, 1);
+            alpha = THICK_WISPS[kind] * share * Mth.clamp(Math.min(age, lifetime - age) / 30F, 0, 1);
         }
 
         @Override

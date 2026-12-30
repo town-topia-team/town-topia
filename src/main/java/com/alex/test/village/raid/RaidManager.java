@@ -460,7 +460,11 @@ public final class RaidManager {
     /** The days he comes by himself, and how hard he is here. */
     private final TollerVisits tollerVisits;
     /** Saved before the Toller came into the mod. */
+    /** When the first of the old raids was due. They do not come any more; a village keeps count of its days all the same. */
+    private static final int OLD_FIRST_DAYS = 8;
     private boolean beforeToller;
+    /** Old raids had come to this village, or one was due, when the Toller took their place: it is told once. */
+    private boolean oldRaidsDue;
 
     public TollerVisits tollerVisits() {
         ensureLoaded();
@@ -483,6 +487,7 @@ public final class RaidManager {
         fame = Math.max(0, Math.min(RaidMath.MAX_FAME, fame + result.fameChange()));
         raidsSeen++;
         if (won) raidsWon++;
+        if (won && omen) bestOmenWon = Math.max(bestOmenWon, tollerVisits.omenCame());
         record.add(0, new Record(day, RaidFaction.TOLLER, result, 0, died, 0, 0, 0));
         while (record.size() > RECORD_SIZE) record.remove(record.size() - 1);
         List<Component> parts = new ArrayList<>();
@@ -496,13 +501,14 @@ public final class RaidManager {
             tollerVisits.rewards(level, day, step, cursed == 0, omen, broken, factionWins.merge(RaidFaction.TOLLER, 1, Integer::sum));
         }
         LOGGER.info("[Raid {}] Toller step {}: {}, {} cursed, {} died, fame {}", shortId(), step, result.label(), cursed, died, fame());
+        omenTold.clear();
         tollerVisits.decided(level, day, won, grownVillagers());
         dirty();
     }
 
     /** Raids of the kinds there were before the Toller have come here, or were due. */
     boolean hadOldRaids() {
-        return raidsSeen > 0 || schedule.nextRaidDay() >= 0;
+        return oldRaidsDue;
     }
 
     int tollerWins() {
@@ -613,6 +619,12 @@ public final class RaidManager {
         return faction == RaidFaction.HORDE || faction == RaidFaction.CHALLENGE;
     }
 
+    /** A raid of any kind is on, or the Toller is on his way since noon: no time for visitors and traders. */
+    public boolean isBusy() {
+        ensureLoaded();
+        return isActive() || TollerRaid.isOn(village) || tollerVisits.isExpected();
+    }
+
     /**
      * Raiders are attacking now (our own raid's assault or retreat, or a vanilla
      * challenge raid), or a Bad Omen raid is about to, or the Toller is here: the village must not sleep.
@@ -665,6 +677,7 @@ public final class RaidManager {
      */
     public void onVillageInactive(ServerLevel level) {
         if (!loaded) return;
+        tollerVisits.villageStopped();
         if (stage != Stage.IDLE) {
             cancel(level, currentDay(level), Tr.c("chat.dynamicvillages.raid.no_town_hall",
                     "Without a Town Hall the village is no prize: the raiders left."));
@@ -727,6 +740,7 @@ public final class RaidManager {
 
         if (beforeToller) {
             beforeToller = false;
+            oldRaidsDue = raidsSeen > 0;
             // A raid that had not begun yet when he came into the mod is off without a word; a Bad Omen given for it calls him.
             if ((stage == Stage.WARNING || stage == Stage.CAMP) && !pulledBack) {
                 int omen = faction == RaidFaction.CHALLENGE ? omenLevel : 0;
@@ -738,7 +752,7 @@ public final class RaidManager {
         tollerVisits.ask(level, day, clock, grownVillagers(), mayorUsed && RaidCamp.builtCentre(village) != null, stage == Stage.IDLE && !challengeActive);
         if (day != lastSeenDay) {
             lastSeenDay = day;
-            schedule.observe(day, com.alex.test.Config.firstRaidDays());
+            schedule.observe(day, OLD_FIRST_DAYS);
             fadeFame(day);
             dirty();
         }
@@ -848,7 +862,7 @@ public final class RaidManager {
         if (days <= 0L) return;
         ensureLoaded();
         schedule.shiftBy(days);
-        tollerVisits.calendar().shift(days);
+        tollerVisits.shift(days);
         if (fameDecayDay != Long.MIN_VALUE) fameDecayDay += days;
         if (packUpDay != Long.MIN_VALUE) packUpDay += days;
         if (stage == Stage.WARNING || stage == Stage.CAMP) attackDay += days;
@@ -1926,6 +1940,13 @@ public final class RaidManager {
     }
 
     /** The Toller comes for it, whatever his own day is. */
+    /** A Bad Omen could call him here, today or another day. Where not, Minecraft's own raid is left as it is. */
+    boolean canTakeOmen(ServerLevel level) {
+        ensureLoaded();
+        return com.alex.test.Config.raidsEnabled() && level.getDifficulty() != Difficulty.PEACEFUL && !level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DISABLE_RAIDS)
+                && RaidCamp.builtCentre(village) != null && grownVillagers() >= com.alex.test.village.raid.toller.TollerSchedule.GROWN;
+    }
+
     private boolean tollerOmen(ServerLevel level, ServerPlayer player, int omen) {
         if (!com.alex.test.Config.raidsEnabled()) return refuseOmen(player, Tr.c("chat.dynamicvillages.raid.omen_refused.server_off",
                 "Raids are turned off on this server."));
@@ -1939,6 +1960,7 @@ public final class RaidManager {
         int before = tollerVisits.omenLevel();
         if (before >= RaidOmenMath.MAX_LEVEL) return refuseOmen(player, Tr.c("chat.dynamicvillages.raid.omen_refused.max",
                 "The omen cannot grow any stronger. Your Bad Omen waits."));
+        omenTold.clear();
         int all = tollerVisits.omen(level, omen, OMEN_COUNTDOWN_TICKS);
         useOmen(player, all, tollerVisits.omenTicksLeft(level) + 40);
         RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED, before == 0
@@ -3945,6 +3967,8 @@ public final class RaidManager {
     public Component alertLine() {
         ensureLoaded();
         if (challengeActive) return Tr.c("screen.dynamicvillages.mayor.overview.raid.now", "Raid now: %s", factionTitle(RaidFaction.CHALLENGE));
+        if (TollerRaid.isOn(village)) return Tr.c("screen.dynamicvillages.mayor.overview.raid.now", "Raid now: %s", factionTitle(RaidFaction.TOLLER));
+        if (tollerVisits.isExpected()) return Tr.c("screen.dynamicvillages.mayor.overview.raid.toller", "The Toller is on his way");
         if (stage == Stage.IDLE || faction == null) return null;
         Component who = factionTitle(faction);
         return switch (stage) {
@@ -4027,7 +4051,7 @@ public final class RaidManager {
         village.markPersistentDataDirty();
     }
 
-    private static long currentDay(ServerLevel level) {
+    static long currentDay(ServerLevel level) {
         return Math.floorDiv(VillageDays.villageTime(level.getDayTime()), VillageDays.DAY_TICKS);
     }
 
@@ -4049,7 +4073,9 @@ public final class RaidManager {
         }
         CompoundTag toller = TollerRaid.save(village);
         if (toller != null) tag.put("toller", toller);
-        tag.put("tollerVisits", tollerVisits.save());
+        // Not before this village has ticked once: until then what is left of the old raids is not cleared away.
+        if (!beforeToller) tag.put("tollerVisits", tollerVisits.save());
+        tag.putBoolean("oldRaidsDue", oldRaidsDue);
         tag.putInt("fame", fame);
         tag.putLong("fameDecayDay", fameDecayDay);
         CompoundTag wins = new CompoundTag();
@@ -4198,6 +4224,7 @@ public final class RaidManager {
         tollerHeld = com.alex.test.village.raid.toller.HeldList.load(held);
         TollerRaid.load(village, tag.getCompound("toller"));
         beforeToller = !tag.contains("tollerVisits");
+        oldRaidsDue = tag.getBoolean("oldRaidsDue");
         tollerVisits.load(tag.getCompound("tollerVisits"));
         fame = tag.getInt("fame");
         fameDecayDay = tag.contains("fameDecayDay") ? tag.getLong("fameDecayDay") : Long.MIN_VALUE;

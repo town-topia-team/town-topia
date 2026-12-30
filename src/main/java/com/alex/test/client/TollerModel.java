@@ -3,6 +3,7 @@ package com.alex.test.client;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerMath;
+import com.alex.test.village.raid.toller.TollerMemory;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -20,11 +21,18 @@ public final class TollerModel extends GeoModel<Toller> {
     private static final ResourceLocation CLIPS = file("animations/entity/toller.animation.json");
     /** Whole, four cracks, and in act two a piece more missing each time. */
     static final ResourceLocation[] SKINS = new ResourceLocation[2 * TollerMath.CLANGS + 1];
+    /** The same with a robe that is torn more and more: one set for each defeat, up to three. The first set is {@link #SKINS}. */
+    private static final ResourceLocation[][] TORN = new ResourceLocation[TollerMemory.TORN_MOST + 1][];
     /** Furthest his head turns after somebody, and nods (degrees). */
     private static final float MAX_YAW = 45, MAX_PITCH = 25;
 
     static {
         for (int i = 0; i < SKINS.length; i++) SKINS[i] = file("textures/entity/toller/toller_" + i + ".png");
+        TORN[0] = SKINS;
+        for (int torn = 1; torn < TORN.length; torn++) {
+            TORN[torn] = new ResourceLocation[SKINS.length];
+            for (int i = 0; i < SKINS.length; i++) TORN[torn][i] = file("textures/entity/toller/toller_" + i + "_torn" + torn + ".png");
+        }
     }
 
     private static ResourceLocation file(String path) {
@@ -37,7 +45,7 @@ public final class TollerModel extends GeoModel<Toller> {
     @Override
     public ResourceLocation getTextureResource(Toller toller) {
         // The player's own CLANG cracks it at once, before the server's word.
-        return SKINS[Math.min(2 * TollerMath.CLANGS, toller.cracks() + (toller.show().isForetold() && toller.act() != com.alex.test.village.raid.toller.TollerAct.THREE ? 1 : 0))];
+        return TORN[toller.torn()][Math.min(2 * TollerMath.CLANGS, toller.cracks() + (toller.show().isForetold() && toller.act() != com.alex.test.village.raid.toller.TollerAct.THREE ? 1 : 0))];
     }
 
     /** Without the bones under it: each of them is said on its own. */

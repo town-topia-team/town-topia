@@ -44,11 +44,11 @@ class TollerFallTest {
     void threeSecondsAndTheFirstQuarterPerfect() {
         TollerWindow window = TollerFall.WINDOW;
         assertEquals(60, window.closes() - window.opens());
-        assertEquals(TollClock.Verdict.EARLY, TollClock.judge(window, 44.9, false));
-        assertEquals(TollClock.Verdict.PERFECT, TollClock.judge(window, 45, false));
-        assertEquals(TollClock.Verdict.PERFECT, TollClock.judge(window, 59.9, false));
-        assertEquals(TollClock.Verdict.IN, TollClock.judge(window, 60, false));
-        assertEquals(TollClock.Verdict.LATE, TollClock.judge(window, 105, false));
+        assertEquals(TollClock.Verdict.EARLY, TollClock.judge(window, 44.9, TollClock.Swing.PLAIN));
+        assertEquals(TollClock.Verdict.PERFECT, TollClock.judge(window, 45, TollClock.Swing.PLAIN));
+        assertEquals(TollClock.Verdict.PERFECT, TollClock.judge(window, 59.9, TollClock.Swing.PLAIN));
+        assertEquals(TollClock.Verdict.IN, TollClock.judge(window, 60, TollClock.Swing.PLAIN));
+        assertEquals(TollClock.Verdict.LATE, TollClock.judge(window, 105, TollClock.Swing.PLAIN));
         assertTrue(window.rings() + TollClock.WORD_LEAVES < TollerClip.CHAIN_FALL.ticks());
     }
 
@@ -57,7 +57,7 @@ class TollerFallTest {
         for (int delay : new int[] {0, 100, 250}) {
             int in = 0;
             for (double t = 0; t < 120; t += 0.25) {
-                TollClock.Verdict verdict = TollClock.judge(TollerFall.WINDOW, TollClock.shownThere(t, delay), false);
+                TollClock.Verdict verdict = TollClock.judge(TollerFall.WINDOW, TollClock.shownThere(t, delay), TollClock.Swing.PLAIN);
                 if (verdict == TollClock.Verdict.IN || verdict == TollClock.Verdict.PERFECT) in++;
             }
             assertEquals(240, in, delay + " ms");

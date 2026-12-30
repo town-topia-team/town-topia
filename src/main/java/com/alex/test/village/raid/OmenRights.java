@@ -57,11 +57,22 @@ public final class OmenRights {
      */
     @Nullable
     public static VillageManager refusingNear(ServerPlayer player, ServerLevel level, BlockPos pos) {
-        if (!Config.badOmenNeedsRight() || level.getServer() == null) return null;
+        return Config.badOmenNeedsRight() ? near(level, pos, village -> village.claim().hasOwner() && !mayBring(player, village)) : null;
+    }
+
+    /** Minecraft's own raid would fall on this village of ours; null: on none. */
+    @Nullable
+    public static VillageManager near(ServerLevel level, BlockPos pos) {
+        return near(level, pos, village -> village.raids().canTakeOmen(level));
+    }
+
+    @Nullable
+    private static VillageManager near(ServerLevel level, BlockPos pos, java.util.function.Predicate<VillageManager> which) {
+        if (level.getServer() == null) return null;
         double x = pos.getX() + 0.5;
         double z = pos.getZ() + 0.5;
         for (VillageManager village : VillageManagerRegistry.get(level.getServer()).all()) {
-            if (village.getLevel() != level || !village.claim().hasOwner()) continue;
+            if (village.getLevel() != level || VillageManagerRegistry.get(level.getServer()).isVillageInactive(village.getVillageId())) continue;
             AABB border = village.borderBounds();
             boolean near;
             if (border != null) {
@@ -70,7 +81,7 @@ public final class OmenRights {
             } else {
                 near = village.contains(pos) || village.getBellPos().closerThan(pos, VANILLA_REACH * 2);
             }
-            if (near && !mayBring(player, village)) return village;
+            if (near && which.test(village)) return village;
         }
         return null;
     }
@@ -100,6 +111,14 @@ public final class OmenRights {
                 player.addEffect(new MobEffectInstance(MobEffects.BAD_OMEN, GIVE_BACK_TICKS,
                         RaidOmenMath.clampLevel(omenLevel) - 1));
             }
+        }));
+    }
+
+    /** Instead of Minecraft's own raid: the omen goes to the village, whose raid is the Toller. On the next tick, as in {@link #giveBack}. */
+    public static void calls(ServerPlayer player, VillageManager village, int omenLevel) {
+        player.server.tell(new TickTask(player.server.getTickCount() + 1, () -> {
+            if (player.isRemoved() || village.getLevel() != player.level()) return;
+            if (!village.raids().onBadOmen(player.serverLevel(), player, omenLevel)) giveBack(player, omenLevel);
         }));
     }
 

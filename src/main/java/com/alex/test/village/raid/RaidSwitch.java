@@ -34,7 +34,7 @@ public final class RaidSwitch {
     private RaidSwitch() {}
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
-        return Commands.literal("raids").requires(source -> source.hasPermission(2))
+        return Commands.literal("raids").requires(source -> source.hasPermission(2) || source.getPlayer() != null && source.getServer().isSingleplayerOwner(source.getPlayer().getGameProfile()))
                 .executes(ctx -> {
                     ctx.getSource().sendSuccess(() -> Config.raidsEnabled()
                             ? Tr.c("command.dynamicvillages.raids.are_on", "Raids are on: the Toller comes to villages every 10 to 15 days.")
@@ -78,6 +78,8 @@ public final class RaidSwitch {
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % LOOKS_EVERY != 0 || Config.raidsEnabled() || server.getPlayerList().getPlayerCount() == 0) return;
         Reminders reminders = Reminders.of(server);
+        // Off by the settings file, or in another world of this computer: this world has not been told yet.
+        if (!reminders.begun) reminders.starts(server, REMINDERS);
         if (reminders.left <= 0 || server.overworld().getGameTime() < reminders.next) return;
         reminders.left--;
         reminders.next = server.overworld().getGameTime() + WEEK;
@@ -88,6 +90,7 @@ public final class RaidSwitch {
 
     private static final class Reminders extends SavedData {
         private static final SavedData.Factory<Reminders> FACTORY = new SavedData.Factory<>(Reminders::new, Reminders::load, null);
+        private boolean begun;
         private int left;
         private long next;
 
@@ -96,6 +99,7 @@ public final class RaidSwitch {
         }
 
         void starts(MinecraftServer server, int times) {
+            begun = times > 0;
             left = times;
             next = server.overworld().getGameTime() + WEEK;
             setDirty();
@@ -103,6 +107,7 @@ public final class RaidSwitch {
 
         private static Reminders load(CompoundTag tag, HolderLookup.Provider registries) {
             Reminders one = new Reminders();
+            one.begun = tag.getBoolean("begun");
             one.left = tag.getInt("left");
             one.next = tag.getLong("next");
             return one;
@@ -110,6 +115,7 @@ public final class RaidSwitch {
 
         @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+            tag.putBoolean("begun", begun);
             tag.putInt("left", left);
             tag.putLong("next", next);
             return tag;

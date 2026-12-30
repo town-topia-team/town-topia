@@ -9,6 +9,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.raid.toller.Toller;
+import com.alex.test.village.raid.toller.TollerMemory;
 import com.alex.test.village.raid.toller.TollerRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -54,6 +55,8 @@ public final class TollerWalk {
     private static final double PLAYERS_SQ = 5.0 * 5.0;
     /** A raid begins no nearer the bell than this; so many spots, so far from one another, are tried. */
     private static final double START_LEAST = 25, START_APART = 10;
+    /** So far to either side of the one he is wanted from (degrees). */
+    private static final double SIDE_WIDE = 40;
     private static final int START_CHECKS = 12;
     private static final int RISE_ROOM = 3, RISE_CHECKS = 6, RISE_TILES = 6000;
 
@@ -234,7 +237,7 @@ public final class TollerWalk {
                 if (Double.isNaN(y) || !level.noBlockCollision(null, toller.getDimensions(toller.getPose()).makeBoundingBox(x, y, z).setMaxY(y + RISE_ROOM).deflate(0.01))) continue;
                 Vec3 at = new Vec3(x, y, z);
                 double worth = 6 * Math.abs(y - bell.getY()) + at.distanceTo(open);
-                if (worth >= least) continue;
+                if (worth >= least || !isRoomToFight(level, at, to)) continue;
                 least = worth;
                 best = new Stand(at, yaw, bell);
             }
@@ -245,6 +248,26 @@ public final class TollerWalk {
         float yaw = look.horizontalDistanceSqr() < 0.01 ? toller.getYRot() : (float) Math.toDegrees(Math.atan2(look.z, look.x)) - 90;
         return new Stand(open, yaw, bell);
     }
+
+    /** People can walk up to him there and stand round him. A bell tower with only a ladder has floor beside its bell, but nobody would ever get at him. */
+    private boolean isRoomToFight(ServerLevel level, Vec3 at, BlockPos from) {
+        NavGraph graph = village.getGraph();
+        RouteRules rules = map.rulesNow(level);
+        if (graph == null || rules == null) return true;
+        BlockPos feet = BlockPos.containing(at.x, at.y + 0.1, at.z);
+        List<NavNode> round = new ArrayList<>(graph.nodesInBox(feet, FIGHT_WIDE, 1));
+        round.removeIf(node -> !node.isRoutable() || node.portal || node.climb || !rules.mayEnter(node));
+        if (round.size() < FIGHT_TILES) return false;
+        Predicate<NavNode> joined = NavReachability.reachableFrom(graph, from);
+        if (joined == null) return true;
+        round.removeIf(joined.negate());
+        if (round.size() < FIGHT_TILES) return false;
+        round.sort(Comparator.comparingDouble(node -> node.feetPos().distSqr(feet)));
+        return RaiderMapWalk.raiderReaches(graph, rules, from, round.get(0).feetPos(), RISE_TILES);
+    }
+
+    /** So far round his place at the bell is looked at, and so many tiles there people must be able to stand on. */
+    private static final int FIGHT_WIDE = 3, FIGHT_TILES = 10;
 
     /** Whether that bell still hangs there. */
     public static boolean isThere(ServerLevel level, BlockPos bell) {
@@ -352,6 +375,12 @@ public final class TollerWalk {
      */
     @Nullable
     public Start start(ServerLevel level) {
+        return start(level, Double.NaN);
+    }
+
+    /** {@code side}: from there if there is ground for it (degrees, x = sin, z = cos); NaN: from anywhere. */
+    @Nullable
+    public Start start(ServerLevel level, double side) {
         // The goal is looked for from where he stands too: from the hall, as long as he stands nowhere.
         if (village.getBellPos() != null) toller.setPos(Vec3.atBottomCenterOf(village.getBellPos()));
         BlockPos to = goal(level);
@@ -368,8 +397,9 @@ public final class TollerWalk {
         for (NavNode node : graph.nodesInBox(to, (int) wayMost, 40)) {
             double far = Math.sqrt(node.feetPos().distSqr(to));
             if (far < START_LEAST || far > wayMost || !joined.test(node)) continue;
-            // By chance among those equally good, so that he comes from another side each time.
-            spots.add(new Spot(node.feetPos(), Math.floor(Math.max(0, Math.max(least - far, far - most)) / 4) + 0.9 * level.random.nextDouble()));
+            // By chance among those equally good, the wanted side before the others.
+            boolean aside = !Double.isNaN(side) && TollerMemory.between(Math.toDegrees(Math.atan2(node.feetPos().getX() - to.getX(), node.feetPos().getZ() - to.getZ())), side) > SIDE_WIDE;
+            spots.add(new Spot(node.feetPos(), Math.floor(Math.max(0, Math.max(least - far, far - most)) / 4) + (aside ? 1 : 0) + 0.9 * level.random.nextDouble()));
         }
         spots.sort(Comparator.comparingDouble(Spot::off));
         double wanted = (wayLeast + wayMost) / 2;

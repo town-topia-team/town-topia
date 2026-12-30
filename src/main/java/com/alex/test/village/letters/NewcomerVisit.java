@@ -75,7 +75,7 @@ public final class NewcomerVisit {
         long now = level.getGameTime();
         boolean brokenOff = lastTick >= 0 && now - lastTick > BROKEN_OFF_TICKS;
         lastTick = now;
-        if (village.raids().isActive()) {
+        if (village.raids().isBusy()) {
             if (phase == Phase.SHOWING) go(Phase.TO_WORK);
             return false;
         }

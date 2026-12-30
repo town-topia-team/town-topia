@@ -7,16 +7,17 @@ package com.alex.test.village.raid.toller;
  */
 public enum TollerAct implements TollerWindow {
     /** The bell hangs from his staff: 60 beats a minute. */
-    ONE(20),
+    ONE(20, 20),
     /** It has torn off and he swings it by its chain: 80 beats a minute. */
-    TWO(15),
+    TWO(15, 21),
     /** He stands at the village's own bell and tolls that one: 100 beats a minute. */
-    THREE(12);
+    THREE(12, 17);
 
-    private final int beat;
+    private final int beat, stopsAt;
 
-    TollerAct(int beat) {
+    TollerAct(int beat, int stopsAt) {
         this.beat = beat;
+        this.stopsAt = stopsAt;
     }
 
     /** The bell is off his staff and swings on its chain: every act but the first. */
@@ -50,6 +51,16 @@ public enum TollerAct implements TollerWindow {
 
     public int closes() {
         return beats(3);
+    }
+
+    @Override
+    public int stop() {
+        return beat;
+    }
+
+    @Override
+    public int stopsAt() {
+        return stopsAt;
     }
 
     /** Until here (clip time) a toll struck too early is broken off for the shove, which is over before the opening. */

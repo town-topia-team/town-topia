@@ -73,6 +73,8 @@ public final class TollerChainBlows {
         if (far > SLAM_FAR - 0.5) return null;
         if (!hasRoom) return far <= SWEEP_FAR ? TollerClip.CHAIN_SWEEP : null;
         if (far < SWEEP_NEAR || far > SWEEP_FAR - 0.5) return TollerClip.CHAIN_SLAM;
+        // A ring or the flung bell before this one is no blow to change places with.
+        if (last != TollerClip.CHAIN_SWEEP && last != TollerClip.CHAIN_SLAM) last = null;
         TollerClip other = last == TollerClip.CHAIN_SWEEP ? TollerClip.CHAIN_SLAM : TollerClip.CHAIN_SWEEP;
         return last == null ? luck < 0.5 ? TollerClip.CHAIN_SWEEP : TollerClip.CHAIN_SLAM : luck < 0.7 ? other : last;
     }

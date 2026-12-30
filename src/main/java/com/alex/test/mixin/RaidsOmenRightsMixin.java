@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Minecraft's own raid, started (or made bigger) by a player's Raid Omen running out, falls on the occupied village
  * beds and workstations within 64 blocks; when they are an owned village's, that village takes the raid over. A
- * stranger standing just outside the border could start one that way. Not where the village refuses them
+ * stranger standing just outside the border could start one that way. In a village of ours it is the Toller who comes. Not where the village refuses them
  * ({@link OmenRights}): no raid, and the Bad Omen comes back. Start-of-method hook, {@code require = 0}: should another
  * mod change this method, only this check is lost.
  */
@@ -27,7 +27,15 @@ public abstract class RaidsOmenRightsMixin {
     @Inject(method = "createOrExtendRaid", at = @At("HEAD"), cancellable = true, require = 0)
     private void towntopia$omenRights(ServerPlayer player, BlockPos pos, CallbackInfoReturnable<Raid> cir) {
         VillageManager village = OmenRights.refusingNear(player, player.serverLevel(), pos);
-        if (village == null) return;
+        if (village == null) {
+            // One of Minecraft's that is on already grows as it always did.
+            village = player.serverLevel().getRaidAt(pos) != null ? null : OmenRights.near(player.serverLevel(), pos);
+            if (village == null) return;
+            cir.setReturnValue(null);
+            MobEffectInstance taken = player.getEffect(MobEffects.RAID_OMEN);
+            OmenRights.calls(player, village, RaidOmenMath.clampLevel(taken != null ? taken.getAmplifier() + 1 : 1));
+            return;
+        }
         cir.setReturnValue(null);
         OmenRights.tellRefused(player, village);
         MobEffectInstance omen = player.getEffect(MobEffects.RAID_OMEN);

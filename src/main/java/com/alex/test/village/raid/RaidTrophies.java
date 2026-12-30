@@ -98,8 +98,9 @@ final class RaidTrophies {
     @Nullable
     private static BlockPos dropAtTownHall(VillageManager village, ServerLevel level, ItemStack stack) {
         TownHallBuilding hall = townHall(village);
-        if (hall == null) return null;
-        BlockPos door = hall.getDoorPos();
+        // A hall that does not hold just now (its door is gone): at the village's bell, never nowhere.
+        BlockPos door = hall != null ? hall.getDoorPos() : village.getBellPos() != null ? village.getBellPos().above() : null;
+        if (door == null) return null;
         ItemEntity item = new ItemEntity(level, door.getX() + 0.5, door.getY() + 0.5, door.getZ() + 0.5, stack.copy());
         item.setUnlimitedLifetime();
         level.addFreshEntity(item);

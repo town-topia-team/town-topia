@@ -161,7 +161,7 @@ public final class LettersClock {
     private static void bringIn(VillageManager village, ServerLevel level, LettersData data, long today, int clock) {
         VillageLetters letters = data.of(village);
         Newcomer who = letters.dueOn(today);
-        if (who == null || village.raids().isActive() || village.getGraph() == null) return;
+        if (who == null || village.raids().isBusy() || village.getGraph() == null) return;
         boolean itsTime = who == Newcomer.MAGE ? clock >= NIGHT_FROM && clock < NIGHT_TO
                 : clock < TravelerLifecycleRules.ARRIVAL_CANCEL_CLOCK;
         if (!itsTime) return;

@@ -17,7 +17,7 @@ public final class TollerShow {
 
     private TollerClip clip = TollerClip.IDLE;
     private long began;
-    private boolean first;
+    private TollClock.Swing first = TollClock.Swing.PLAIN;
     private double since;
 
     private TollerClip own;
@@ -42,6 +42,10 @@ public final class TollerShow {
 
     /** The server's word: he does this since {@code began} (its game time), {@code age} ticks ago by this game's clock. */
     void hear(TollerClip clip, long began, boolean first, double age, double now) {
+        hear(clip, began, TollClock.Swing.of(first), age, now);
+    }
+
+    void hear(TollerClip clip, long began, TollClock.Swing first, double age, double now) {
         if (clip == this.clip && began == this.began) return;
         boolean confirmed = own != null && clip.isStruck();
         // Its first ticks are the same for both kinds: should the server judge it the other kind, it just goes on.
@@ -125,7 +129,7 @@ public final class TollerShow {
     }
 
     public boolean isFirst() {
-        return first;
+        return first == TollClock.Swing.FIRST;
     }
 
     /** Shown by the player's own blow; the server has not said so yet. */

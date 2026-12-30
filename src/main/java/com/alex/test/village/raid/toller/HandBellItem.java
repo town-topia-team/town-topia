@@ -1,6 +1,7 @@
 package com.alex.test.village.raid.toller;
 
 import com.alex.test.Tr;
+import com.alex.test.town.MayorBook;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.brain.RallyActivity;
@@ -35,8 +36,10 @@ public final class HandBellItem extends Item {
         level.playSound(null, player.getX(), player.getEyeY(), player.getZ(), SoundEvents.BELL_BLOCK, SoundSource.PLAYERS, 1.2F, 1.5F);
         VillageManager village = VillageManagerRegistry.get(ringer.serverLevel().getServer()).all().stream()
                 .filter(one -> one.getLevel() == level && one.contains(player.blockPosition())).findFirst().orElse(null);
-        int come = village == null || village.isDormantOrReconciling() ? 0 : RallyActivity.call(village, ringer);
+        boolean theirs = village != null && (!village.claim().hasOwner() || MayorBook.belongs(ringer, village));
+        int come = !theirs || village.isDormantOrReconciling() ? 0 : RallyActivity.call(village, ringer);
         player.displayClientMessage(village == null ? Tr.c("chat.dynamicvillages.hand_bell.nowhere", "Nobody hears it here. Ring it inside a village.")
+                : !theirs ? Tr.c("chat.dynamicvillages.hand_bell.not_yours", "The defenders here only answer their own people.")
                 : come == 0 ? Tr.c("chat.dynamicvillages.hand_bell.nobody", "No defender can come right now.")
                 : come == 1 ? Tr.c("chat.dynamicvillages.hand_bell.one", "%s defender is coming!", come)
                 : Tr.c("chat.dynamicvillages.hand_bell.many", "%s defenders are coming!", come), true);

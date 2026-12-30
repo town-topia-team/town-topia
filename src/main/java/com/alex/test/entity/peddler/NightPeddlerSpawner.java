@@ -57,7 +57,7 @@ public final class NightPeddlerSpawner {
             BlockPos gate = village.getVisitorGatheringSpot();
             if (gate == null || level.getNearestPlayer(gate.getX(), gate.getY(), gate.getZ(), PLAYER_NEAR, false) == null) continue;
             if (!state.firstLookTonight(village.getVillageId(), day)) continue;
-            if (village.getVillagers().size() < PeddlerWares.MIN_VILLAGERS || village.raids().isActive()) continue;
+            if (village.getVillagers().size() < PeddlerWares.MIN_VILLAGERS || village.raids().isBusy()) continue;
             if (level.getRandom().nextInt(PeddlerWares.ONE_NIGHT_IN) != 0) continue;
             spawn(level, village);
         }

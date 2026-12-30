@@ -1819,6 +1819,7 @@ public final class VillageManagerRegistry extends SavedData {
         townHallFrameVillages.remove(villageId);
         townHallFrameByVillage.remove(villageId);
         inactiveVillages.remove(villageId);
+        com.alex.test.village.raid.TollerVisits.forget(villageId);
         missingSince.remove(villageId);
         rememberedMayorByVillage.remove(villageId);
         rememberedVillagersByVillage.remove(villageId);

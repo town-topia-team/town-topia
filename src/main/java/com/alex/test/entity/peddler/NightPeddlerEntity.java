@@ -476,7 +476,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     private boolean raidOn(ServerLevel level) {
         VillageManager v = village(level);
-        return v != null && v.raids().isActive();
+        return v != null && v.raids().isBusy();
     }
 
     /** From sunset (12000: players can sleep from 12542, so he must come before that) ... */

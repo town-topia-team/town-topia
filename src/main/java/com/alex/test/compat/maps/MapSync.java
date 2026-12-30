@@ -187,7 +187,7 @@ public final class MapSync {
             if (raids != null) {
                 int won = raids.raidsWon();
                 if (won > 0) out.add(Tr.s("map.dynamicvillages.info.raids_won", "%s raids won", won));
-                if (raids.isActive()) out.add(Tr.s("map.dynamicvillages.info.under_attack", "Under attack!"));
+                if (raids.isActive() || com.alex.test.village.raid.TollerRaid.isOn(village)) out.add(Tr.s("map.dynamicvillages.info.under_attack", "Under attack!"));
             }
         } catch (RuntimeException ignored) {
             // a village that is still loading: the lines so far

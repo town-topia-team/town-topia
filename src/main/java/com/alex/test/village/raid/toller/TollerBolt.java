@@ -111,7 +111,7 @@ public final class TollerBolt extends Entity {
         // A shield asks where it came from: not from the far side of the player, where it may be by now.
         setPos(player.getX() - way.x, player.getEyeY(), player.getZ() - way.z);
         level.playSound(null, player.getX(), player.getY() + 1, player.getZ(), ModSounds.TOLLER_RING_HIT.get(), SoundSource.HOSTILE, 1.2F, 1);
-        from.hits(player, TollerBlows.BOLT_HURTS, Toller.RING, this, way, TollerBlows.BOLT_PUSH, TollerBlows.BOLT_LIFT);
+        from.hits(player, TollerHarder.hurts(TollerBlows.BOLT_HURTS, 6, from.step()), Toller.RING, this, way, TollerBlows.BOLT_PUSH, TollerBlows.BOLT_LIFT);
         discard();
         return true;
     }

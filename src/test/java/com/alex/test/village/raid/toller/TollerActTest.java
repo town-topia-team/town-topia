@@ -20,22 +20,22 @@ class TollerActTest {
         assertEquals(65, one.rings());
         assertEquals(24, one.shoveUntil(), 0);
         for (double t = 0; t <= 110; t += 0.25) for (boolean first : new boolean[] {false, true}) {
-            assertEquals(TollClock.judge(t, first), TollClock.judge(one, t, first));
-            assertEquals(TollClock.clipTime(t, first), TollClock.clipTime(one, t, first), 0);
+            assertEquals(TollClock.judge(t, first), TollClock.judge(one, t, first ? TollClock.Swing.FIRST : TollClock.Swing.PLAIN));
+            assertEquals(TollClock.clipTime(t, first), TollClock.clipTime(one, t, first ? TollClock.Swing.FIRST : TollClock.Swing.PLAIN), 0);
         }
     }
 
     @Test
     void actTwoHasTheSameTollFaster() {
         TollerAct two = TollerAct.TWO;
-        assertEquals(Verdict.EARLY, TollClock.judge(two, 29.99, false));
-        assertEquals(Verdict.PERFECT, TollClock.judge(two, 30, false));
-        assertEquals(Verdict.PERFECT, TollClock.judge(two, 33.7, false));
-        assertEquals(Verdict.IN, TollClock.judge(two, 33.75, false));
-        assertEquals(Verdict.IN, TollClock.judge(two, 44.99, false));
-        assertEquals(Verdict.LATE, TollClock.judge(two, 45, false));
-        assertEquals(-2, TollClock.missedBy(two, 28, false), 1e-9);
-        assertEquals(3, TollClock.missedBy(two, 48, false), 1e-9);
+        assertEquals(Verdict.EARLY, TollClock.judge(two, 29.99, TollClock.Swing.PLAIN));
+        assertEquals(Verdict.PERFECT, TollClock.judge(two, 30, TollClock.Swing.PLAIN));
+        assertEquals(Verdict.PERFECT, TollClock.judge(two, 33.7, TollClock.Swing.PLAIN));
+        assertEquals(Verdict.IN, TollClock.judge(two, 33.75, TollClock.Swing.PLAIN));
+        assertEquals(Verdict.IN, TollClock.judge(two, 44.99, TollClock.Swing.PLAIN));
+        assertEquals(Verdict.LATE, TollClock.judge(two, 45, TollClock.Swing.PLAIN));
+        assertEquals(-2, TollClock.missedBy(two, 28, TollClock.Swing.PLAIN), 1e-9);
+        assertEquals(3, TollClock.missedBy(two, 48, TollClock.Swing.PLAIN), 1e-9);
     }
 
     @Test
@@ -45,7 +45,7 @@ class TollerActTest {
             double lastGood = 0;
             for (double seen = 0; seen < act.length(); seen += 0.25) {
                 double arrives = seen + TollClock.WORD_LEAVES + delay / 50;
-                Verdict verdict = TollClock.judge(act, TollClock.settle(seen, TollClock.shownThere(arrives, delay)), false);
+                Verdict verdict = TollClock.judge(act, TollClock.settle(seen, TollClock.shownThere(arrives, delay)), TollClock.Swing.PLAIN);
                 if (verdict != Verdict.PERFECT && verdict != Verdict.IN) continue;
                 open++;
                 lastGood = arrives;
@@ -59,7 +59,7 @@ class TollerActTest {
     @Test
     void theFirstTollRunsOnWithoutAJumpInBothActs() {
         for (TollerAct act : TollerAct.values()) for (double t = 0; t <= act.length() + act.beat(); t += 0.25) {
-            assertEquals(t, TollClock.elapsedAt(act, TollClock.clipTime(act, t, true), true), 1e-9);
+            assertEquals(t, TollClock.elapsedAt(act, TollClock.clipTime(act, t, TollClock.Swing.FIRST), TollClock.Swing.FIRST), 1e-9);
         }
     }
 
@@ -75,8 +75,8 @@ class TollerActTest {
     void aDefendersTrueBlowFallsInTheOpeningAndAFalseOneAfterTheToll() {
         for (TollerAct act : TollerAct.values()) {
             int spread = act.beat() * 11 / 20;
-            assertEquals(Verdict.IN, TollClock.judge(act, Math.round(act.perfectUntil() + 1), false));
-            assertEquals(Verdict.IN, TollClock.judge(act, Math.round(act.perfectUntil() + spread), false));
+            assertEquals(Verdict.IN, TollClock.judge(act, Math.round(act.perfectUntil() + 1), TollClock.Swing.PLAIN));
+            assertEquals(Verdict.IN, TollClock.judge(act, Math.round(act.perfectUntil() + spread), TollClock.Swing.PLAIN));
         }
     }
 

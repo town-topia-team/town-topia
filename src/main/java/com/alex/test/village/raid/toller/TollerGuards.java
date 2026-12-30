@@ -220,7 +220,8 @@ public final class TollerGuards {
             NpcEntity best = null;
             for (Place place : round.values()) {
                 NpcEntity npc = place.npc;
-                if (npc == tries || holds.containsKey(npc.getUUID()) || !TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth())
+                // One called itself still has its place until its next tick.
+                if (npc == tries || called.contains(npc) || holds.containsKey(npc.getUUID()) || !TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth())
                         || npc.distanceToSqr(one) > TollerDefence.HOLD_REACH * TollerDefence.HOLD_REACH) continue;
                 if (best == null || npc.distanceToSqr(one) < best.distanceToSqr(one)) best = npc;
             }
@@ -248,7 +249,7 @@ public final class TollerGuards {
     // -------------------------------------------------------------------------
 
     /** A toll has begun: the village's one chance at it is drawn, and one of those near enough goes for the bell. */
-    void tolled(ServerLevel level, boolean first) {
+    void tolled(ServerLevel level, TollClock.Swing swing) {
         tries = null;
         blow = null;
         List<NpcEntity> near = new ArrayList<>();
@@ -259,7 +260,7 @@ public final class TollerGuards {
         TollerAct act = toller.clip().act();
         double at = isTrue ? act.perfectUntil() + 1 + level.random.nextInt(act.beat() * 11 / 20) : act.rings() + 2 + level.random.nextInt(4);
         tries = near.get(level.random.nextInt(near.size()));
-        blow = new Try(level.getGameTime() + Math.round(TollClock.elapsedAt(act, at, first)), isTrue);
+        blow = new Try(level.getGameTime() + Math.round(TollClock.elapsedAt(act, at, swing)), isTrue);
     }
 
     /** The bell he has thrown will come down there: one chance at it as at a toll, once it sticks. */

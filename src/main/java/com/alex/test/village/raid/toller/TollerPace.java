@@ -121,8 +121,18 @@ final class TollerPace {
 
     /** He stops for a blow; in act one his walk goes on after it where it was, in act two the round runs on under it. */
     void struck() {
-        if (act.isChained()) beats += TollerChainBlows.BEATS;
+        struck(TollerChainBlows.BEATS);
+    }
+
+    /** {@code took}: beats of the round that go by under it. */
+    void struck(int took) {
+        if (act.isChained()) beats += took;
         sinceBlow = 0;
+    }
+
+    /** Act two: the beginning of a round, from the third on. */
+    boolean isThirdRound() {
+        return beats == 0 && rounds >= 3;
     }
 
     /** One tick of walking, {@code left} blocks from where he goes. */

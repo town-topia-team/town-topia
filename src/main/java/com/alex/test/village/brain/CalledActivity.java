@@ -277,6 +277,8 @@ public final class CalledActivity extends Activity {
             if (toller == null) return Status.DONE;
             // Taken up by the brain at its next tick, so that nothing else is begun in between.
             over = true;
+            // A defender goes back to fighting, the others run indoors.
+            if (npc.getProfession().isDefender()) return Status.DONE;
             ctx.brain().forceActivity(FleeActivity.toShelter(toller));
             return Status.RUNNING;
         }

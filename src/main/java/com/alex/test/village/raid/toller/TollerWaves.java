@@ -72,6 +72,6 @@ final class TollerWaves {
         Vec3 away = player.position().subtract(one.from).multiply(1, 0, 1);
         away = away.lengthSqr() < 1.0e-4 ? Vec3.directionFromRotation(0, toller.getYRot()) : away.normalize();
         level.playSound(null, player.getX(), player.getY(), player.getZ(), ModSounds.TOLLER_EARTH.get(), SoundSource.HOSTILE, 1.3F, 0.8F);
-        toller.hits(player, TollerWave.HURTS, Toller.WAVE, toller, away, TollerWave.PUSH, TollerWave.LIFT);
+        toller.hits(player, TollerHarder.hurts(TollerWave.HURTS, 6, toller.step()), Toller.WAVE, toller, away, TollerWave.PUSH, TollerWave.LIFT);
     }
 }

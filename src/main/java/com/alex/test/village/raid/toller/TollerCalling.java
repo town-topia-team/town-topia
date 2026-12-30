@@ -28,6 +28,8 @@ final class TollerCalling {
     /** So many ways are looked for at one toll at most, and nobody further off than this (blocks) is thought of. */
     private static final int WAYS = 14;
     private static final double FAR = 30;
+    /** He calls a defender only where at least so many others are on their feet. */
+    private static final int DEFENDERS_LEFT = 2;
 
     private record Choice(VillagerModel model, int known, double off, float luck) {}
 
@@ -41,9 +43,15 @@ final class TollerCalling {
     List<NpcEntity> ring(ServerLevel level, VillageManager village) {
         List<NpcEntity> called = new ArrayList<>();
         for (CalledActivity one : heldNow(village)) if (one.isOnItsWay()) return called;
-        int most = CallRules.howMany(TollerTaken.atHome(village));
+        int most = TollerHarder.called(CallRules.howMany(TollerTaken.atHome(village)), toller.step());
+        boolean defender = false;
         for (Choice choice : choices(level, village)) {
             if (called.size() >= most) break;
+            // One defender at most: somebody has to be left to hold it back.
+            if (choice.model.puppet().getProfession().isDefender()) {
+                if (defender) continue;
+                defender = true;
+            }
             called.add(call(level, choice.model));
         }
         return called;
@@ -55,7 +63,7 @@ final class TollerCalling {
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc == null || !npc.getName().getString().toLowerCase(java.util.Locale.ROOT).contains(name.toLowerCase(java.util.Locale.ROOT))) continue;
-            if (mayBeCalled(level, model) && way(village, npc) >= 0) return call(level, model);
+            if (mayBeCalled(level, model, true) && way(village, npc) >= 0) return call(level, model);
         }
         return null;
     }
@@ -88,11 +96,13 @@ final class TollerCalling {
     private List<Choice> choices(ServerLevel level, VillageManager village) {
         Map<Profession, Integer> best = new EnumMap<>(Profession.class);
         List<VillagerModel> may = new ArrayList<>();
+        boolean defenders = toller.step() >= TollerHarder.DEFENDERS_FROM && village.getVillagers().stream().filter(model -> model.puppet() != null && !model.isBrainSuspended()
+                && model.puppet().getProfession().isDefender() && model.brain() != null && model.brain().called() == null).count() >= DEFENDERS_LEFT + 1;
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc == null) continue;
             best.merge(npc.getProfession(), level(npc), Math::max);
-            if (npc.distanceToSqr(toller) <= FAR * FAR && mayBeCalled(level, model)) may.add(model);
+            if (npc.distanceToSqr(toller) <= FAR * FAR && mayBeCalled(level, model, defenders)) may.add(model);
         }
         // As the crow flies first: only the likeliest are worth looking for a way.
         double middle = CallRules.PACE * (CallRules.SOONEST + CallRules.LATEST) / 2 * 0.85;
@@ -114,12 +124,12 @@ final class TollerCalling {
         return 0;
     }
 
-    /** Never a child, a defender, somebody on a trip or held by others already. (The Mayor is none of the village's villagers.) */
-    private static boolean mayBeCalled(ServerLevel level, VillagerModel model) {
+    /** Never a child, a defender ({@code defenders}: them too, but none that has its arms round somebody), somebody on a trip or held by others already. (The Mayor is none of the village's villagers.) */
+    private boolean mayBeCalled(ServerLevel level, VillagerModel model, boolean defenders) {
         NpcEntity npc = model.puppet();
         if (npc == null || !npc.isAlive() || npc.level() != level || model.brain() == null || model.isBrainSuspended() || model.brain().called() != null) return false;
         Profession job = npc.getProfession();
-        return job != Profession.CHILD && !job.isDefender() && !npc.isOnTrip() && !npc.isCursed() && npc.curse().safeRaids() == 0 && !RaidKidnap.isCaptive(npc) && !npc.isPreviewingAnimation()
+        return job != Profession.CHILD && (!job.isDefender() || defenders && !toller.guards().isHolding(npc)) && !npc.isOnTrip() && !npc.isCursed() && npc.curse().safeRaids() == 0 && !RaidKidnap.isCaptive(npc) && !npc.isPreviewingAnimation()
                 && !npc.hasPendingProfessionChange() && !npc.isPassenger() && !npc.isLeashed() && !model.isEscapingWater();
     }
 

@@ -28,7 +28,8 @@ public final class RaidTrophyItem extends Item {
 
     @Override
     public boolean isFoil(ItemStack stack) {
-        return true;
+        // His bell without the shimmer: the cracks would drown in it.
+        return faction != RaidFaction.TOLLER;
     }
 
     @Override

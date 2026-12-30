@@ -25,50 +25,73 @@ public final class TollClock {
 
     public enum Verdict { EARLY, PERFECT, IN, LATE }
 
+    /**
+     * How a toll runs. FIRST: the first a player ever sees, its opening at half speed. FAKE: at its highest the swing stops for a
+     * beat, with no note, and whoever strikes by the rhythm strikes too early. The opening itself is as long as ever.
+     */
+    public enum Swing {
+        PLAIN, FIRST, FAKE;
+
+        static Swing of(boolean first) {
+            return first ? FIRST : PLAIN;
+        }
+    }
+
+    /** While a false swing stops it creeps on by so much (ticks of the clip): he is alive. */
+    static final double CREEPS = 1;
+
     private TollClock() {}
 
     /** How far the move is, {@code elapsed} ticks after it began. */
-    public static double clipTime(TollerWindow act, double elapsed, boolean first) {
+    public static double clipTime(TollerWindow act, double elapsed, Swing swing) {
+        if (swing == Swing.FAKE) {
+            double stops = act.stopsAt(), lasts = act.stop() + CREEPS;
+            return elapsed <= stops ? elapsed : elapsed < stops + lasts ? stops + (elapsed - stops) * CREEPS / lasts : elapsed - act.stop();
+        }
         double opens = act.opens(), open = act.closes() - opens;
-        if (!first || elapsed <= opens) return elapsed;
+        if (swing != Swing.FIRST || elapsed <= opens) return elapsed;
         return elapsed < opens + 2 * open ? opens + (elapsed - opens) / 2 : elapsed - open;
     }
 
     /** The other way round: how long after it began the move is that far. */
-    public static double elapsedAt(TollerWindow act, double clipTime, boolean first) {
+    public static double elapsedAt(TollerWindow act, double clipTime, Swing swing) {
+        if (swing == Swing.FAKE) {
+            double stops = act.stopsAt(), lasts = act.stop() + CREEPS;
+            return clipTime <= stops ? clipTime : clipTime < stops + CREEPS ? stops + (clipTime - stops) * lasts / CREEPS : clipTime + act.stop();
+        }
         double opens = act.opens(), open = act.closes() - opens;
-        if (!first || clipTime <= opens) return clipTime;
+        if (swing != Swing.FIRST || clipTime <= opens) return clipTime;
         return clipTime < act.closes() ? opens + (clipTime - opens) * 2 : clipTime + open;
     }
 
-    public static Verdict judge(TollerWindow act, double elapsed, boolean first) {
-        double at = clipTime(act, elapsed, first);
+    public static Verdict judge(TollerWindow act, double elapsed, Swing swing) {
+        double at = clipTime(act, elapsed, swing);
         if (at < act.opens()) return Verdict.EARLY;
         if (at < act.perfectUntil()) return Verdict.PERFECT;
         return at < act.closes() ? Verdict.IN : Verdict.LATE;
     }
 
     /** Ticks a blow missed the opening by: below 0 too early, above 0 too late, 0 in it. */
-    public static double missedBy(TollerWindow act, double elapsed, boolean first) {
-        double from = elapsedAt(act, act.opens(), first), to = elapsedAt(act, act.closes(), first);
+    public static double missedBy(TollerWindow act, double elapsed, Swing swing) {
+        double from = elapsedAt(act, act.opens(), swing), to = elapsedAt(act, act.closes(), swing);
         return elapsed < from ? elapsed - from : elapsed >= to ? elapsed - to : 0;
     }
 
     /** The same four for act one. The game itself always says which act it means. */
     static double clipTime(double elapsed, boolean first) {
-        return clipTime(TollerAct.ONE, elapsed, first);
+        return clipTime(TollerAct.ONE, elapsed, Swing.of(first));
     }
 
     static double elapsedAt(double clipTime, boolean first) {
-        return elapsedAt(TollerAct.ONE, clipTime, first);
+        return elapsedAt(TollerAct.ONE, clipTime, Swing.of(first));
     }
 
     static Verdict judge(double elapsed, boolean first) {
-        return judge(TollerAct.ONE, elapsed, first);
+        return judge(TollerAct.ONE, elapsed, Swing.of(first));
     }
 
     static double missedBy(double elapsed, boolean first) {
-        return missedBy(TollerAct.ONE, elapsed, first);
+        return missedBy(TollerAct.ONE, elapsed, Swing.of(first));
     }
 
     /**

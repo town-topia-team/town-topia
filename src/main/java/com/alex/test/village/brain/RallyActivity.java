@@ -4,6 +4,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavNode;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
+import com.alex.test.village.raid.toller.TollerGuards;
 import com.alex.test.village.raid.toller.HandBellItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,6 +25,7 @@ public final class RallyActivity extends Activity {
     @Nullable private MoveActivity move;
     private BlockPos to = BlockPos.ZERO;
     private int ticks, stood;
+    private static final int STRUCK_LATELY = 60;
 
     private RallyActivity(UUID caller) {
         this.caller = caller;
@@ -37,11 +39,17 @@ public final class RallyActivity extends Activity {
             if (npc == null || model.brain() == null || model.isBrainSuspended() || npc.level() != player.level() || !npc.getProfession().isDefender() || !isAble(npc)) continue;
             Activity now = model.brain().currentActivity();
             // Who holds a called one, or is at him already, stays there.
+            if (hasOwnFight(npc)) continue;
             if (now instanceof TollerGuardActivity || now instanceof WakeCalledActivity || now instanceof RingOutActivity) continue;
             model.brain().forceActivity(new RallyActivity(player.getUUID()));
             sent++;
         }
         return sent;
+    }
+
+    /** A monster beside it, or somebody has just struck it. An alarm somewhere in the village is no reason to stay away: it is what the bell is for. */
+    private static boolean hasOwnFight(NpcEntity npc) {
+        return TollerGuards.hasOtherMonster(npc) || npc.getLastHurtByMob() != null && npc.getLastHurtByMob().isAlive() && npc.tickCount - npc.getLastHurtByMobTimestamp() < STRUCK_LATELY;
     }
 
     private static boolean isAble(NpcEntity npc) {
@@ -64,6 +72,8 @@ public final class RallyActivity extends Activity {
     protected Status tick(Context ctx) {
         NpcEntity npc = ctx.npc();
         if (!(ctx.level().getPlayerByUUID(caller) instanceof ServerPlayer player) || !player.isAlive() || player.isSpectator() || ++ticks > MOST || !isAble(npc)) return Status.DONE;
+        // A monster near it comes first: nothing else takes it off this ({@link VillagerBrain}).
+        if (hasOwnFight(npc)) return Status.DONE;
         double far = npc.distanceTo(player);
         if (far <= NEAR || stood > 0 && far <= FOLLOWS) {
             if (move != null) move.stop(ctx);

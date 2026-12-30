@@ -16,8 +16,6 @@ public final class TollerRules {
     /** Ticks after a CLANG in which a blow does all it can; and after a perfect one. */
     public static final int STAGGER = 60, STAGGER_PERFECT = 100;
     static final float OUTSIDE = 0.05F, PLAYER = 2;
-    /** Health of one with more than one act (step 2 on), for one player. */
-    static final double HEALTH = 80;
 
     /** Act two: he has won after so long (ticks); no CLANG stops that clock. Act one may end a few steps from the bell in a small village: there he fights on before it. */
     public static final int SECOND_LASTS = 100 * 20;

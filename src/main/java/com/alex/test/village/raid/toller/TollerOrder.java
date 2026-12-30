@@ -1,6 +1,6 @@
 package com.alex.test.village.raid.toller;
 
-/** Which toll comes next. The first is always the Calling; then by turns with some chance, never three alike. No Minecraft in here. */
+/** Which toll comes next. The first is the Calling, or what he remembers to begin with ({@link TollerMemory#opens}); then by turns with some chance, never three alike. No Minecraft in here. */
 final class TollerOrder {
 
     /** From these raids of a village on he knows the Hush and the Grave. */
@@ -12,7 +12,7 @@ final class TollerOrder {
     /** At least so many others between two Hushes, and between two Graves. */
     private static final int HUSH_RESTS = 3, GRAVE_RESTS = 1;
 
-    private TollerClip last;
+    private TollerClip last, opens = TollerClip.TOLL;
     private int alike;
     /** How many tolls there were, and the number of the last Hush and the last Grave among them (0: none yet). */
     private int tolls, hush, grave;
@@ -20,6 +20,14 @@ final class TollerOrder {
     /** The last toll (null: none yet) and how many alike running. For a saved world. */
     TollerClip last() {
         return last;
+    }
+
+    TollerClip opens() {
+        return opens;
+    }
+
+    void opens(TollerClip kind) {
+        opens = kind;
     }
 
     int alike() {
@@ -53,7 +61,7 @@ final class TollerOrder {
 
     private TollerClip ofTwo(boolean somebodyWalks, float luck) {
         TollerClip other = last == TollerClip.TOLL ? TollerClip.WAVE : TollerClip.TOLL;
-        return last == null ? TollerClip.TOLL : somebodyWalks ? TollerClip.WAVE : alike >= 2 || luck < TURNS ? other : last;
+        return last == null ? opens : somebodyWalks ? TollerClip.WAVE : alike >= 2 || luck < TURNS ? other : last;
     }
 
     private TollerClip ofFour(int step, boolean somebodyWalks, float luck) {

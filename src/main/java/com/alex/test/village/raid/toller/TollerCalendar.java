@@ -22,6 +22,8 @@ public final class TollerCalendar {
     private static final long NONE = -1;
 
     private long nextDay = NONE;
+    /** The day he was first due and could not come; kept while he is put off from day to day. */
+    private long due = NONE;
     /** The day whose noon tolls have begun, and how many have rung. */
     private long tollDay = NONE;
     private int tolled;
@@ -34,6 +36,7 @@ public final class TollerCalendar {
         }
         if (isTolling()) return goesOn(now);
         if (now.day() < nextDay) return Answer.NOTHING;
+        if (due == NONE) due = nextDay;
         // The day has come. Noon is one hour long; who is not there then is not visited today.
         if (now.clock() < TollerSchedule.NOON) return Answer.NOTHING;
         boolean noon = now.clock() < TollerSchedule.NOON + TollerSchedule.HOUR;
@@ -64,6 +67,7 @@ public final class TollerCalendar {
 
     /** He is here. The next day is set when it is decided. */
     public void risen() {
+        due = NONE;
         tollDay = NONE;
         tolled = 0;
         nextDay = Long.MAX_VALUE;
@@ -87,6 +91,7 @@ public final class TollerCalendar {
 
     /** Off without an end (called off by an operator, no way to the village): a full gap, the step stays. */
     public void calledOff(long today, double dice) {
+        due = NONE;
         tollDay = NONE;
         tolled = 0;
         nextDay = TollerSchedule.next(today, dice);
@@ -97,6 +102,7 @@ public final class TollerCalendar {
         if (days <= 0) return;
         if (nextDay != NONE && nextDay != Long.MAX_VALUE) nextDay += days;
         if (tollDay != NONE) tollDay += days;
+        if (due != NONE) due += days;
     }
 
     public boolean isTolling() {
@@ -106,6 +112,28 @@ public final class TollerCalendar {
     /** He was on his way or here when it was saved, and is not here any more: nothing of his is lost, he comes again after a gap. */
     public boolean isAwaiting() {
         return nextDay == Long.MAX_VALUE;
+    }
+
+    /** The day he tolls from noon on. */
+    public long tollDay() {
+        return tollDay;
+    }
+
+    /** For trying it out: his next day is this one. */
+    public void comesOn(long day) {
+        if (isTolling() || isAwaiting()) return;
+        due = NONE;
+        nextDay = day;
+    }
+
+    /** He was due already and has only been put off. */
+    public boolean isDue() {
+        return due != NONE;
+    }
+
+    /** Since when this village waits for him: of two, the longer one goes first. */
+    public long due() {
+        return due == NONE ? nextDay : due;
     }
 
     public int tolled() {
@@ -129,7 +157,7 @@ public final class TollerCalendar {
     }
 
     public long[] save() {
-        return new long[] {nextDay, tollDay, tolled, step, wins, losses};
+        return new long[] {nextDay, tollDay, tolled, step, wins, losses, due};
     }
 
     public void load(long[] was) {
@@ -140,5 +168,6 @@ public final class TollerCalendar {
         step = Math.max(1, Math.min(TollerSteps.LAST, (int) was[3]));
         wins = (int) was[4];
         losses = (int) was[5];
+        due = was.length > 6 ? was[6] : NONE;
     }
 }

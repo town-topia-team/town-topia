@@ -84,6 +84,8 @@ public final class TollerGuardActivity extends Activity {
     @Nullable private BlockPos goal;
     @Nullable private Vec3 place;
     private boolean going, swung;
+    /** The try it swings for: another toll may begin before it is over. */
+    @Nullable private TollerGuards.Try swingsFor;
     /** Until then (its own ticks) it goes round what is in its way. */
     private int blockedUntil;
     /** Whom it has hold of now. */
@@ -150,6 +152,14 @@ public final class TollerGuardActivity extends Activity {
         if (one != null && holds(ctx, one)) return Status.RUNNING;
         TollerGuards.Try mine = toller.guards().tryOf(npc);
         if (npc.getProfession() == Profession.MAGE && wards(ctx)) return Status.RUNNING;
+        if (mine != swingsFor) {
+            if (swingsFor != null) {
+                swung = false;
+                dropArrow();
+                lowerBow(npc);
+            }
+            swingsFor = mine;
+        }
         if (mine == null || !tries(ctx, mine)) {
             if (mine == null && setsAbout(ctx)) return Status.RUNNING;
             keepsPlace(ctx);

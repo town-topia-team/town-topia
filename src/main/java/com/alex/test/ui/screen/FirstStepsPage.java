@@ -168,7 +168,7 @@ public final class FirstStepsPage {
             case TAVERN -> Tr.s("guide.dynamicvillages.steps.tavern.how",
                     "Build a room with a note block and some chairs, and hang a Tavern token next to its door.");
             case RAID -> Tr.s("guide.dynamicvillages.steps.raid.how",
-                    "Raiders come once your village has %s grown villagers. Have a few guards ready and fight beside them.",
+                    "The Toller comes once your village has %s grown villagers. Listen for a bell at noon, have a few guards ready, and strike his bell while it hangs open.",
                     com.alex.test.village.raid.RaidManager.MIN_VILLAGERS);
         };
     }

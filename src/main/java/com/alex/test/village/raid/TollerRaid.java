@@ -10,6 +10,8 @@ import com.alex.test.village.brain.CalledActivity;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerAct;
+import com.alex.test.village.raid.toller.TollerClip;
+import com.alex.test.village.raid.toller.TollerMemory;
 import com.alex.test.village.raid.toller.TollerMath;
 import com.alex.test.village.raid.toller.TollerRules;
 import com.alex.test.village.raid.toller.CurseRules;
@@ -61,6 +63,8 @@ public final class TollerRaid {
     /** The bar's name; the client knows it by this and draws the bell with its cracks (client/TollerBar). */
     public static final String BAR_KEY = "entity.towntopia.toller";
     private static final int LOOK_FOR_PLAYERS = 20;
+    /** How long the rain lasts that comes with him (ticks). */
+    private static final int RAINS = 20 * 60 * 7;
     /** The first toll is explained by somebody this near to a player (blocks). */
     private static final double SHOUTED_FROM = 40;
 
@@ -133,11 +137,9 @@ public final class TollerRaid {
         if (toller != null) toller.raid().died++;
     }
 
-    private int cursedNow() {
-        int all = 0;
-        for (var model : village.getVillagers()) if (model.puppet() != null && model.puppet().isCursed()) all++;
-        return all;
-    }
+    /** Villagers the bell has taken while he was here; cured in the middle of it counts too. */
+    private int cursed;
+
 
     private TollerRaid(ServerLevel level, VillageManager village, double way, int stage) {
         this.village = village;
@@ -159,6 +161,7 @@ public final class TollerRaid {
         this.thirdFor = was.getInt("thirdFor");
         this.kneltFor = was.getInt("kneltFor");
         this.died = was.getInt("died");
+
         if (was.contains("secondStep")) this.secondStep = was.getDouble("secondStep");
         this.way = was.getDouble("way");
         this.toWin = TollerRules.toWin(way);
@@ -174,6 +177,7 @@ public final class TollerRaid {
         if (was.contains("bearMost")) bearMost = was.getDouble("bearMost");
         for (Tag one : was.getList("curedNow", Tag.TAG_INT_ARRAY)) curedNow.add(net.minecraft.nbt.NbtUtils.loadUUID(one));
         for (Tag one : was.getList("taken", Tag.TAG_COMPOUND)) taken.put(((CompoundTag) one).getUUID("id"), ((CompoundTag) one).getString("name"));
+        this.cursed = was.contains("cursed") ? was.getInt("cursed") : taken.size();
         for (Tag one : was.getList("called", Tag.TAG_COMPOUND)) calledThen.put(((CompoundTag) one).getUUID("npc"), (CompoundTag) one);
     }
 
@@ -190,7 +194,7 @@ public final class TollerRaid {
         Toller toller = DynamicVillages.TOLLER.get().create(level);
         if (toller == null) return null;
         TollerWalk walk = new TollerWalk(toller, village);
-        TollerWalk.Start start = walk.start(level);
+        TollerWalk.Start start = walk.start(level, village.raids().tollerVisits().side(level));
         BlockPos to = walk.goal(level);
         if (start == null || to == null) return null;
         BlockPos at = start.at();
@@ -213,17 +217,59 @@ public final class TollerRaid {
     private static boolean begin(ServerLevel level, VillageManager village, Toller toller, double way, BlockPos to, int stage) {
         if (isOn(village)) return false;
         TollerRaid raid = new TollerRaid(level, village, way, stage);
+        TollerMemory memory = village.raids().tollerVisits().memory();
+        TollerMemory.Line says = memory.line(village.raids().tollerHeld().next().size());
+        var random = level.random;
+        memory.calledOff();
+        TollerClip opens = memory.opens(stage, random.nextDouble());
+        toller.remembers(memory.rises(Math.toDegrees(Math.atan2(toller.getX() - to.getX(), toller.getZ() - to.getZ())), random.nextDouble()), memory.torn(), opens);
         toller.play(village, raid);
         if (!level.addFreshEntity(toller)) return false;
+        rains(level, memory.brings(stage, random.nextDouble()));
         NOW.put(village.getVillageId(), toller);
         village.raids().tollerTakes = 0;
         raid.watch(level);
         RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                 Tr.c("chat.dynamicvillages.toller.comes", "The Toller has risen %s. Strike his bell while it hangs open!",
                         RaidMessages.toward(RaidMessages.compass(to, toller.blockPosition()))), null);
+        raid.speaks(level, says, memory.hand());
         DynamicVillages.LOGGER.info("[Toller] rises at {}: {} blocks to the bell, wins after {}, {} a step", toller.blockPosition().toShortString(),
                 number(way), number(raid.toWin), String.format(Locale.ROOT, "%.2f", raid.step()));
         return true;
+    }
+
+    /** Rain comes up with him, for as long as he may be here. Never a thunderstorm: its lightning would do the village harm. */
+    private static void rains(ServerLevel level, boolean comes) {
+        if (!comes || level.dimension() != net.minecraft.world.level.Level.OVERWORLD || level.isRaining() || !level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_WEATHER_CYCLE)) return;
+        // Rain only: neither a sky somebody has cleared for long is touched, nor the clock of the thunder.
+        if (!(level.getLevelData() instanceof net.minecraft.world.level.storage.ServerLevelData weather) || weather.getClearWeatherTime() > 0) return;
+        weather.setRainTime(RAINS);
+        weather.setRaining(true);
+    }
+
+    /** What he says to the village as he rises: one line, by how it ended last time. */
+    private void speaks(ServerLevel level, TollerMemory.Line line, String hand) {
+        Component words = switch (line) {
+            case FIRST -> Tr.c("chat.dynamicvillages.toller.says.first", "Where a bell hangs, I am called.");
+            case KNOWS_HAND -> Tr.c("chat.dynamicvillages.toller.says.hand", "%s. I know the hand that broke my bell.", hand);
+            case BEATEN -> Tr.c("chat.dynamicvillages.toller.says.beaten", "You cracked my bell. Hear how it sings now.");
+            case BEATEN_OFTEN -> Tr.c("chat.dynamicvillages.toller.says.often", "My robe is torn, my bell is cracked, and still I come.");
+            case HAS_ONE -> Tr.c("chat.dynamicvillages.toller.says.has_one", "%s walks with me now. Who is next?", village.raids().tollerHeld().next().get(0).name());
+            case WON -> Tr.c("chat.dynamicvillages.toller.says.won", "You let me in once. The door is still open.");
+        };
+        for (ServerPlayer player : RaidMessages.playersNear(village, level)) {
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.toller.says", "The Toller: %s", words).withStyle(ChatFormatting.DARK_GREEN, ChatFormatting.ITALIC));
+        }
+    }
+
+    /** Whether it is the toll this village stopped most the last time: that one he feigns most. */
+    public boolean isFeared(TollerClip kind) {
+        return kind.kin() == village.raids().tollerVisits().memory().feared();
+    }
+
+    /** That toll of his was stopped, by a player (name) or by one of the village (null). */
+    public void stopped(TollerClip kind, @Nullable String by) {
+        village.raids().tollerVisits().memory().stopped(kind, by);
     }
 
     /** The Toller marching on {@code village}, until one side has won; else null. */
@@ -301,6 +347,7 @@ public final class TollerRaid {
         tag.putInt("thirdFor", thirdFor);
         tag.putInt("kneltFor", kneltFor);
         tag.putInt("died", died);
+        tag.putInt("cursed", cursed);
         tag.putDouble("secondStep", secondStep);
         tag.putBoolean("bellRung", bellRung);
         tag.putBoolean("tolledBefore", tolledBefore);
@@ -647,7 +694,7 @@ public final class TollerRaid {
     /** That one has reached him and stands bowed. */
     public void reached(NpcEntity npc) {
         if (over) return;
-        taken.put(npc.getUUID(), npc.getName().getString());
+        if (taken.put(npc.getUUID(), npc.getName().getString()) == null) cursed++;
         if (npc.level() instanceof ServerLevel level) RaidMessages.important(village, level, RaidMessages.MARK_DEATH, ChatFormatting.RED,
                 Tr.c("chat.dynamicvillages.toller.has_taken", "The bell has taken %s.", npc.getName()), null);
     }
@@ -723,7 +770,7 @@ public final class TollerRaid {
         if (over) return;
         over = true;
         village.raids().tollerRaidDecided();
-        village.raids().tollerDecided(level, true, stage, cursedNow(), died, goesFurther());
+        village.raids().tollerDecided(level, true, stage, cursed, died, goesFurther());
         // Whoever walked with him is the village's again, dazed until somebody cures it.
         village.raids().tollerHeld().won();
         usesUpSafety(level);
@@ -744,7 +791,7 @@ public final class TollerRaid {
         over = true;
         lost = true;
         village.raids().tollerTakes = 2;
-        village.raids().tollerDecided(level, false, stage, cursedNow(), died, false);
+        village.raids().tollerDecided(level, false, stage, cursed, died, false);
         // Also who was cursed in an earlier raid and never cured: they go with him too.
         for (var model : village.getVillagers()) {
             NpcEntity npc = model.puppet();

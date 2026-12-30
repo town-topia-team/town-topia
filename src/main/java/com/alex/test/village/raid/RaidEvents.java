@@ -232,7 +232,8 @@ public final class RaidEvents {
     @Nullable
     private static VillageManager omenVillage(ServerLevel level, ServerPlayer player) {
         for (VillageManager village : VillageManagerRegistry.get(level.getServer()).all()) {
-            if (village.getLevel() != level) continue;
+            // Without a Town Hall it does not tick: the omen would be gone for nothing.
+            if (village.getLevel() != level || VillageManagerRegistry.get(level.getServer()).isVillageInactive(village.getVillageId())) continue;
             AABB border = village.borderBounds();
             if (border == null ? village.contains(player.blockPosition())
                     : border.contains(player.getX(), border.minY + 1, player.getZ())) {

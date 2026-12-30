@@ -63,7 +63,7 @@ public final class BoardSigning {
         // Somebody who came for one job signs for that one only.
         if (nomad.newcomer() != null && !letters.pins().contains(nomad.newcomer().name())) return false;
         return !letters.pins().isEmpty() && (writing > 0 || !letters.hasSigned(nomad.getUUID()))
-                && BoardDesk.canSign(nomad, village) && !village.raids().isActive()
+                && BoardDesk.canSign(nomad, village) && !village.raids().isBusy()
                 && Math.floorMod(level.getDayTime(), TravelerLifecycleRules.DAY_TICKS) < LAST_CLOCK;
     }
 

@@ -90,7 +90,7 @@ public final class FightPotions {
     /** A raid is on its way: scouts were seen or the camp stands, and nobody has attacked yet. */
     static boolean isRaidComing(VillageManager village) {
         RaidManager.Stage stage = village.raids().stage();
-        return stage == RaidManager.Stage.WARNING || stage == RaidManager.Stage.CAMP;
+        return stage == RaidManager.Stage.WARNING || stage == RaidManager.Stage.CAMP || village.raids().tollerVisits().isExpected();
     }
 
     static boolean drinksStrength(NpcEntity npc) {

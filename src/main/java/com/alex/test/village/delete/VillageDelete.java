@@ -545,7 +545,7 @@ public final class VillageDelete {
 
     private static boolean isRaided(VillageManager village) {
         RaidManager.Stage stage = village.raids().stage();
-        return stage != RaidManager.Stage.IDLE && stage != RaidManager.Stage.WARNING;
+        return stage != RaidManager.Stage.IDLE && stage != RaidManager.Stage.WARNING || com.alex.test.village.raid.TollerRaid.isOn(village);
     }
 
     private static BlockPos hallFramePos(MinecraftServer server, VillageManager village) {

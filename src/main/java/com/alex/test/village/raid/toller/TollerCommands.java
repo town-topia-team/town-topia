@@ -51,7 +51,9 @@ public final class TollerCommands {
     public static LiteralArgumentBuilder<CommandSourceStack> node() {
         return Commands.literal("toller")
                 .then(Commands.literal("here").executes(TollerCommands::here))
-                .then(Commands.literal("toll").executes(ctx -> toll(ctx, TollerClip.TOLL)))
+                .then(Commands.literal("toll").executes(ctx -> toll(ctx, TollerClip.TOLL)).then(Commands.literal("fake").executes(TollerCommands::fake)))
+                .then(Commands.literal("today").executes(TollerCommands::today))
+                .then(Commands.literal("comes").then(Commands.argument("fog", IntegerArgumentType.integer(0, 2)).then(Commands.argument("torn", IntegerArgumentType.integer(0, 3)).executes(TollerCommands::comes))))
                 .then(Commands.literal("wave").executes(ctx -> toll(ctx, TollerClip.WAVE)))
                 .then(Commands.literal("hush").executes(ctx -> toll(ctx, TollerClip.HUSH)))
                 .then(Commands.literal("grave").executes(ctx -> toll(ctx, TollerClip.GRAVE)))
@@ -205,6 +207,29 @@ public final class TollerCommands {
         Toller toller = all.isEmpty() ? stand(ctx) : all.get(0);
         if (toller == null) return 0;
         return toller.marchOn(level, village) ? say(ctx, "He marches: " + toller.tellWay(level)) : fail(ctx, "nothing in this village to walk to");
+    }
+
+    /** His day is today, in the village one stands in: he is heard at noon, if one is still there. */
+    private static int today(CommandContext<CommandSourceStack> ctx) {
+        var level = ctx.getSource().getLevel();
+        var village = com.alex.test.village.VillageManagerRegistry.get(level.getServer()).findVillageAt(level, net.minecraft.core.BlockPos.containing(ctx.getSource().getPosition()));
+        if (village == null) return fail(ctx, "no village here");
+        village.raids().markMayorUsed();
+        village.raids().tollerVisits().comesToday(level);
+        return say(ctx, "He comes today: listen at noon");
+    }
+
+    private static int fake(CommandContext<CommandSourceStack> ctx) {
+        Toller toller = nearest(ctx);
+        return toller == null ? 0 : toller.toll(TollerClip.TOLL, true) ? say(ctx, "He feigns a toll") : say(ctx, "He is busy");
+    }
+
+    /** What he remembers, for looking at it: his fog and his torn robe. */
+    private static int comes(CommandContext<CommandSourceStack> ctx) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        toller.remembers(IntegerArgumentType.getInteger(ctx, "fog"), IntegerArgumentType.getInteger(ctx, "torn"), TollerClip.TOLL);
+        return say(ctx, "He comes otherwise");
     }
 
     private static int toll(CommandContext<CommandSourceStack> ctx, TollerClip kind) {

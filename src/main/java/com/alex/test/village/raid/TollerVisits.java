@@ -7,6 +7,7 @@ import com.alex.test.Tr;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.raid.toller.TollerCalendar;
+import com.alex.test.village.raid.toller.TollerMemory;
 import com.alex.test.village.raid.toller.TollerSchedule;
 import com.alex.test.village.raid.toller.TollerRewards;
 import com.alex.test.village.raid.toller.TollerSteps;
@@ -55,14 +56,21 @@ public final class TollerVisits {
 
     private final VillageManager village;
     private final TollerCalendar calendar = new TollerCalendar();
+    private final TollerMemory memory = new TollerMemory();
     /** The raid that is on was called by a Bad Omen: it leaves his own day and step as they are. */
     private boolean byOmen;
-    /** Where the tolls of this afternoon seem to come from (degrees). Not saved: a new side after a break does no harm. */
+    /** Where the tolls of this afternoon seem to come from, and where he then rises if there is ground for it (degrees). Not saved: a new side after a break does no harm. */
     private float side = Float.NaN;
     private int looked;
     /** A Bad Omen's countdown: the game time he comes, and its level; 0 for none. */
     private long omenAt;
-    private int omenLevel;
+    private int omenLevel, omenCame;
+    /** It lost its Town Hall while he was expected, and has not looked again since. */
+    private boolean paused;
+    /** So long after its hour an omen still counts in a village that had stopped (ticks). */
+    private static final long PAUSE_MOST = 2 * 60 * 20;
+    /** He could come here at the last look, but for the day and the place: only then others wait for this village. Not saved. */
+    private boolean mayCome;
     /** Nobody here is less than happy before this day. */
     private long spiritsUntil = Long.MIN_VALUE;
     private long omenPaid = Long.MIN_VALUE;
@@ -74,6 +82,16 @@ public final class TollerVisits {
 
     public TollerCalendar calendar() {
         return calendar;
+    }
+
+    public TollerMemory memory() {
+        return memory;
+    }
+
+    /** The side he comes from this time. */
+    float side(ServerLevel level) {
+        if (Float.isNaN(side)) side = (float) memory.side(level.random.nextDouble());
+        return side;
     }
 
     /** From his first toll at noon until it is decided. */
@@ -102,18 +120,71 @@ public final class TollerVisits {
         return omenLevel;
     }
 
+    public void comesToday(ServerLevel level) {
+        calendar.comesOn(village.raids().currentDay(level));
+        dirty();
+    }
+
+    /** A village that is no more. */
+    public static void forget(UUID village) {
+        COMING.remove(village);
+    }
+
+    /** The level of the Bad Omen that brought the raid now on. */
+    int omenCame() {
+        return omenCame;
+    }
+
+    /** The village has no Town Hall any more and stops: he stands in no other village's way ({@link #isAsleep}). */
+    void villageStopped() {
+        COMING.remove(village.getVillageId());
+        if (!isExpected()) return;
+        paused = true;
+        dirty();
+    }
+
+    /** It goes on. Taking the token down for a moment does not send him away; much later, or with him at another village by now, he is not expected any more. */
+    private void goesOn(ServerLevel level, long day) {
+        paused = false;
+        looked = 0;
+        boolean free = isFree(level);
+        if (calendar.isTolling() && (!free || day > calendar.tollDay() + 1)) {
+            calendar.waitsADay(day);
+            say(level, ChatFormatting.YELLOW, Tr.c("chat.dynamicvillages.toller.stays_away", "The far bell falls silent. The Toller does not come today."));
+        }
+        if (omenLevel > 0 && (!free || level.getGameTime() > omenAt + PAUSE_MOST)) {
+            omenLevel = 0;
+            say(level, ChatFormatting.YELLOW, Tr.c("chat.dynamicvillages.toller.omen.fades", "The Bad Omen fades: the Toller does not come."));
+        }
+        dirty();
+    }
+
+    /** Days nobody lived through. */
+    void shift(long days) {
+        calendar.shift(days);
+        if (spiritsUntil != Long.MIN_VALUE) spiritsUntil += days;
+    }
+
     /** He is at no other village, and on his way to none. */
     boolean isFree(ServerLevel level) {
         for (VillageManager other : VillageManagerRegistry.get(level.getServer()).all()) {
-            if (other != village && (TollerRaid.isOn(other) || other.raids().tollerVisits().isExpected())) return false;
+            if (other != village && !isAsleep(level, other) && (TollerRaid.isOn(other) || other.raids().tollerVisits().isExpected())) return false;
         }
         return true;
     }
 
+    /** It has no Town Hall now and does not tick: whatever it waited for, nobody waits for it. */
+    private static boolean isAsleep(ServerLevel level, VillageManager other) {
+        return VillageManagerRegistry.get(level.getServer()).isVillageInactive(other.getVillageId());
+    }
+
     private void omenRises(ServerLevel level, long day, int grown) {
-        if (level.getGameTime() < omenAt) return;
+        if (level.getGameTime() < omenAt || village.isRestoringBuildings()) return;
+        // Two omens at once, or one from before he came into the mod: one after the other.
+        for (VillageManager other : VillageManagerRegistry.get(level.getServer()).all()) if (other != village && !isAsleep(level, other) && TollerRaid.isOn(other)) return;
         if (level.getDifficulty() == Difficulty.PEACEFUL || !Config.raidsEnabled()) {
             omenLevel = 0;
+            say(level, ChatFormatting.YELLOW, Tr.c("chat.dynamicvillages.toller.omen.fades", "The Bad Omen fades: the Toller does not come."));
             dirty();
             return;
         }
@@ -124,6 +195,7 @@ public final class TollerVisits {
         if (TollerRaid.begin(level, village, step) != null) {
             began(true);
             DynamicVillages.LOGGER.info("[Toller] called by a Bad Omen {}, step {}", omenLevel, step);
+            omenCame = omenLevel;
             omenLevel = 0;
             return;
         }
@@ -145,9 +217,9 @@ public final class TollerVisits {
         int emeralds = goods.stream().mapToInt(ItemStack::getCount).sum(), apples = TollerRewards.apples(step, inFull);
         if (apples > 0) goods.add(RaidEmeralds.stamp(new ItemStack(Items.GOLDEN_APPLE, apples), village));
         BlockPos at = RaidTrophies.deliver(village, level, goods);
-        say(level, ChatFormatting.GREEN, apples == 0 ? Tr.c("chat.dynamicvillages.toller.reward.little", "He left %s emeralds behind. They are in the storage.", emeralds)
-                : apples == 1 ? Tr.c("chat.dynamicvillages.toller.reward.one", "He left %1$s emeralds and a golden apple behind. They are in the storage.", emeralds)
-                : Tr.c("chat.dynamicvillages.toller.reward", "He left %1$s emeralds and %2$s golden apples behind. They are in the storage.", emeralds, apples), at);
+        say(level, ChatFormatting.GREEN, apples == 0 ? Tr.c("chat.dynamicvillages.toller.reward.little", "He left %s emeralds behind. Look in the storage, or at the Town Hall door.", emeralds)
+                : apples == 1 ? Tr.c("chat.dynamicvillages.toller.reward.one", "He left %1$s emeralds and a golden apple behind. Look in the storage, or at the Town Hall door.", emeralds)
+                : Tr.c("chat.dynamicvillages.toller.reward", "He left %1$s emeralds and %2$s golden apples behind. Look in the storage, or at the Town Hall door.", emeralds, apples), at);
         spiritsUntil = day + TollerRewards.SPIRITS_DAYS + 1;
         say(level, ChatFormatting.GREEN, Tr.c("chat.dynamicvillages.toller.spirits", "The village is in high spirits: everybody stays happy for %s days.", TollerRewards.SPIRITS_DAYS), null);
         if (wins == 1) {
@@ -206,6 +278,7 @@ public final class TollerVisits {
     }
 
     private void asked(ServerLevel level, long day, long clock, int grown, boolean mayComeHere, boolean quiet) {
+        if (paused) goesOn(level, day);
         keepsSpirits(day);
         if (!Config.raidsEnabled()) bringsHome(level);
         if (omenLevel > 0) {
@@ -217,7 +290,9 @@ public final class TollerVisits {
             calendar.calledOff(day, level.random.nextDouble());
             dirty();
         }
-        boolean allowed = mayComeHere && Config.raidsEnabled() && level.getDifficulty() != Difficulty.PEACEFUL;
+        // Once he is on his way only Peaceful and the switch call him off: just after loading the village does not know its own hall yet.
+        boolean allowed = (mayComeHere || calendar.isTolling()) && Config.raidsEnabled() && level.getDifficulty() != Difficulty.PEACEFUL;
+        mayCome = allowed && grown > 0;
         long before = calendar.nextDay();
         boolean raidedBefore = before < 0 && village.raids().hadOldRaids();
         boolean tolling = calendar.isTolling();
@@ -241,12 +316,12 @@ public final class TollerVisits {
     /** One of him on the whole server. Two villages at the same noon: the one that has waited longer. */
     private boolean isMyTurn(ServerLevel level) {
         for (VillageManager other : VillageManagerRegistry.get(level.getServer()).all()) {
-            if (other == village) continue;
+            if (other == village || isAsleep(level, other)) continue;
             if (TollerRaid.isOn(other) || other.raids().tollerVisits().isExpected()) return false;
             if (calendar.isTolling() || !(other.getLevel() instanceof ServerLevel there)) continue;
-            TollerCalendar its = other.raids().tollerVisits().calendar;
-            if (its.nextDay() < 0 || its.nextDay() >= calendar.nextDay()) continue;
-            if (TollerSchedule.first(true, calendar.nextDay(), other.raids().tollerVisits().isPlayerInside(there), its.nextDay()) > 0) return false;
+            TollerVisits its = other.raids().tollerVisits();
+            if (!its.mayCome || !its.calendar.isDue()) continue;
+            if (TollerSchedule.first(true, calendar.due(), its.isPlayerInside(there), its.calendar.due()) > 0) return false;
         }
         return true;
     }
@@ -262,7 +337,7 @@ public final class TollerVisits {
     }
 
     private void tollsFarOff(ServerLevel level) {
-        if (Float.isNaN(side)) side = level.random.nextFloat() * 360;
+        float side = side(level);
         double near = TollerSchedule.near(calendar.tolled());
         float loud = (float) Mth.lerp(near, FAR_LOUD, NEAR_LOUD);
         for (ServerPlayer player : RaidMessages.playersNear(village, level)) {
@@ -278,10 +353,12 @@ public final class TollerVisits {
     }
 
     private void rises(ServerLevel level, long day, int grown) {
+        if (village.isRestoringBuildings()) return;
         // Everybody may have left since noon: he comes all the same, so his land has to be there.
         BlockPos bell = village.getBellPos();
         if (looked % 5 == 0 && bell != null) TollerRaid.keepAwake(level, new ChunkPos(bell));
         int step = calendar.step(grown);
+        byOmen = false;
         if (TollerRaid.begin(level, village, step) != null) {
             began(false);
             DynamicVillages.LOGGER.info("[Toller] comes by himself, step {}", step);
@@ -310,6 +387,7 @@ public final class TollerVisits {
 
     /** Won or lost. */
     void decided(ServerLevel level, long day, boolean won, int grown) {
+        memory.ends(won);
         calendar.decided(day, won, grown, isHis(), level.random.nextDouble());
         byOmen = false;
         dirty();
@@ -317,6 +395,7 @@ public final class TollerVisits {
 
     /** Over without either. */
     void calledOff(ServerLevel level, long day) {
+        memory.calledOff();
         if (isHis()) calendar.calledOff(day, level.random.nextDouble());
         byOmen = false;
         dirty();
@@ -342,9 +421,13 @@ public final class TollerVisits {
     CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putLongArray("days", calendar.save());
+        tag.putIntArray("memory", memory.save());
+        tag.putString("hands", memory.saveHands());
         tag.putBoolean("byOmen", byOmen);
         tag.putLong("omenAt", omenAt);
         tag.putInt("omenLevel", omenLevel);
+        tag.putInt("omenCame", omenCame);
+        tag.putBoolean("paused", paused);
         tag.putLong("spiritsUntil", spiritsUntil);
         tag.putLong("omenPaid", omenPaid);
         tag.putBoolean("handBell", handBellGiven);
@@ -354,9 +437,12 @@ public final class TollerVisits {
 
     void load(CompoundTag tag) {
         calendar.load(tag.getLongArray("days"));
+        memory.load(tag.getIntArray("memory"), tag.getString("hands"));
         byOmen = tag.getBoolean("byOmen");
         omenAt = tag.getLong("omenAt");
         omenLevel = tag.getInt("omenLevel");
+        omenCame = tag.getInt("omenCame");
+        paused = tag.getBoolean("paused");
         if (tag.contains("spiritsUntil")) spiritsUntil = tag.getLong("spiritsUntil");
         if (tag.contains("omenPaid")) omenPaid = tag.getLong("omenPaid");
         handBellGiven = tag.getBoolean("handBell");

@@ -103,13 +103,6 @@ public final class Config {
                             "more waves instead. Lower it if big raids make the server lag.")
                     .defineInRange("maxRaidersAlive", 20, 4, 60);
 
-    private static final ModConfigSpec.IntValue FIRST_RAID_DAYS =
-            BUILDER
-                    .comment(
-                            "Village days before a village's first raid, counted from when raids",
-                            "first saw it. The village also needs six grown villagers.")
-                    .defineInRange("firstRaidDays", 8, 0, 100);
-
     private static final ModConfigSpec.IntValue MAX_REALM_TOWNS =
             BUILDER
                     .comment(
@@ -356,11 +349,6 @@ public final class Config {
     /** Most towns in one realm (realms, docs/features/economy/2026-12-19-linked-villages.plan.md); 1 = no Charters. */
     public static int maxRealmTowns() {
         return SPEC.isLoaded() ? Math.clamp(MAX_REALM_TOWNS.getAsInt(), 1, 16) : 3;
-    }
-
-    /** Village days before a village's first raid. */
-    public static int firstRaidDays() {
-        return SPEC.isLoaded() ? Math.clamp(FIRST_RAID_DAYS.getAsInt(), 0, 100) : 8;
     }
 
     /** Smallest border /village size allows, in chunks each way. */
