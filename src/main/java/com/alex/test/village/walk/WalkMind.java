@@ -34,7 +34,7 @@ public final class WalkMind {
      * @param planClose   the same behind somebody who walks about, and near the goal
      * @param close       so near counts as near
      * @param moved       somebody has walked on so far since the way was planned: a new one
-     * @param movedClose  the same when near, and once the way is walked to its end
+     * @param movedClose  the same when near; once the way is walked to its end one tile is enough
      * @param stuckTries  stuck so many times: no way
      * @param routeTries  looked for in vain so many times: no way
      * @param stands      behind somebody: not a block further in so many ticks counts as stuck; 0: never
@@ -47,6 +47,8 @@ public final class WalkMind {
     public static final long FOR_GOOD = Long.MAX_VALUE;
     /** Stuck again this far from the last time is another trouble, not the same one. */
     private static final double SAME_TROUBLE = 8;
+    /** At the end of its way behind somebody: they stand on another tile, so it goes after them. */
+    static final double NEXT_TILE = 0.9;
     /** But so many times the allowed number on one goal, wherever it was, is enough. */
     private static final int IN_ALL = 3;
     /** Pushed away from the end by so much more than it stood from it: it walks there again. */
@@ -101,7 +103,7 @@ public final class WalkMind {
             fresh();
         }
         boolean near = far < habits.close;
-        if (state == State.THERE && !other && (!moving || off <= habits.movedClose)) return false;
+        if (state == State.THERE && !other && (!moving || off < NEXT_TILE)) return false;
         if (walking && !other && !(moving && off > (near ? habits.movedClose : habits.moved))) return false;
         if (atOnce && !walking) return true;
         return now - plannedAt >= (isNew || moving && (near || !walking) ? habits.planClose : habits.planEvery);
@@ -111,6 +113,11 @@ public final class WalkMind {
     public void planned(long now) {
         plannedAt = now;
         atOnce = isNew = false;
+        if (state == State.THERE) state = State.GOING;
+    }
+
+    /** Others were first this tick, it looks in the next one: until then it is on its way, not there. */
+    public void waitsForItsTurn() {
         if (state == State.THERE) state = State.GOING;
     }
 

@@ -15,8 +15,9 @@ import javax.annotation.Nullable;
  * @param ways      what it may walk on
  * @param ends      the tile its way ends on
  * @param endEases  whether it slows down on the last blocks (somebody who closes in on a foe does not)
+ * @param tiles     0: a way right there or none, however long the search. Else it looks at so many tiles at most and takes the way that gets it nearest
  */
-public record WalkRules(Habits habits, Ways ways, Ends ends, boolean endEases) {
+public record WalkRules(Habits habits, Ways ways, Ends ends, boolean endEases, int tiles) {
 
     /** What a body may walk on. Made on the server thread, kept for half a minute, read by the search on its own thread: it must never change after. */
     public interface Ways {
@@ -34,7 +35,7 @@ public record WalkRules(Habits habits, Ways ways, Ends ends, boolean endEases) {
     /** A goal in a wall or on a chest: the nearest tile this close. */
     public static final int NEAR_THE_GOAL = 3;
     /** Somebody on a roof or in a hole: the nearest tile so far across, up or down. */
-    private static final int OFF_THE_TILES = 6, UP_OR_DOWN = 8;
+    private static final int OFF_THE_TILES = 6, UP_OR_DOWN = 8, HIGH_UP = 32;
 
     /** The nearest tile it may stand on. */
     public static final Ends NEAREST = (graph, rules, to, moving) -> nearest(graph, rules, to, NEAR_THE_GOAL, NEAR_THE_GOAL);
@@ -43,6 +44,12 @@ public record WalkRules(Habits habits, Ways ways, Ends ends, boolean endEases) {
     public static final Ends NEAREST_TO_THEM = (graph, rules, to, moving) -> {
         BlockPos end = NEAREST.of(graph, rules, to, moving);
         return end == null && moving ? nearest(graph, rules, to, OFF_THE_TILES, UP_OR_DOWN) : end;
+    };
+
+    /** For a body that goes as near as it gets: some tile about there, however high up they stand (a tower top); how near it comes the search says. */
+    public static final Ends UNDER_THEM = (graph, rules, to, moving) -> {
+        BlockPos end = NEAREST.of(graph, rules, to, moving);
+        return end == null ? nearest(graph, rules, to, OFF_THE_TILES, HIGH_UP) : end;
     };
 
     /** The nearest tile these rules let a body stand on, so far across and up or down at most. */
@@ -55,9 +62,12 @@ public record WalkRules(Habits habits, Ways ways, Ends ends, boolean endEases) {
     /** Everything a villager may walk on: doors, gates, ladders. */
     public static final Ways AS_VILLAGERS = graph -> RouteRules.VILLAGER;
 
-    public WalkRules(Habits habits, Ways ways) { this(habits, ways, NEAREST, true); }
+    public WalkRules(Habits habits, Ways ways) { this(habits, ways, NEAREST, true, 0); }
 
-    public WalkRules endingAt(Ends other) { return new WalkRules(habits, ways, other, endEases); }
+    public WalkRules endingAt(Ends other) { return new WalkRules(habits, ways, other, endEases, tiles); }
 
-    public WalkRules hurryingToTheEnd() { return new WalkRules(habits, ways, ends, false); }
+    public WalkRules hurryingToTheEnd() { return new WalkRules(habits, ways, ends, false, tiles); }
+
+    /** Where there is no way it goes as near as it gets, looking at so many tiles at most. */
+    public WalkRules asNearAsItGets(int tiles) { return new WalkRules(habits, ways, ends, endEases, tiles); }
 }

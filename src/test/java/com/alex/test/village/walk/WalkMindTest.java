@@ -156,10 +156,32 @@ class WalkMindTest {
         mind.planned(0);
         mind.found();
         mind.arrived(0.3);
-        assertFalse(mind.wantsAWay(3, false, true, 1.4, 2, false));
-        assertTrue(mind.wantsAWay(3, false, true, 1.6, 2, false));
+        // One tile aslant (1.41) once counted as "still there", and a golem with something for them stood beside them for two minutes.
+        assertFalse(mind.wantsAWay(3, false, true, 0, 2, false));
+        assertTrue(mind.wantsAWay(3, false, true, 1.41, 2, false));
         mind.planned(3);
         assertEquals(State.GOING, mind.state());
+    }
+
+    @Test void atTheEndBesideSomebodyWhoStepsOneTileOn() {
+        WalkMind mind = mind();
+        mind.planned(0);
+        mind.found();
+        mind.arrived(0.3);
+        assertFalse(mind.wantsAWay(100, false, true, 0, 1, false));
+        assertTrue(mind.wantsAWay(100, false, true, 1, 1, false));
+        assertTrue(mind.wantsAWay(100, false, true, 1.42, 2, false));
+    }
+
+    @Test void waitingForItsTurnIsNotBeingThere() {
+        WalkMind mind = mind();
+        mind.planned(0);
+        mind.found();
+        mind.arrived(0.3);
+        assertTrue(mind.wantsAWay(100, false, true, 4, 4, false));
+        mind.waitsForItsTurn();
+        assertEquals(State.GOING, mind.state());
+        assertTrue(mind.wantsAWay(101, false, true, 4, 4, false));
     }
 
     @Test void aWallWentUpMeanwhile() {

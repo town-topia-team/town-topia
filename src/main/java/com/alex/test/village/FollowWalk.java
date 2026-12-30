@@ -271,7 +271,8 @@ public final class FollowWalk extends MoveToCommand {
     private final boolean[] stair;
     private final byte[] kind;
     private final OpenArea area;
-    private final float speed;
+    /** Changes on the way only for a body whose pace somebody else sets ({@link #goesAt}). */
+    private float speed;
     private final boolean detailed;
     /** Half the body's width ({@link WalkBody#halfWidth}): 0.3 for everybody but a snow golem. */
     private final double half;
@@ -389,6 +390,11 @@ public final class FollowWalk extends MoveToCommand {
     private double pace;
     /** This tick's answers of {@link #freeNow}. */
     private final Map<Long, Boolean> freeNow = new HashMap<>();
+
+    /** From here on at this pace (12-30: a Risen beside the Toller, he himself from one act to the next). */
+    public void goesAt(float speed) {
+        this.speed = speed;
+    }
 
     private FollowWalk(NavGraph graph, FollowRoute.Result route, OpenArea area, float speed, boolean detailed, double half) {
         super(route.feet());

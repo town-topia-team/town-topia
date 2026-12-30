@@ -3,14 +3,18 @@ package com.alex.test.village.golem.copper.errand;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.building.StorageContainers;
 import com.alex.test.village.golem.copper.CopperGolemEntity;
 import com.alex.test.village.golem.copper.CopperMove;
+import com.alex.test.village.golem.walk.GolemNavigation;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.tools.GetToolActivity;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
+import com.alex.test.village.walk.WalkMind.State;
+import com.alex.test.village.walk.Walker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import org.slf4j.Logger;
@@ -37,7 +41,9 @@ public final class CopperErrandGoal extends Goal {
     private enum Doing { WALK, TURN, HANDS, UP, SITS, DOWN }
 
     private final CopperGolemEntity golem;
-    private final CopperMapWalk walk;
+    private final Walker walker;
+    /** Its walk of 12-28, while {@link WalkFeel#ownWalkGolem} is off. */
+    private final CopperMapWalk before;
     private Doing doing = Doing.WALK;
     @Nullable private StorageBuilding room;
     @Nullable private BlockPos chest, stand, openLid;
@@ -47,7 +53,8 @@ public final class CopperErrandGoal extends Goal {
 
     public CopperErrandGoal(CopperGolemEntity golem) {
         this.golem = golem;
-        walk = new CopperMapWalk(golem);
+        walker = new Walker(golem, GolemNavigation.rules(golem::village, () -> true));
+        before = new CopperMapWalk(golem);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
     }
 
@@ -57,6 +64,21 @@ public final class CopperErrandGoal extends Goal {
 
     @Override
     public boolean requiresUpdateEveryTick() { return true; }
+
+    /** One tick on its way there; {@code moving}: somebody who walks about. */
+    private State walksTo(VillageManager village, BlockPos to, double speed, boolean moving) {
+        if (WalkFeel.ownWalkGolem) return village.getGraph() == null ? State.NO_WAY : walker.tick(village.getGraph(), to, speed, moving);
+        return switch (before.tick(village, to, speed, moving)) {
+            case GOING -> State.GOING;
+            case THERE -> State.THERE;
+            case NO_WAY -> State.NO_WAY;
+        };
+    }
+
+    private void endWalk() {
+        walker.drop();
+        before.drop();
+    }
 
     @Override
     public boolean canUse() {
@@ -115,14 +137,14 @@ public final class CopperErrandGoal extends Goal {
 
     /** Also when it leaves the world in the middle of it: doors and lids shut. */
     public void close() {
-        walk.drop();
+        endWalk();
         lid(null);
         if (level().getServer() != null) loads().cancel(golem.getUUID());
     }
 
     /** It was unloaded in the middle of it: what is still there is shut. */
     void leaveBehind() {
-        if (level().isLoaded(golem.blockPosition())) walk.drop();
+        if (level().isLoaded(golem.blockPosition())) endWalk();
         if (openLid != null && level().isLoaded(openLid)) lid(null);
         openLid = null;
     }
@@ -200,11 +222,11 @@ public final class CopperErrandGoal extends Goal {
             return;
         }
         if (doing == Doing.WALK) {
-            switch (walk.tick(village, stand, golem.errandSpeed(errand.urgent), false)) {
+            switch (walksTo(village, stand, golem.errandSpeed(errand.urgent), false)) {
                 case GOING -> { }
                 case NO_WAY -> giveUp(errand, "no way");
                 case THERE -> {
-                    walk.drop();
+                    endWalk();
                     // Round a post or through a crowd: near enough to reach into it, or not.
                     if (golem.distanceToSqr(stand.getX() + 0.5, golem.getY(), stand.getZ() + 0.5) > 1.5 * 1.5) giveUp(errand, "ends beside it");
                     else {
@@ -381,7 +403,7 @@ public final class CopperErrandGoal extends Goal {
         }
         if (level && away < (now ? REACH : NEAR) && golem.hasLineOfSight(who)) {
             if (nearSince < 0) nearSince = ticks;
-            walk.drop();
+            endWalk();
             golem.getNavigation().stop();
             golem.getLookControl().setLookAt(who, 30, 30);
             // Until the old one is used up it stands by, with the new one in its hands.
@@ -392,8 +414,8 @@ public final class CopperErrandGoal extends Goal {
             return;
         }
         turning = 0;
-        CopperMapWalk.Status status = walk.tick(village, NavGraph.feetCell(who), golem.errandSpeed(errand.urgent || away > 6 || now), true);
-        if (status == CopperMapWalk.Status.NO_WAY || status == CopperMapWalk.Status.THERE && !level) giveUp(errand, "no way to them");
+        State state = walksTo(village, NavGraph.feetCell(who), golem.errandSpeed(errand.urgent || away > 6 || now), true);
+        if (state == State.NO_WAY || state == State.THERE && !level) giveUp(errand, "no way to them");
     }
 
     private void handOver(Errand errand, VillageManager village) {

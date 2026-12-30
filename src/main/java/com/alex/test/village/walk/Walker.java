@@ -21,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -48,6 +49,8 @@ public final class Walker {
     /** Stuck: it looks at the tiles this far round it, for what has been built there and is not on the map yet (that takes up to 10 s), and goes round them so long. */
     private static final int LOOKS_ROUND = 5, LOOKS_UP = 3;
     private static final long REMEMBERS = 400;
+    /** A door it has open is never farther from it. */
+    private static final int DOORS_ROUND = 5;
     /** Ways begun in one tick by all bodies together: whoever is one too many begins in the next. */
     private static final int MOST_A_TICK = 12;
 
@@ -60,7 +63,8 @@ public final class Walker {
     private final WalkMind mind;
 
     @Nullable private RouteRules routeRules;
-    @Nullable private NavGraph rulesOf;
+    /** Not held on to: a body that stands about must not keep an old map alive. */
+    private WeakReference<NavGraph> rulesOf = new WeakReference<>(null);
     private long rulesAt;
     private int rulesMood;
 
@@ -78,6 +82,8 @@ public final class Walker {
     @Nullable private MoveToCommand walk;
     /** The last one it walked, also after its end. */
     @Nullable private Plan on;
+    /** That one ends only as near as it gets ({@link WalkRules#tiles}). */
+    private boolean partly;
 
     private final RouteDoorHandler doorsLeftOpen = new RouteDoorHandler();
 
@@ -107,8 +113,12 @@ public final class Walker {
         this.moving = moving;
 
         if (pending != null && pending.isDone()) take(graph, now);
-        if (walk == null && on != null && !moving) mind.wasPushedOff(distance(on.end));
+        if (walk == null && on != null) mind.wasPushedOff(distance(on.end));
         if (pending == null) {
+            if (walk instanceof FollowWalk same && on.speed != speed) {
+                same.goesAt((float) speed);
+                on = new Plan(on.graph, on.version, on.end, on.goal, speed, on.exact);
+            }
             boolean other = walk != null && (on.graph != graph || on.speed != speed);
             double off = on == null ? 0 : Math.sqrt(on.goal.distSqr(goal));
             if (mind.wantsAWay(now, walk != null, moving, off, Math.sqrt(body.blockPosition().distSqr(goal)), other)) look(level, graph, speed, now);
@@ -118,7 +128,10 @@ public final class Walker {
 
     /** Has a way looked for from here. */
     private void look(ServerLevel level, NavGraph graph, double speed, long now) {
-        if (!hasATurn(level.getServer())) return;
+        if (!hasATurn(level.getServer())) {
+            mind.waitsForItsTurn();
+            return;
+        }
         RouteRules mine = routeRules(graph, now);
         BlockPos start = NavGraph.routeStart(graph, body);
         // The search looks for the first tile without asking what this body may walk on. Villagers may on everything, and it knows how they get off a chest.
@@ -137,9 +150,11 @@ public final class Walker {
             return;
         }
         boolean exact = mind.isExact();
-        Set<Long> round = goesRound(now);
+        Set<Long> round = avoidedNow(now);
         next = new Plan(graph, graph.version(), end, goal, speed, exact);
-        pending = CompletableFuture.supplyAsync(() -> AStarPathfinder.findRoute(graph, from, end, !exact, round, Set.of(), mine));
+        int most = rules.tiles();
+        pending = CompletableFuture.supplyAsync(() -> most > 0 ? AStarPathfinder.findRouteOrNear(graph, from, end, !exact, round, mine, most)
+                : AStarPathfinder.findRoute(graph, from, end, !exact, round, Set.of(), mine));
     }
 
     /** The search is done. */
@@ -176,7 +191,9 @@ public final class Walker {
         // The new way shuts the doors of the old one once it is through: shut now, one could hit it in the frame.
         if (walk != null) found.inheritOpenedDoors(walk);
         walk = found;
-        on = plan;
+        BlockPos last = route.tiles().get(route.tiles().size() - 1).feetPos();
+        partly = rules.tiles() > 0 && last.distSqr(plan.end) > 2;
+        on = partly ? new Plan(plan.graph, plan.version, last, plan.goal, plan.speed, plan.exact) : plan;
         mind.found();
         WITH_DOORS.add(this);
     }
@@ -195,7 +212,7 @@ public final class Walker {
                 // They have walked on, and the way there is being looked for.
                 if (pending != null) return State.GOING;
                 mind.arrived(distance(on.end));
-                return moving && Math.sqrt(on.goal.distSqr(goal)) > rules.habits().movedClose() ? State.GOING : State.THERE;
+                return moving && Math.sqrt(on.goal.distSqr(goal)) > WalkMind.NEXT_TILE ? State.GOING : State.THERE;
             }
             case REPLAN -> {
                 endWalk();
@@ -229,7 +246,7 @@ public final class Walker {
         if (!walk.stuckOffRoute() && walk.currentWaypoint() != null) blocked.put(walk.currentWaypoint().asLong(), now + REMEMBERS);
     }
 
-    private Set<Long> goesRound(long now) {
+    private Set<Long> avoidedNow(long now) {
         if (blocked.isEmpty()) return avoided;
         blocked.values().removeIf(until -> until < now);
         Set<Long> all = new HashSet<>(avoided);
@@ -239,9 +256,9 @@ public final class Walker {
 
     private RouteRules routeRules(NavGraph graph, long now) {
         int mood = rules.ways().mood();
-        if (routeRules == null || rulesOf != graph || rulesMood != mood || now - rulesAt > RULES_FOR || now < rulesAt) {
+        if (routeRules == null || rulesOf.get() != graph || rulesMood != mood || now - rulesAt > RULES_FOR || now < rulesAt) {
             routeRules = rules.ways().on(graph);
-            rulesOf = graph;
+            rulesOf = new WeakReference<>(graph);
             rulesMood = mood;
             rulesAt = now;
         }
@@ -285,14 +302,31 @@ public final class Walker {
         endWalk();
         goal = null;
         on = null;
+        partly = false;
         mind.fresh();
     }
 
     /** The next way is looked for at once, however lately the last one was (it runs for its life, it was put elsewhere). */
     public void planNow() { mind.planNow(); }
 
+    /** Another way than this one: round whatever stands in it, and round its next step with all beside that. */
+    public void goesRound() {
+        mind.planNow();
+        if (walk == null) return;
+        long now = body.level().getGameTime();
+        looksWhatIsInTheWay(now);
+        BlockPos next = walk.currentWaypoint(), at = body.blockPosition();
+        if (next != null) for (BlockPos each : BlockPos.betweenClosed(next.offset(-1, -1, -1), next.offset(1, 1, 1))) if (!each.equals(at)) blocked.put(each.asLong(), now + REMEMBERS);
+        endWalk();
+    }
+
     /** From here on it looks for a way that goes round these tiles ({@link BlockPos#asLong}), where there is one. */
     public void avoid(Set<Long> tiles) { avoided = Set.copyOf(tiles); }
+
+    /** Whether it takes the way that gets it nearest where none leads there. */
+    public boolean takesWhatItGets() { return rules.tiles() > 0; }
+    /** Whether the way it walks or has just walked ends only as near as it gets. */
+    public boolean isPartly() { return partly; }
 
     public Why why() { return mind.why(); }
     public boolean isWalking() { return walk != null; }
@@ -320,6 +354,9 @@ public final class Walker {
     private boolean isDoneWithDoors() {
         if (body.isRemoved() || !body.isAlive()) {
             cancel();
+            // Gone with its land: shutting a door there now would load it again.
+            BlockPos at = body.blockPosition();
+            if (!body.level().hasChunksAt(at.offset(-DOORS_ROUND, 0, -DOORS_ROUND), at.offset(DOORS_ROUND, 0, DOORS_ROUND))) return true;
             if (walk != null) walk.closeAllOpenedDoors(body);
             walk = null;
             doorsLeftOpen.closeAllOpenedDoors(body);

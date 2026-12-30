@@ -342,6 +342,14 @@ public final class WalkFeel {
      */
     public static volatile boolean golemBorder = true;
     /**
+     * One walk for every body (12-30, {@code village/walk/Walker}): a copper and a snow golem walk by the shared walker. Off: by {@code CopperMapWalk}, as before.
+     */
+    public static volatile boolean ownWalkGolem = true;
+    /** The same for the Toller on his way to the bell. Off: {@code RaiderMapWalk} with legs of Minecraft's pathfinder where the map has none, as before. */
+    public static volatile boolean ownWalkToller = true;
+    /** The same for the Risen, his Dead. Off: Minecraft's pathfinder, as before. */
+    public static volatile boolean ownWalkRisen = true;
+    /**
      * Raider bug list 8 (10-19): the kidnapped villager is led at its captor's pace (the captor's
      * speed against its own, a little quicker when over 4 blocks behind, never over a run) and gets
      * a new Minecraft path only when the captor moved 1.5 blocks (about twice a second behind a
@@ -857,6 +865,9 @@ public final class WalkFeel {
         if (golemNoWay) on.append(" golemnoway");
         if (golemField) on.append(" golemfield");
         if (golemBorder) on.append(" golemborder");
+        if (ownWalkGolem) on.append(" ownwalk-golem");
+        if (ownWalkToller) on.append(" ownwalk-toller");
+        if (ownWalkRisen) on.append(" ownwalk-risen");
         if (captivePace) on.append(" captivepace");
         if (raidReplan) on.append(" raidreplan");
         if (raidNear) on.append(" raidnear");

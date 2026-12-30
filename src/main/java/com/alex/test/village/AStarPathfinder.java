@@ -196,6 +196,66 @@ public final class AStarPathfinder {
     }
 
     /**
+     * For a body that takes what it gets (12-30, the Risen): the way to {@code goal}, or where none is found within {@code maxTiles} looked at, the way to
+     * the tile nearest to it (somebody on a wall: the foot of it). The last of {@link Route#tiles} says which. Never up a ladder. Null: no tile here or there.
+     */
+    @javax.annotation.Nullable
+    public static Route findRouteOrNear(NavGraph graph, BlockPos start, BlockPos goal, boolean smoothPath, Set<Long> occupied, RouteRules rules, int maxTiles) {
+        NavNode startNode = nearestPreferredStart(graph, start);
+        NavNode goalNode = nearestPreferredGoal(graph, goal, occupied);
+        if (startNode == null || goalNode == null) return null;
+        long started = System.nanoTime();
+        int[] looked = new int[2];
+        SearchResult found = search(graph, startNode, goalNode, smoothPath, occupied, true, false, Set.of(), rules, looked, maxTiles, RoadTiles.NONE, new Nearest());
+        if (!occupied.isEmpty() && offOf(found, goalNode) > 0) {
+            // As in findRoute: the only passage may be the tile it was told to go round.
+            SearchResult through = search(graph, startNode, goalNode, smoothPath, occupied, false, false, Set.of(), rules, looked, looked[0] + maxTiles, RoadTiles.NONE, new Nearest());
+            if (offOf(through, goalNode) < offOf(found, goalNode)) found = through;
+        }
+        return SearchStats.done(found == null ? null : found.route(), looked[0], started, false, !rules.allowsEverything());
+    }
+
+    private static int offOf(@javax.annotation.Nullable SearchResult found, NavNode goal) {
+        if (found == null || found.route().tiles().isEmpty()) return Integer.MAX_VALUE;
+        NavNode last = found.route().tiles().get(found.route().tiles().size() - 1);
+        return h(last, goal) + Math.abs(last.feetY - goal.feetY);
+    }
+
+    /** The tile nearest to the goal a search has come to. */
+    private static final class Nearest {
+        @javax.annotation.Nullable private NavNode tile;
+        private int off = Integer.MAX_VALUE;
+
+        void sees(NavNode one, NavNode goal) {
+            int so = h(one, goal) + Math.abs(one.feetY - goal.feetY);
+            if (so >= off) return;
+            off = so;
+            tile = one;
+        }
+    }
+
+    /**
+     * The tiles from which a body under {@code rules} walks to {@code goal} ({@link BlockPos#asLong}), the nearest {@code maxTiles} of them: for whoever wants to
+     * put a body down there. Empty: no tile near the goal.
+     */
+    public static it.unimi.dsi.fastutil.longs.LongSet whoGetsTo(NavGraph graph, BlockPos goal, RouteRules rules, int maxTiles) {
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet all = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        // In a gate or a doorway: the side beside it this body can stand on, not both.
+        NavNode first = graph.nearestRoutable(goal, SNAP_XZ_RADIUS, SNAP_Y_RADIUS, rules::mayEnter);
+        if (first == null) return all;
+        java.util.ArrayDeque<NavNode> open = new java.util.ArrayDeque<>(List.of(first));
+        all.add(first.feetPos().asLong());
+        while (!open.isEmpty() && all.size() < maxTiles) {
+            NavNode to = open.poll();
+            for (NavNode from : to.neighbours()) {
+                if (!from.isRoutable() || from.climb && !rules.climbs() || !rules.mayEnter(from) || !from.canStepTo(to) || from.hasFailedStepTo(to)) continue;
+                if (all.add(from.feetPos().asLong())) open.add(from);
+            }
+        }
+        return all;
+    }
+
+    /**
      * Raider pathfinding bug B5 (10-23): can a body under {@code rules} walk from {@code start} to
      * {@code goal}? True or false; null when {@code maxTiles} tiles were looked at with no answer (a
      * long way round, or a wide area with no way out), and the caller keeps its quick answer. Snaps as
@@ -348,6 +408,14 @@ public final class AStarPathfinder {
                                        boolean smoothPath, Set<Long> occupied,
                                        boolean avoidOccupied, boolean allowClimb, Set<Long> excluded,
                                        RouteRules rules, int[] looked, int maxLooked, RoadTiles roads) {
+        return search(graph, startNode, goalNode, smoothPath, occupied, avoidOccupied, allowClimb, excluded, rules, looked, maxLooked, roads, null);
+    }
+
+    /** {@code near}: not null for a search that ends at the nearest tile to the goal when it does not find the goal itself. */
+    private static SearchResult search(NavGraph graph, NavNode startNode, NavNode goalNode,
+                                       boolean smoothPath, Set<Long> occupied,
+                                       boolean avoidOccupied, boolean allowClimb, Set<Long> excluded,
+                                       RouteRules rules, int[] looked, int maxLooked, RoadTiles roads, @javax.annotation.Nullable Nearest near) {
         // Villagers' rules allow every tile: their search never asks (raider plan round 2).
         boolean everyTile = rules.allowsEverything();
         // Bug 5 (10-19, irondoors): a villager's route never goes through an iron door shut right now
@@ -382,16 +450,12 @@ public final class AStarPathfinder {
             if (++looked[0] > maxLooked) {
                 // Raider bug B5: only {@link #reaches} caps a search; it gives up with no answer.
                 looked[1] = 1;
+                if (near != null) break;
                 return null;
             }
+            if (near != null) near.sees(cur, goalNode);
 
-            if (cur == goalNode) {
-                List<NavNode> traced = trace(cameFrom, cur);
-                List<BlockPos> path = smoothPath
-                        ? smooth(graph, traced, avoidOccupied ? occupied : Set.of(), roads)
-                        : toFeetPositions(traced);
-                return new SearchResult(trimAvoidedStart(path, startNode), traced);
-            }
+            if (cur == goalNode) return found(graph, cameFrom, startNode, cur, smoothPath, avoidOccupied ? occupied : Set.of(), roads);
 
             int curG = gScore.get(cur);
             for (NavNode nb : cur.neighbours()) {
@@ -429,7 +493,13 @@ public final class AStarPathfinder {
             }
         }
 
-        return null;
+        return near == null || near.tile == null ? null : found(graph, cameFrom, startNode, near.tile, smoothPath, avoidOccupied ? occupied : Set.of(), roads);
+    }
+
+    private static SearchResult found(NavGraph graph, Map<NavNode, NavNode> cameFrom, NavNode startNode, NavNode end, boolean smoothPath, Set<Long> goesRound, RoadTiles roads) {
+        List<NavNode> traced = trace(cameFrom, end);
+        List<BlockPos> path = smoothPath ? smooth(graph, traced, goesRound, roads) : toFeetPositions(traced);
+        return new SearchResult(trimAvoidedStart(path, startNode), traced);
     }
 
     // -------------------------------------------------------------------------
