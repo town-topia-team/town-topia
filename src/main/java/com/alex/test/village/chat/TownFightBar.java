@@ -207,7 +207,8 @@ public final class TownFightBar {
         }
         fight.alive = monsters.size();
         fight.most = Math.max(fight.most, fight.alive);
-        if (fight.alive > 0) {
+        // The Toller is no monster to count, but while he is here nothing is over.
+        if (fight.alive > 0 || com.alex.test.village.raid.TollerRaid.isOn(manager)) {
             fight.clearSince = Long.MIN_VALUE;
         } else if (fight.clearSince == Long.MIN_VALUE) {
             fight.clearSince = now;

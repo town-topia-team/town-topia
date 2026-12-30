@@ -406,7 +406,7 @@ public final class RaidManager {
     }
 
     /** The raid bar is up: the fight bar stays hidden meanwhile. */
-    public boolean barShowing() { return isActive() || omenCountdown(); }
+    public boolean barShowing() { return isActive() || omenCountdown() || TollerRaid.isOn(village); }
 
     boolean isRetreating() { return stage == Stage.RETREAT; }
 
