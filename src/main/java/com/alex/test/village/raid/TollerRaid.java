@@ -140,6 +140,11 @@ public final class TollerRaid {
     private int cursed;
 
 
+    /** Whose village he marches on. */
+    public VillageManager village() {
+        return village;
+    }
+
     private TollerRaid(ServerLevel level, VillageManager village, double way, int stage) {
         this.village = village;
         this.stage = stage;

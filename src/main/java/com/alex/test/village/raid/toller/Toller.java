@@ -15,6 +15,8 @@ import com.alex.test.village.raid.RaidKidnap;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.villagers.mage.behavior.MageSpells;
 import com.alex.test.village.raid.TollerWalk;
+import com.alex.test.village.WalkFeel;
+import com.alex.test.village.walk.OwnNavigation;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -631,6 +633,10 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         else owed.clear();
         double since = sinceBegan();
         TollerClip clip = clip();
+        // Outside the village the map of the ground is only made when somebody asks for it: that takes a moment, so while he comes up.
+        if (raid != null && WalkFeel.ownWalkToller && tickCount % 5 == 0 && (way == null || clip.kin() == TollerClip.RISE)) {
+            OwnNavigation.mapAt(level, raid.village(), blockPosition());
+        }
         switch (clip.kin()) {
             case IDLE -> {
                 if (march != null) stand(level, since);
@@ -918,8 +924,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             way.rest();
             return;
         }
-        way.on(level);
-        switch (march.walked(getX(), getY(), getZ(), Math.sqrt(blockPosition().distSqr(to)))) {
+        boolean goes = way.on(level);
+        switch (march.walked(getX(), getY(), getZ(), Math.sqrt(blockPosition().distSqr(to)), goes)) {
             case OTHER_WAY -> way.otherWay();
             case NOWHERE -> {
                 if (!march.isBeat(level.getGameTime())) return;
@@ -1153,6 +1159,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, yaw, 0);
             setYHeadRot(yaw);
             setDeltaMovement(Vec3.ZERO);
+            // From here the way is another one.
+            if (way != null) way.stop();
         }
         if (march != null) march.forget();
         begin(TollerClip.RISE, false);

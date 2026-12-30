@@ -19,6 +19,8 @@ final class TollerPace {
      * round a hill is new ground all along and is his to walk, up to a very long one.
      */
     static final int CIRCLES_AFTER = 900, ROUND_AFTER = 4000;
+    /** No way at all for so long (ticks) and not a block further: through the ground at once, but so soon after the last time (ticks of walking) not again. */
+    static final int NO_WAY_AFTER = 40, NO_WAY_AGAIN = 600;
     /** Ground this far from all he has trodden is new. */
     private static final double NEW_GROUND = 1.5;
     /** {@code FREE}: a step to and fro between four walls is no getting on: so far off he must be within {@link #SINK_AFTER}. */
@@ -37,7 +39,7 @@ final class TollerPace {
     /** Where he last was free, and for how long he has not come away from there. */
     private double wideX, wideY, wideZ;
     private boolean marked;
-    private int stood, penned, circled, round;
+    private int stood, penned, circled, round, vain, sinceVain = NO_WAY_AGAIN;
     private final List<double[]> trodden = new ArrayList<>();
 
     TollerPace(long start, TollerAct act) {
@@ -137,6 +139,13 @@ final class TollerPace {
 
     /** One tick of walking, {@code left} blocks from where he goes. */
     Getting walked(double x, double y, double z, double left) {
+        return walked(x, y, z, left, true);
+    }
+
+    /** {@code goes}: there is a way, as far as he knows. */
+    Getting walked(double x, double y, double z, double left, boolean goes) {
+        sinceVain++;
+        if (!goes) vain++;
         if (left < nearest - NEARER) {
             nearest = left;
             circled = 0;
@@ -160,7 +169,9 @@ final class TollerPace {
             this.z = z;
             marked = true;
             stood = 0;
+            vain = goes ? 0 : 1;
         } else stood++;
+        if (hasNoWay()) return Getting.NOWHERE;
         if (stood >= SINK_AFTER || penned >= SINK_AFTER || circled >= CIRCLES_AFTER || round >= ROUND_AFTER) return Getting.NOWHERE;
         return stood > 0 && stood % OTHER_WAY_AFTER == 0 ? Getting.OTHER_WAY : Getting.ON;
     }
@@ -173,10 +184,16 @@ final class TollerPace {
         return true;
     }
 
+    private boolean hasNoWay() {
+        return vain >= NO_WAY_AFTER && sinceVain >= NO_WAY_AGAIN;
+    }
+
     /** He came up somewhere else, or goes somewhere else. */
     void forget() {
+        if (hasNoWay()) sinceVain = 0;
         marked = false;
         nearest = Double.MAX_VALUE;
+        vain = 0;
         stood = 0;
         penned = 0;
         circled = 0;

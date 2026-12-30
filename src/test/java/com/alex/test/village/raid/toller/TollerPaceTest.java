@@ -116,4 +116,32 @@ class TollerPaceTest {
         while (pace.walked(tick * SPEED, 64, 0, 40 + tick * SPEED) != TollerPace.Getting.NOWHERE) assertTrue(++tick < 6000);
         assertEquals(TollerPace.ROUND_AFTER, tick);
     }
+
+    /** No way there on his map: through the ground after two seconds, and it says so until he does. */
+    @Test
+    void withoutAWayHeSinksAtOnce() {
+        TollerPace pace = new TollerPace(0);
+        int tick = 0;
+        while (pace.walked(5, 64, 5, 40, false) != TollerPace.Getting.NOWHERE) assertTrue(++tick < 1000);
+        assertEquals(TollerPace.NO_WAY_AFTER, tick, 1);
+        for (int more = 0; more < 20; more++) assertEquals(TollerPace.Getting.NOWHERE, pace.walked(5, 64, 5, 40, false));
+    }
+
+    /** But not over and over: the next time only after half a minute of walking, or as ever after 15 s on one spot. */
+    @Test
+    void notTwiceRightBehindEachOther() {
+        TollerPace pace = new TollerPace(0);
+        while (pace.walked(5, 64, 5, 40, false) != TollerPace.Getting.NOWHERE) {}
+        pace.forget();
+        int tick = 0;
+        while (pace.walked(30, 64, 5, 20, false) != TollerPace.Getting.NOWHERE) assertTrue(++tick < 1000);
+        assertEquals(TollerPace.SINK_AFTER, tick);
+    }
+
+    /** A moment without a way while he walks on is none. */
+    @Test
+    void aMomentWithoutAWayIsNothing() {
+        TollerPace pace = new TollerPace(0);
+        for (int tick = 0; tick < 1000; tick++) assertEquals(TollerPace.Getting.ON, pace.walked(tick * SPEED, 64, 5, 200 - tick * SPEED, tick % 40 != 0));
+    }
 }

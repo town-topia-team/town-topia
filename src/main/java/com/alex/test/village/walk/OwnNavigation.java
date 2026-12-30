@@ -5,6 +5,7 @@ import com.alex.test.village.NavNode;
 import com.alex.test.village.NavReachability;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.walk.WalkMind.State;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -45,11 +46,12 @@ public class OwnNavigation extends GroundPathNavigation {
     private static final int GOAL_SNAP = 3, START_XZ = 1, START_Y = 2, NEAR_SNAP = 8;
     protected static final double ARRIVED = 2, STRAIGHT_THERE_SQR = 0.25;
     private static final double STROKE = 0.02, LAVA_STROKE = 0.06;
-    private static final int BACK_ON = 6, BACK_ASHORE = 14, FAR_ASHORE = 40, BACK_ON_TICKS = 300;
+    private static final int BACK_ON = 6, BACK_ASHORE = 14, FAR_ASHORE = 40, BACK_ON_TICKS = 300, BACK_ON_LOOKS = 40;
+    private static final double NEARER = 0.5;
     private static final int NO_WAY_TICKS = 60, WET_TICKS = 60, AGAINST_A_WALL = 50, WADES = 200, SWIMS_FOR = 120, SWIMS_A_BLOCK = 60, DIRECTIONS = 5;
     private static final int SHORES_TICKS = 1200, SAME_SHORE = 3, NO_SHORE_TICKS = 200, UNDER_ICE = 100, DEAD_END = 1000;
     private static final int COOL_ROUND = 10, COOL_A_BLOCK = 30, COOL_TICKS = 60, COOL_AGAIN = 100;
-    private static final int FARTHEST_STEP = 5, LOST_THE_WAY = 4, STAGE_EDGE = 6, STAGE_Y = 24, STAGE_LEAST = 4;
+    private static final int FARTHEST_STEP = 5, LOST_THE_WAY = 4, STAGE_EDGE = 6, STAGE_Y = 24, STAGE_LEAST = 4, MAP_AHEAD = 20;
 
     /** A way on a map of ours: only its end is known here, the rest is the walker's. */
     protected static final class MapPath extends Path {
@@ -96,9 +98,11 @@ public class OwnNavigation extends GroundPathNavigation {
     @Nullable private Vec3 wadedFrom;
 
     // Beside every tile: back to the map.
-    private int offFor;
-    @Nullable private NavNode offNode;
+    private int offFor, offVain;
     @Nullable private Vec3 offTo;
+    private double offLeft;
+    /** Tiles it got no nearer to: another one next. */
+    private final LongOpenHashSet offTried = new LongOpenHashSet();
     private boolean offWet;
 
     /** Banks it swam to; for a while no other beside them. */
@@ -163,7 +167,7 @@ public class OwnNavigation extends GroundPathNavigation {
     protected void begins(MapPath path, double speed) {}
     protected void leftTheMap() {}
 
-    /** Beside every tile it tries for so long to get back to one. */
+    /** Beside every tile it tries for so long in vain to get back to one. */
     protected int triesToGetBack() { return BACK_ON_TICKS; }
     protected final boolean awaitsField() { return awaitsField; }
 
@@ -362,14 +366,18 @@ public class OwnNavigation extends GroundPathNavigation {
             offFor = 0;
         }
         offWet = wet;
-        if (wet ? offFor++ == 0 || offFor > swimsFor : offFor++ % 40 == 0) {
-            if (wet) offFor = 1;
-            // So long and still not there: another one next.
-            NavNode last = offNode;
-            offNode = wet ? null : graph.nearestRoutable(body.blockPosition(), backOn(), backOn(), node -> node != last && !Footing.crossesLava(body, Vec3.atBottomCenterOf(node.feetPos())));
-            offTo = wet ? landing(end != null ? Vec3.atBottomCenterOf(end) : body.position()) : offNode == null ? null : new Vec3(offNode.x + 0.5, offNode.standY, offNode.z + 0.5);
+        if (offFor == 0) {
+            offVain = 0;
+            offTried.clear();
         }
-        if (offTo == null || !wet && offFor > triesToGetBack()) {
+        if (wet ? offFor++ == 0 || offFor > swimsFor : offFor++ % BACK_ON_LOOKS == 0 && !getsNearer()) {
+            if (wet) offFor = 1;
+            NavNode tile = wet ? null : graph.nearestRoutable(body.blockPosition(), backOn(), backOn(), node -> !offTried.contains(node.feetPos().asLong()) && !Footing.crossesLava(body, Vec3.atBottomCenterOf(node.feetPos())));
+            if (tile != null) offTried.add(tile.feetPos().asLong());
+            offTo = wet ? landing(end != null ? Vec3.atBottomCenterOf(end) : body.position()) : tile == null ? null : new Vec3(tile.x + 0.5, tile.standY, tile.z + 0.5);
+            offLeft = offTo == null ? 0 : offTo.subtract(body.position()).horizontalDistance();
+        }
+        if (offTo == null || !wet && (offVain > triesToGetBack() || offFor > BACK_ON_TICKS)) {
             offFor = 0;
             stop();
             foundNoWay = true;
@@ -379,6 +387,16 @@ public class OwnNavigation extends GroundPathNavigation {
         steer(offTo);
         climbsTo = wet ? offTo : null;
         return true;
+    }
+
+    /** On land: whether it has come nearer to the tile it goes back to since the last look. Slow ones need more than one. */
+    private boolean getsNearer() {
+        if (offFor == 1 || offTo == null) return false;
+        double left = offTo.subtract(body.position()).horizontalDistance();
+        boolean nearer = left < offLeft - NEARER;
+        offLeft = left;
+        if (!nearer) offVain += BACK_ON_LOOKS;
+        return nearer;
     }
 
     /** Half out of the water already: all the way up onto that bank first, and only then on by the map, if this is the ground it knows. True while it does. */
@@ -618,7 +636,11 @@ public class OwnNavigation extends GroundPathNavigation {
     // =========================================================================
 
     @Override
-    public boolean moveTo(Entity entity, double speed) { return begin(createPath(entity, 1), speed, true); }
+    public boolean moveTo(Entity entity, double speed) {
+        // Minecraft goes on by the old path where it finds no new one (in the air it never does).
+        if (!walksOurWay() || !isAtHomeSomewhere()) return super.moveTo(entity, speed);
+        return begin(createPath(entity, 1), speed, true);
+    }
 
     @Override
     public boolean moveTo(double x, double y, double z, double speed) {
@@ -711,6 +733,8 @@ public class OwnNavigation extends GroundPathNavigation {
             if (straight == null) wades = 0;
         }
         wasAt = body.position();
+        // The next stretch begins where this one ends: its map is made meanwhile, not once it stands there.
+        if (stage && end != null && goesOutside() && tick % MAP_AHEAD == 0 && level instanceof ServerLevel server) FieldMap.round(server, end);
         if (leavesTheHeat()) {
             tick++;
             return;

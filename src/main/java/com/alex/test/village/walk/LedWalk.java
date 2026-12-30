@@ -8,6 +8,7 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -36,6 +37,8 @@ public final class LedWalk extends OwnNavigation {
     private long restsUntil;
     /** The way is not the whole one: as near as it gets. */
     private boolean partly;
+    /** The village's map when this way began. */
+    @Nullable private WeakReference<NavGraph> home;
     /** Where it stood at the end of its last way. */
     @Nullable private Vec3 endedAt;
 
@@ -59,9 +62,12 @@ public final class LedWalk extends OwnNavigation {
         if (endedAt != null && !other && body.position().distanceToSqr(endedAt) < PUSHED_SQR) return State.THERE;
         endedAt = null;
         if (now < restsUntil && !other) return State.NO_WAY;
-        if (other && !(moving && end() != null && now - askedAt < LOOKS_AFTER) || end() == null && straight() == null) {
+        // The village has made its whole map anew: the old one is told of no change any more.
+        boolean newMap = end() != null && !isAStage() && home != null && villageGraph() != null && home.get() != villageGraph();
+        if (other && !(moving && end() != null && now - askedAt < LOOKS_AFTER) || end() == null && straight() == null || newMap) {
             asked = to.immutable();
             askedAt = now;
+            home = new WeakReference<>(villageGraph());
             NavGraph graph = graph(to);
             if (graph == null && end() == null) {
                 // The ground here is only being read.
@@ -85,6 +91,8 @@ public final class LedWalk extends OwnNavigation {
         super.tick();
         if (end() != null || straight() != null || stage && !isStuck()) return State.GOING;
         if (isStuck()) {
+            // Getting nowhere has stopped it, and that forgets where to.
+            asked = to.immutable();
             restsUntil = now + RESTS;
             return State.NO_WAY;
         }
@@ -99,6 +107,7 @@ public final class LedWalk extends OwnNavigation {
     public void goesRound() {
         walker.goesRound();
         restsUntil = 0;
+        endedAt = null;
         forgetsNoWay();
     }
 
@@ -106,6 +115,7 @@ public final class LedWalk extends OwnNavigation {
     public void planNow() {
         walker.planNow();
         restsUntil = 0;
+        endedAt = null;
         forgetsNoWay();
     }
 

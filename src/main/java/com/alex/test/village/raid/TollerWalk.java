@@ -6,11 +6,16 @@ import com.alex.test.village.NavNode;
 import com.alex.test.village.NavReachability;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerMemory;
 import com.alex.test.village.raid.toller.TollerRules;
+import com.alex.test.village.walk.LedWalk;
+import com.alex.test.village.walk.WalkMind.Habits;
+import com.alex.test.village.walk.WalkMind.State;
+import com.alex.test.village.walk.WalkRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -28,9 +33,9 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * How the Toller gets to the village bell: along the village map ({@link RaiderMapWalk}, under {@link RouteRules#toller}),
- * off the map on Minecraft's path in legs ({@link RaidLegs}). He walks only while {@link Toller} asks for it, tick by tick,
- * so he may stop for a toll anywhere. When he gets nowhere, {@link #nearer} says where he may come up out of the ground.
+ * How the Toller gets to the village bell: along the village map, under {@link RouteRules#toller}, by the walk all bodies share ({@link LedWalk}; before
+ * 12-30 {@link RaiderMapWalk} and Minecraft's path in legs, still there while {@link WalkFeel#ownWalkToller} is off). He walks only while {@link Toller}
+ * asks for it, tick by tick, so he may stop for a toll anywhere. When he gets nowhere, {@link #nearer} says where he may come up out of the ground.
  */
 public final class TollerWalk {
 
@@ -62,6 +67,9 @@ public final class TollerWalk {
 
     private final Toller toller;
     private final VillageManager village;
+    private static final Habits HABITS = new Habits(20, 20, 8, 3, 1.5, 3, 2, 0, 60, 60);
+
+    private final LedWalk own;
     private final RaiderMapWalk map;
     @Nullable private BlockPos goal, bell;
     private long goalAt = Long.MIN_VALUE / 2;
@@ -73,6 +81,17 @@ public final class TollerWalk {
         this.toller = toller;
         this.village = village;
         this.map = new RaiderMapWalk(toller, village.raids());
+        ServerLevel level = (ServerLevel) toller.level();
+        this.own = new LedWalk(toller, () -> village, walk -> new WalkRules(HABITS, graph -> RouteRules.toller(level, village, graph)), true);
+        // Else Minecraft would throw him out of the water with every stroke.
+        if (WalkFeel.ownWalkToller) toller.getNavigation().setCanFloat(true);
+    }
+
+    /** Where he may walk; null: there is no map. */
+    @Nullable
+    private RouteRules rules(ServerLevel level) {
+        NavGraph graph = village.getGraph();
+        return !WalkFeel.ownWalkToller ? map.rulesNow(level) : graph == null ? null : own.mayWalkOn(graph);
     }
 
     /** Blocks a beat; asked for as Minecraft counts speed, which goes with its square. */
@@ -146,7 +165,7 @@ public final class TollerWalk {
 
     private boolean isStillOpen(ServerLevel level) {
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (graph == null || rules == null) return true;
         NavNode node = graph.nearestRoutable(goal, 0, 0);
         return node != null && rules.mayEnter(node);
@@ -159,7 +178,7 @@ public final class TollerWalk {
     @Nullable
     private BlockPos open(ServerLevel level, BlockPos near, BlockPos middle) {
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (graph == null || rules == null) return near;
         List<NavNode> tiles = new ArrayList<>(graph.nodesInBox(near, BELL_SNAP, BELL_SNAP));
         tiles.removeIf(node -> !node.isRoutable() || node.portal || node.climb || !rules.mayEnter(node));
@@ -188,7 +207,7 @@ public final class TollerWalk {
     @Nullable
     private BlockPos anyOpen(ServerLevel level, BlockPos near) {
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (graph == null || rules == null) return near;
         NavNode node = graph.nearestRoutable(near, BELL_SNAP, BELL_SNAP, n -> !n.portal && rules.mayEnter(n) && level.canSeeSky(n.feetPos()));
         return node == null ? null : node.feetPos();
@@ -252,7 +271,7 @@ public final class TollerWalk {
     /** People can walk up to him there and stand round him. A bell tower with only a ladder has floor beside its bell, but nobody would ever get at him. */
     private boolean isRoomToFight(ServerLevel level, Vec3 at, BlockPos from) {
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (graph == null || rules == null) return true;
         BlockPos feet = BlockPos.containing(at.x, at.y + 0.1, at.z);
         List<NavNode> round = new ArrayList<>(graph.nodesInBox(feet, FIGHT_WIDE, 1));
@@ -283,15 +302,15 @@ public final class TollerWalk {
         return toller.distanceToSqr(Vec3.atBottomCenterOf(goal)) <= THERE_SQ;
     }
 
-    /** One tick on towards the bell. */
-    public void on(ServerLevel level) {
+    /** One tick on towards the bell. False: there is no way on from here. */
+    public boolean on(ServerLevel level) {
         BlockPos to = goal(level);
-        if (to == null) return;
-        if (map.tick(to, pace, RaiderMapWalk.Goal.PLACE)) {
-            leg = false;
-            return;
-        }
-        leg(to);
+        if (to == null) return true;
+        // At the end of a way and yet not there: that was as near as the ground goes.
+        if (WalkFeel.ownWalkToller) return own.tick(to, pace, true) == State.GOING;
+        if (map.tick(to, pace, RaiderMapWalk.Goal.PLACE)) leg = false;
+        else leg(to);
+        return true;
     }
 
     private void leg(BlockPos to) {
@@ -322,6 +341,10 @@ public final class TollerWalk {
 
     /** Another way, looked for at once. */
     public void otherWay() {
+        if (WalkFeel.ownWalkToller) {
+            own.goesRound();
+            return;
+        }
         stop();
         map.planNow();
     }
@@ -329,6 +352,7 @@ public final class TollerWalk {
     /** Forgets the way; gates he opened are shut behind him. */
     public void stop() {
         map.drop();
+        own.stop();
         toller.getNavigation().stop();
         leg = false;
         askedAt = Integer.MIN_VALUE / 2;
@@ -342,7 +366,7 @@ public final class TollerWalk {
     public BlockPos nearer(ServerLevel level) {
         BlockPos to = goal(level);
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (to == null || graph == null || rules == null) return null;
         BlockPos at = toller.blockPosition();
         double mine = Math.sqrt(at.distSqr(to));
@@ -400,7 +424,7 @@ public final class TollerWalk {
         if (village.getBellPos() != null) toller.setPos(Vec3.atBottomCenterOf(village.getBellPos()));
         BlockPos to = goal(level);
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (to == null || graph == null || rules == null) return null;
         Predicate<NavNode> joined = NavReachability.reachableFrom(graph, to);
         if (joined == null) return null;
@@ -445,7 +469,7 @@ public final class TollerWalk {
     public double length(ServerLevel level, BlockPos from) {
         BlockPos to = goal(level);
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (to == null || graph == null || rules == null) return -1;
         AStarPathfinder.Route route = AStarPathfinder.findRoute(graph, from, to, true, java.util.Set.of(), java.util.Set.of(), rules);
         if (route == null) return -1;
@@ -462,7 +486,7 @@ public final class TollerWalk {
     public boolean isOnWay(ServerLevel level, BlockPos feet) {
         BlockPos to = goal(level);
         NavGraph graph = village.getGraph();
-        RouteRules rules = map.rulesNow(level);
+        RouteRules rules = rules(level);
         if (to == null || graph == null || rules == null) return false;
         for (NavNode node : graph.nodesInBox(feet, 0, 1)) {
             if (node.isRoutable() && !node.portal && !node.climb && rules.mayEnter(node) && goesOnFrom(graph, rules, node.feetPos(), to)) return true;
