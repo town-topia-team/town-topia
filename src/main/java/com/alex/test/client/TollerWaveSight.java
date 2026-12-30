@@ -141,12 +141,13 @@ public final class TollerWaveSight {
             if (ring.level != mc.level) continue;
             // The ring's age goes up at the end of a tick: what is drawn lies between the tick before and this one.
             double now = ring.age - 1 + event.getPartialTick().getGameTimeDeltaPartialTick(true);
-            for (Cell cell : ring.ground) {
+            // All the light first, then all the ground: by turns every single block was a draw of its own.
+            for (boolean lights : new boolean[] {true, false}) for (Cell cell : ring.ground) {
                 double share = (now - cell.at) / HOP;
-                if (share <= 0 || share >= 1 || !event.getFrustum().isVisible(new AABB(cell.floor).expandTowards(0, 1, 0))) continue;
+                if (share <= 0 || share >= (lights ? TINTED : 1) || !event.getFrustum().isVisible(new AABB(cell.floor).expandTowards(0, 1, 0))) continue;
                 double up = (share < FRONT ? Math.sin(Math.PI / 2 * share / FRONT) : Math.pow(1 - (share - FRONT) / (1 - FRONT), 1.6)) * 0.72;
-                if (share < TINTED) light(cell.floor, up, share, eye, pose, buffers.getBuffer(RenderType.entityCutoutNoCull(LIGHT)));
-                hop(mc.getBlockRenderer(), ring.level, cell.floor, up, eye, pose, buffers);
+                if (lights) light(cell.floor, up, share, eye, pose, buffers.getBuffer(RenderType.entityCutoutNoCull(LIGHT)));
+                else hop(mc.getBlockRenderer(), ring.level, cell.floor, up, eye, pose, buffers);
             }
         }
         buffers.endBatch();

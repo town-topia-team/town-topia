@@ -180,9 +180,10 @@ public final class FightPotions {
                 && canFetch(ctx, PotionKind.STRENGTH);
     }
 
-    /** Weakness for the next fight: when there is nothing to brew for the players. */
+    /** Weakness, when there is nothing to brew for the players: for the next fight, or (also with that switched off) for one of the Cursed who waits for the cure. */
     static boolean wantsWeakness(Activity.Context ctx, int level) {
-        return on && level >= PotionKind.WEAKNESS.level && weakness(ctx.npc()) < ClericBalance.WEAKNESS_PER_FIGHT
+        return level >= PotionKind.WEAKNESS.level
+                && (on && weakness(ctx.npc()) < ClericBalance.WEAKNESS_PER_FIGHT || weakness(ctx.npc()) <= 0 && com.alex.test.village.brain.CureCursedActivity.isAskedFor(ctx))
                 && canFetch(ctx, PotionKind.WEAKNESS);
     }
 

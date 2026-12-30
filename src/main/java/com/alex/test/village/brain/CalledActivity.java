@@ -521,15 +521,24 @@ public final class CalledActivity extends Activity {
             if (off < round * round || off > round * round + round - 1) continue;
             BlockPos cell = he.offset(dx, dy, dz);
             double far = ctx.npc().distanceToSqr(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
-            if (far >= near || taken.contains(cell) || graph.nodeAt(cell.getX(), cell.getY(), cell.getZ()) == null) continue;
+            if (far >= near || taken.contains(cell)) continue;
+            // Not in the house beside him: it bowed to him through the wall and was cursed there.
+            var node = graph.nodeAt(cell.getX(), cell.getY(), cell.getZ());
+            if (node == null || !node.isRoutable() || !isOpenBetween(ctx, cell, he)) continue;
             best = cell;
             near = far;
         }
         return best;
     }
 
+    private static boolean isOpenBetween(Context ctx, BlockPos cell, BlockPos he) {
+        Vec3 from = Vec3.atBottomCenterOf(cell).add(0, 1.5, 0), to = Vec3.atBottomCenterOf(he).add(0, 1.5, 0);
+        return ctx.level().clip(new net.minecraft.world.level.ClipContext(from, to, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, ctx.npc())).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+
     private boolean isBefore(NpcEntity npc, Toller toller) {
-        if (Math.abs(toller.getY() - npc.getY()) > SAME_FLOOR) return false;
+        if (Math.abs(toller.getY() - npc.getY()) > SAME_FLOOR || !npc.hasLineOfSight(toller)) return false;
         double dx = toller.getX() - npc.getX(), dz = toller.getZ() - npc.getZ(), off = dx * dx + dz * dz;
         if (off > (BEFORE_HIM + 1) * (BEFORE_HIM + 1)) return false;
         if (place == null) return off <= BEFORE_HIM * BEFORE_HIM;

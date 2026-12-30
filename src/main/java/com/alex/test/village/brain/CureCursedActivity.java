@@ -64,6 +64,17 @@ public final class CureCursedActivity extends Activity {
         return best != null && (hasApple(npc) || isInStorage(ctx)) ? new CureCursedActivity(best) : null;
     }
 
+    /** Whether a bottle of weakness would cure somebody now: one of the Cursed waits, and there is an apple for them. */
+    public static boolean isAskedFor(Context ctx) {
+        if (TollerRaid.isOn(ctx.mgr())) return false;
+        boolean waits = false;
+        for (VillagerModel model : ctx.mgr().getVillagers()) {
+            NpcEntity one = model.puppet();
+            if (one != null && isWaiting(one) && !isPutOff(one)) waits = true;
+        }
+        return waits && (hasApple(ctx.npc()) || isInStorage(ctx));
+    }
+
     private static boolean isPutOff(NpcEntity npc) {
         Long until = NOT_BEFORE.get(npc);
         return until != null && npc.level().getGameTime() < until;

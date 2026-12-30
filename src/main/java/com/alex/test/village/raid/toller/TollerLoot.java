@@ -402,7 +402,8 @@ public final class TollerLoot {
         return rest;
     }
 
-    private static boolean drop(VillageManager village, ServerLevel level, Vec3 at, ItemStack stack) {
+    /** On the ground, for as long as it takes, and the village's own people may fetch it. */
+    static boolean drop(VillageManager village, ServerLevel level, Vec3 at, ItemStack stack) {
         ItemEntity item = new ItemEntity(level, at.x, at.y + 0.5, at.z, stack);
         item.setUnlimitedLifetime();
         item.setInvulnerable(true);

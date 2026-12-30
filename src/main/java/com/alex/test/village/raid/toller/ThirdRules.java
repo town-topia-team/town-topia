@@ -56,7 +56,8 @@ public final class ThirdRules {
     /** The same for a blow in the opening of a CLANG at which he had {@code then} of {@code most}. */
     static float left(float health, float hurt, double sinceClang, float then, float most, boolean perfect) {
         float after = left(health, hurt, sinceClang);
-        if (sinceClang < 0 || sinceClang >= OPEN) return after;
+        // As long as he reels and every blow counts in full: after a perfect one that is longer than he is open.
+        if (sinceClang < 0 || sinceClang >= (perfect ? TollerRules.STAGGER_PERFECT : TollerRules.STAGGER)) return after;
         return Math.min(health, Math.max(after, then - most * (perfect ? TAKES_PERFECT : TAKES)));
     }
 

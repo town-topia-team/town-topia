@@ -183,7 +183,9 @@ public final class TollerGuardActivity extends Activity {
     // -------------------------------------------------------------------------
 
     private boolean hasNoWay(NpcEntity npc) {
-        if (stood == null || npc.distanceTo(toller) <= FAR_OFF || npc.position().distanceToSqr(stood) > 9) {
+        // Near him only while it is at its place: behind a fence it stood the whole raid, a few blocks from where it wanted to be.
+        boolean isThere = npc.distanceTo(toller) <= FAR_OFF && (place == null || place.subtract(npc.position()).horizontalDistance() <= 2.5 || toller.guards().toHold(npc) != null);
+        if (stood == null || isThere || npc.position().distanceToSqr(stood) > 9) {
             stood = npc.position();
             stoodAt = npc.tickCount;
         }
@@ -219,7 +221,8 @@ public final class TollerGuardActivity extends Activity {
         if (move == null || goal == null || goal.distSqr(to) > moved) {
             if (move != null) move.stop(ctx);
             goal = to;
-            move = new MoveActivity(to, RUN);
+            // To the very spot: two blocks off, on the other side of a fence, is not there.
+            move = new MoveActivity(to, RUN, true);
         }
         npc.setRunning(true);
         if (move.tickOuter(ctx) != Status.RUNNING) {

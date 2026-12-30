@@ -127,7 +127,7 @@ public final class ClericCallOut {
     private static boolean hasDefender(Activity.Context ctx) {
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc != null && npc.isAlive() && npc.getProfession().isDefender() && !ClericCare.isPreview(npc)) return true;
+            if (npc != null && npc.isAlive() && npc.getProfession().isDefender() && !npc.isCursed() && !ClericCare.isPreview(npc)) return true;
         }
         return false;
     }
@@ -190,7 +190,7 @@ public final class ClericCallOut {
         double r2 = NIGHT_CALL_RADIUS * NIGHT_CALL_RADIUS;
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc)
+            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc) || npc.isCursed()
                     || !npc.getProfession().isDefender() || npc.distanceToSqr(cleric) > r2) {
                 continue;
             }
@@ -268,7 +268,7 @@ public final class ClericCallOut {
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
             // Not one asleep: a guard in bed with a zombie outside the wall is not fighting.
-            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc)
+            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc) || npc.isCursed()
                     || !npc.getProfession().isDefender()) {
                 continue;
             }
@@ -293,7 +293,7 @@ public final class ClericCallOut {
         List<NpcEntity> fighting = new ArrayList<>();
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc) || !npc.getProfession().isDefender()
+            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc) || npc.isCursed() || !npc.getProfession().isDefender()
                     || npc.distanceToSqr(cleric) > FIGHT_SEARCH * FIGHT_SEARCH
                     || nearestFoe(ctx, npc) == null) continue;
             fighting.add(npc);
@@ -334,7 +334,7 @@ public final class ClericCallOut {
         double bestDist = FIGHT_SEARCH * FIGHT_SEARCH;
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc)
+            if (npc == null || !npc.isAlive() || npc.isSleeping() || ClericCare.isPreview(npc) || npc.isCursed()
                     || !npc.getProfession().isDefender()) {
                 continue;
             }

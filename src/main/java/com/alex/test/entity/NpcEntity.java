@@ -8013,6 +8013,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
+        // What cures it is not swallowed by the click: a potion in the hand is thrown, an apple in the other hand has its turn.
+        if (isCursed() && com.alex.test.village.raid.toller.TollerCure.isForLater(player, hand)) return InteractionResult.PASS;
         if (!level().isClientSide) {
             // Cursed: only the cure helps, and no screen opens.
             if (isCursed()) {

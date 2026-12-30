@@ -633,8 +633,7 @@ public final class KnockedDown {
 
     @SubscribeEvent
     public static void onChangeTarget(LivingChangeTargetEvent event) {
-        if (ALL.isEmpty() || event.getEntity().level().isClientSide
-                || mayBeAttacked(event.getNewAboutToBeSetTarget())) return;
+        if (event.getEntity().level().isClientSide || mayBeAttacked(event.getNewAboutToBeSetTarget())) return;
         event.setNewAboutToBeSetTarget(null);
         // The goal that picked him would hold on to him, and no other goal would get to look for somebody else.
         if (event.getEntity() instanceof Mob mob) stopLooking(mob);

@@ -359,11 +359,26 @@ public final class TollerWalk {
                 if (last != null && last.distSqr(spot) < 25) continue;
                 if (checks-- <= 0) break;
                 last = spot;
-                if (RaiderMapWalk.raiderReaches(graph, rules, spot, to, RISE_TILES)) return spot;
+                if (goesOnFrom(graph, rules, spot, to)) return spot;
             }
         }
-        NavNode beside = graph.nearestRoutable(to, BELL_SNAP, BELL_SNAP, node -> isRoomToRise(level, node, rules));
-        return beside == null ? null : beside.feetPos();
+        List<NavNode> beside = new ArrayList<>(graph.nodesInBox(to, BELL_SNAP, BELL_SNAP));
+        beside.removeIf(node -> !isRoomToRise(level, node, rules));
+        beside.sort(Comparator.comparingDouble(node -> node.feetPos().distSqr(to)));
+        BlockPos last = null;
+        checks = RISE_CHECKS;
+        for (NavNode node : beside) {
+            if (last != null && last.distSqr(node.feetPos()) < 25) continue;
+            if (checks-- <= 0) break;
+            last = node.feetPos();
+            if (goesOnFrom(graph, rules, last, to)) return last;
+        }
+        return beside.isEmpty() ? null : beside.get(0).feetPos();
+    }
+
+    /** Asked from there, not from the bell: out of a pen or off a roof the search ends after a few tiles, from the bell it only got lost in the wide village. */
+    private static boolean goesOnFrom(NavGraph graph, RouteRules rules, BlockPos spot, BlockPos to) {
+        return RaiderMapWalk.raiderReaches(graph, rules, to, spot, RISE_TILES);
     }
 
     /** Where a raid begins, and how long the way from there to the bell is (blocks). */
@@ -450,7 +465,7 @@ public final class TollerWalk {
         RouteRules rules = map.rulesNow(level);
         if (to == null || graph == null || rules == null) return false;
         for (NavNode node : graph.nodesInBox(feet, 0, 1)) {
-            if (node.isRoutable() && !node.portal && !node.climb && rules.mayEnter(node) && RaiderMapWalk.raiderReaches(graph, rules, node.feetPos(), to, RISE_TILES)) return true;
+            if (node.isRoutable() && !node.portal && !node.climb && rules.mayEnter(node) && goesOnFrom(graph, rules, node.feetPos(), to)) return true;
         }
         return false;
     }

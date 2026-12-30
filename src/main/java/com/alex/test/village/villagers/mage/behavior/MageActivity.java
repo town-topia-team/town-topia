@@ -716,7 +716,7 @@ public final class MageActivity extends WorkActivity {
         LivingEntity best = null;
         float bestShare = MageBalance.WARD_HEALTH_FRACTION;
         for (NpcEntity guard : npc.level().getEntitiesOfClass(NpcEntity.class, npc.getBoundingBox().inflate(r),
-                e -> e != npc && e.isAlive() && e.getProfession().isGuardLike())) {
+                e -> e != npc && e.isAlive() && !e.isCursed() && e.getProfession().isGuardLike())) {
             if (guard.distanceToSqr(npc) > r * r) continue;
             boolean fighting = guard.isCombatReady() || guard.getTarget() != null
                     || guard.tickCount - guard.getLastHurtByMobTimestamp() < 100;

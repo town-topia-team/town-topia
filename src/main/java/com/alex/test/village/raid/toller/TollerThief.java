@@ -10,6 +10,7 @@ import com.alex.test.village.NavReachability;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.building.SophisticatedCompat;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.building.StorageContainers;
 import com.alex.test.village.building.StorageInventory;
@@ -29,7 +30,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.animal.AbstractGolem;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -513,7 +513,8 @@ public final class TollerThief implements ThiefMaster {
 
     private ItemStack putIn(BlockPos pos, ItemStack stack, Set<BlockPos> filled) {
         StorageInventory inventory = open(pos);
-        if (inventory == null) return stack;
+        // An upgrade that melts or deletes what goes in.
+        if (inventory == null || SophisticatedCompat.transformsItems(level.getBlockEntity(pos))) return stack;
         ItemStack rest = inventory.insert(stack, false);
         if (rest.getCount() < stack.getCount()) {
             filled.add(pos);
@@ -524,9 +525,7 @@ public final class TollerThief implements ThiefMaster {
 
     private void drop(ItemStack stack, Vec3 at) {
         if (stack.isEmpty()) return;
-        ItemEntity item = new ItemEntity(level, at.x, at.y + 0.5, at.z, stack.copy());
-        item.setDefaultPickUpDelay();
-        level.addFreshEntity(item);
+        TollerLoot.drop(village, level, at.add(0, 0.5, 0), stack.copy());
     }
 
     private void noteMoved() {

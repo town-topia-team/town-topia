@@ -63,6 +63,14 @@ class TollerShowTest {
     }
 
     @Test
+    void aSecondBlowBehindAnUnconfirmedClangSaysTheTollsOwnTime() {
+        TollerShow show = tolling();
+        show.strike(60);
+        assertTrue(show.isForetold());
+        assertEquals(52, show.sinceBegan(62), 1e-9);
+    }
+
+    @Test
     void aConfirmedClangLeavesNothingToMakeUpFor() {
         TollerShow show = tolling();
         show.strike(60);

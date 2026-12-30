@@ -1243,8 +1243,9 @@ public final class ClericActivity extends WorkActivity {
         OrderWork.note(cleric, order != null ? order.id : FightPotions.OWN, kind, order != null ? order.orderedByName() : "", OrderWork.Stage.FETCHING);
         goodsTrip = new GetBrewingGoodsActivity(GetBrewingGoodsActivity.forOrder(kind));
         secondTrip = false;
-        label(ctx, order != null ? "getting what an ordered potion needs" : "getting what a potion for the fight needs");
-        diary(ctx, "CLERIC going to storage for nether wart and " + kind.ingredient + " (" + (order != null ? "order: " : "for the fight: ") + kind.potion + ")");
+        boolean cures = order == null && kind == PotionKind.WEAKNESS && !FightPotions.on;
+        label(ctx, order != null ? "getting what an ordered potion needs" : cures ? "getting what a cure for the Cursed needs" : "getting what a potion for the fight needs");
+        diary(ctx, "CLERIC going to storage for nether wart and " + kind.ingredient + " (" + (order != null ? "order: " : cures ? "for a cure: " : "for the fight: ") + kind.potion + ")");
         return true;
     }
 

@@ -45,6 +45,10 @@ class ThirdRulesTest {
         assertEquals(85, ThirdRules.left(85, 500, 20, 100, 100, false), 1e-4);
         assertEquals(0, ThirdRules.left(12, 500, 5, 12, 100, false), 1e-4);
         assertEquals(1, ThirdRules.left(12, 500, ThirdRules.OPEN, 12, 100, false), 1e-4);
+        // After a perfect one he reels longer than he is open: the cap holds as long as every blow counts in full.
+        assertEquals(80, ThirdRules.left(80, 500, ThirdRules.OPEN, 100, 100, true), 1e-4);
+        assertEquals(80, ThirdRules.left(90, 500, TollerRules.STAGGER_PERFECT - 1, 100, 100, true), 1e-4);
+        assertEquals(1, ThirdRules.left(80, 500, TollerRules.STAGGER_PERFECT, 100, 100, true), 1e-4);
         assertEquals(3, ThirdRules.left(5, 2, 5, 12, 100, true), 1e-4);
     }
 

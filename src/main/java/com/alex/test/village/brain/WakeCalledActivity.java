@@ -42,7 +42,11 @@ public final class WakeCalledActivity extends Activity {
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity one = model.puppet();
             if (one == null || one == npc || !one.isAlive()) continue;
-            if (one.knockedDown() != null) return null;
+            // Somebody to tend comes first; one of the Cursed is nobody's patient.
+            if (one.knockedDown() != null) {
+                if (one.isCursed()) continue;
+                return null;
+            }
             if (isAsleepToTheWorld(model, toller) && !isSomebodyGoing(ctx, one) && one.distanceToSqr(npc) < (best == null ? FAR * FAR : best.distanceToSqr(npc))) best = one;
         }
         return best == null ? null : new WakeCalledActivity(best);

@@ -99,7 +99,6 @@ public final class TollerRaid {
     private final Set<UUID> bearers = new HashSet<>();
     private double borne, bearMost = -1;
     /** Cursed ones that lay struck down as he won. */
-    private final Set<UUID> stays = new HashSet<>();
     /** How many of those he took before have come up with him. */
     private int brought;
     /** Whom he had called when the world was closed, until they are here again themselves. */
@@ -310,6 +309,11 @@ public final class TollerRaid {
         return tollerOf(village) != null || WAITS.containsKey(village.getVillageId());
     }
 
+    /** He is in the world, not only waiting to come back. */
+    public static boolean isFought(VillageManager village) {
+        return NOW.containsKey(village.getVillageId());
+    }
+
     /** He is in the world: his village goes on, with nobody on the server too. */
     public static boolean goesOnAlone(VillageManager village) {
         return NOW.containsKey(village.getVillageId()) || TollerVisits.COMING.containsKey(village.getVillageId());
@@ -407,7 +411,7 @@ public final class TollerRaid {
         // The world was closed or broke down between his win and the ground closing over him: they go now, as their bodies are loaded.
         int takes = village.raids().tollerTakes;
         if (takes > 0 && !NOW.containsKey(id) && level.getGameTime() % 20 == 0) {
-            takesPeople(level, village, takes == 2, Set.of());
+            takesPeople(level, village, takes == 2, village.raids().tollerStays);
             if (!village.hasMissingPuppets()) {
                 village.raids().tollerHeld().won();
                 village.raids().tollerTakes = 0;
@@ -573,7 +577,7 @@ public final class TollerRaid {
             if (first && npc.knockedDown() == null && model.brain() != null && model.brain().currentActivity() instanceof WorkActivity) return;
             any = true;
         }
-        if (any) GuardAlertSystem.soundAlarm(village, level);
+        if (any || !first) GuardAlertSystem.soundAlarm(village, level);
     }
 
     /** Blocks he walks in a beat. */
@@ -648,6 +652,12 @@ public final class TollerRaid {
         // Nobody on duty remembers the bell in a world loaded again, and the last bodies come in late.
         if (bellRung && !over && level.getGameTime() - backAt <= 200) GuardAlertSystem.soundAlarm(village, level);
         if (over) return;
+        // As the raids before him: called off, and no win for nothing. What he holds comes home (TollerVisits).
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL || !com.alex.test.Config.raidsEnabled()) {
+            ends(level, "Peaceful, or raids are off", Tr.c("chat.dynamicvillages.toller.called_off", "The bell falls silent, and the Toller sinks into the ground. This raid is off."));
+            toller.leave();
+            return;
+        }
         VillageManagerRegistry villages = VillageManagerRegistry.get(level.getServer());
         noHall = villages.isVillageInactive(village.getVillageId()) ? noHall + 1 : 0;
         // The village was deleted, or has no Town Hall any more.
@@ -791,6 +801,7 @@ public final class TollerRaid {
         over = true;
         lost = true;
         village.raids().tollerTakes = 2;
+        village.raids().tollerStays.clear();
         village.raids().tollerDecided(level, false, stage, cursed, died, false);
         // Also who was cursed in an earlier raid and never cured: they go with him too.
         for (var model : village.getVillagers()) {
@@ -800,7 +811,7 @@ public final class TollerRaid {
             else {
                 // Lies struck down: the ground does not get it, and nobody says it did.
                 taken.remove(npc.getUUID());
-                stays.add(npc.getUUID());
+                village.raids().tollerStays.add(npc.getUUID());
             }
         }
         risen.leave();
@@ -894,7 +905,15 @@ public final class TollerRaid {
         raid.borne = Math.max(0, raid.borne - burden.worth());
         DynamicVillages.LOGGER.info("[Toller] {} lets {} fall", npc.getName().getString(), stack);
         ItemEntity item = npc.spawnAtLocation(stack);
-        if (item != null) com.alex.test.village.villagers.archer.behavior.FieldPickup.mark(item, village.getVillageId());
+        if (item == null) return;
+        item.setUnlimitedLifetime();
+        com.alex.test.village.villagers.archer.behavior.FieldPickup.mark(item, village.getVillageId());
+    }
+
+    /** That one is dead for good: he takes nobody who is no more. */
+    public static void died(VillageManager village, NpcEntity npc) {
+        Toller toller = tollerOf(village);
+        if (toller != null && !toller.raid().over) toller.raid().taken.remove(npc.getUUID());
     }
 
     /** A perfect CLANG: the dead beside him go down with him. */
@@ -968,7 +987,7 @@ public final class TollerRaid {
             NOW.remove(village.getVillageId(), toller);
             // With the land or the whole world: the bodies may be going too, so it waits until they are back (see tick).
             if (over && !withTheLand && toller.level() instanceof ServerLevel level) {
-                takesPeople(level, village, lost, stays);
+                takesPeople(level, village, lost, lost ? village.raids().tollerStays : Set.of());
                 // Those whose land is away stay behind.
                 village.raids().tollerHeld().won();
                 village.raids().tollerTakes = 0;

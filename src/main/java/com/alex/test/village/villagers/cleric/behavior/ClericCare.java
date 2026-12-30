@@ -323,8 +323,9 @@ public final class ClericCare {
     }
 
     /** Command and screen puppets: never real people. */
+    /** One of the Cursed too: they march with the Toller, they do not eat, and a bottle would wash off the weakness their cure needs. */
     static boolean isOutOfReach(LivingEntity who) {
-        return who instanceof NpcEntity npc && (npc.knockedDown() != null || isPreview(npc));
+        return who instanceof NpcEntity npc && (npc.knockedDown() != null || npc.isCursed() || isPreview(npc));
     }
 
     static boolean isPreview(NpcEntity npc) {

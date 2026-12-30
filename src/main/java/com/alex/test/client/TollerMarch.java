@@ -107,6 +107,13 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         playing = null;
     }
 
+    /** Over: nobody holds on to it, or his world and the music would stay in memory until the player leaves the game. */
+    private void ends() {
+        stop();
+        stream = null;
+        if (playing == this) playing = null;
+    }
+
     /** How loud his music is for the player here: 0 to 1. */
     static float loudness(Toller toller) {
         Minecraft mc = Minecraft.getInstance();
@@ -144,14 +151,14 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         boolean mute = mc.options.getSoundSourceVolume(SoundSource.HOSTILE) <= 0, turnedUp = wasMute && !mute;
         wasMute = mute;
         if (stood || turnedUp || mc.player == null || mc.level != toller.level()) {
-            stop();
+            ends();
             return;
         }
         // Before his winning toll he walks no more, but the drum and the dread swell up to it.
         boolean lastToll = toller.show().clip().kin() == TollerClip.WON && toller.tickCount - toller.show().startedAt() < toller.show().clip().wonRings();
         boolean over = toller.isRemoved() || toller.firstBeat() != firstBeat && !lastToll;
         if (over && volume <= 0.01F) {
-            stop();
+            ends();
             return;
         }
         mix();

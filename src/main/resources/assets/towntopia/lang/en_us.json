@@ -7418,6 +7418,7 @@
   "chat.dynamicvillages.toller.reward": "He left %1$s emeralds and %2$s golden apples behind. Look in the storage, or at the Town Hall door.",
   "chat.dynamicvillages.toller.spirits": "The village is in high spirits: everybody stays happy for %s days.",
   "chat.dynamicvillages.toller.hand_bell": "The village gives you a hand bell. Ring it here and every defender runs to you.",
+  "chat.dynamicvillages.toller.goods_home": "The Toller will not come any more. What he took goes back into storage.",
   "chat.dynamicvillages.toller.bell_gift": "The Mayor gives you a bell. Hang it in the village: only the village's own bell can finish the Toller.",
   "chat.dynamicvillages.toller.instead": "The old raiders come no more. Something worse has heard of this village: listen for a bell, far away, at noon.",
   "chat.dynamicvillages.hand_bell.nowhere": "Nobody hears it here. Ring it inside a village.",
@@ -7435,5 +7436,8 @@
   "chat.dynamicvillages.toller.says.won": "You let me in once. The door is still open.",
   "chat.dynamicvillages.toller.says": "The Toller: %s",
   "chat.dynamicvillages.toller.omen.fades": "The Bad Omen fades: the Toller does not come.",
-  "chat.dynamicvillages.hand_bell.not_yours": "The defenders here only answer their own people."
+  "chat.dynamicvillages.hand_bell.not_yours": "The defenders here only answer their own people.",
+  "screen.dynamicvillages.infirmary.cure.weakness": "Weakness for the Cursed",
+  "screen.dynamicvillages.infirmary.cure.weakness.tip": "With a golden apple from storage\nit cures a Cursed villager.\nThree take 1 nether wart and 1 spider eye.",
+  "chat.dynamicvillages.toller.called_off": "The bell falls silent, and the Toller sinks into the ground. This raid is off."
 }

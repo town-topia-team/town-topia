@@ -142,6 +142,11 @@ public final class TollerShow {
         return Math.max(0, now - (own != null ? ownSince : since));
     }
 
+    /** The same for the move the server named, whatever CLANG of the player's own is shown over it. */
+    double sinceBegan(double now) {
+        return Math.max(0, now - since);
+    }
+
     /** Which clip to draw. */
     String drawn(double now) {
         return isShoving(now) ? clip().mixed(TollerClip.SHOVE) : clip().id();

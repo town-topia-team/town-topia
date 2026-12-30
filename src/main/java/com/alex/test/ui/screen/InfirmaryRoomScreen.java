@@ -495,8 +495,10 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
                         Tr.lines("screen.dynamicvillages.infirmary.fight.strength.tip", "Brewed when a raid is on its way.\nThe cleric hands one to each guard,\nwho drinks it when the raiders come."));
             }
             if (healer.weakness() > 0 || FightPotions.on && healer.level() >= PotionKind.WEAKNESS.level) {
-                y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.fight.weakness", "Weakness to throw"), healer.weakness() + "", lights, x, y, width, mouseX, mouseY,
-                        Tr.lines("screen.dynamicvillages.infirmary.fight.weakness.tip", "Thrown at the monster that hits hardest.\nThree take 1 nether wart and 1 spider eye."));
+                y = count(graphics, FightPotions.on ? Tr.s("screen.dynamicvillages.infirmary.fight.weakness", "Weakness to throw")
+                                : Tr.s("screen.dynamicvillages.infirmary.cure.weakness", "Weakness for the Cursed"), healer.weakness() + "", lights, x, y, width, mouseX, mouseY,
+                        FightPotions.on ? Tr.lines("screen.dynamicvillages.infirmary.fight.weakness.tip", "Thrown at the monster that hits hardest.\nThree take 1 nether wart and 1 spider eye.")
+                                : Tr.lines("screen.dynamicvillages.infirmary.cure.weakness.tip", "With a golden apple from storage\nit cures a Cursed villager.\nThree take 1 nether wart and 1 spider eye."));
             }
             if (healer.percent() >= 0) {
                 graphics.drawString(font, trim(brewOf(healer), width - 34), x + 3, y + 3, StorageUi.TEXT, false);

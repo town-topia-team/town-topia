@@ -28,8 +28,16 @@ public final class TollerCalendar {
     private long tollDay = NONE;
     private int tolled;
     private int step = 1, wins, losses;
+    /** The day and the clock when it was asked last, and whether the clock stands still; not saved. */
+    private long lastDay = NONE, lastClock = NONE;
+    private boolean stands;
 
     public Answer ask(Now now, DoubleSupplier dice) {
+        // The day goes on while the clock stands (no daylight cycle): noon never comes, so any time is as good.
+        if (now.day() != lastDay && lastDay != NONE) stands = now.clock() == lastClock;
+        else if (now.clock() != lastClock) stands = false;
+        lastDay = now.day();
+        lastClock = now.clock();
         if (nextDay == NONE) {
             if (!now.allowed() || now.grown() < TollerSchedule.GROWN) return Answer.NOTHING;
             nextDay = TollerSchedule.begins(now.day(), dice.getAsDouble());
@@ -38,8 +46,8 @@ public final class TollerCalendar {
         if (now.day() < nextDay) return Answer.NOTHING;
         if (due == NONE) due = nextDay;
         // The day has come. Noon is one hour long; who is not there then is not visited today.
-        if (now.clock() < TollerSchedule.NOON) return Answer.NOTHING;
-        boolean noon = now.clock() < TollerSchedule.NOON + TollerSchedule.HOUR;
+        if (now.clock() < TollerSchedule.NOON && !stands) return Answer.NOTHING;
+        boolean noon = stands || now.clock() < TollerSchedule.NOON + TollerSchedule.HOUR;
         if (noon && now.playerInside() && now.allowed() && now.free() && now.grown() > 0) {
             tollDay = now.day();
             tolled = 1;
@@ -57,7 +65,7 @@ public final class TollerCalendar {
             return Answer.NOTHING;
         }
         // The night was skipped, or the clock set on: he does not miss it.
-        if (now.day() > tollDay || now.clock() >= TollerSchedule.DUSK) return now.free() ? Answer.RISE : Answer.NOTHING;
+        if (now.day() > tollDay || now.clock() >= TollerSchedule.DUSK && !stands) return now.free() ? Answer.RISE : Answer.NOTHING;
         int due = TollerSchedule.tolls(now.clock());
         if (due <= tolled) return Answer.NOTHING;
         // After a jump of the clock only the last of them sounds.

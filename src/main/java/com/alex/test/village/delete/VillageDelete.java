@@ -344,6 +344,8 @@ public final class VillageDelete {
         try {
             // Saved before the village's people and frames are looked for (in delete): saving can load waiting
             // chunks, and anyone who came in with them after the look would be missed by both the backup and the delete.
+            // Brought back days later it must not be raided at once by somebody who was on his way then.
+            if (village.getLevel() != null) village.raids().onVillageInactive(village.getLevel());
             countdown.backup = VillageBackup.start(server, village, name);
         } catch (IOException | RuntimeException e) {
             running = null; // Or it would count as still going, and try again every second.
@@ -545,7 +547,10 @@ public final class VillageDelete {
 
     private static boolean isRaided(VillageManager village) {
         RaidManager.Stage stage = village.raids().stage();
-        return stage != RaidManager.Stage.IDLE && stage != RaidManager.Stage.WARNING || com.alex.test.village.raid.TollerRaid.isOn(village);
+        // A paused village does not tick: a raid that only waits to go on there would forbid it for good.
+        boolean paused = village.getLevel() != null && VillageManagerRegistry.get(village.getLevel().getServer()).isVillageInactive(village.getVillageId());
+        return stage != RaidManager.Stage.IDLE && stage != RaidManager.Stage.WARNING
+                || (paused ? com.alex.test.village.raid.TollerRaid.isFought(village) : com.alex.test.village.raid.TollerRaid.isOn(village));
     }
 
     private static BlockPos hallFramePos(MinecraftServer server, VillageManager village) {

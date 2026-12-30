@@ -66,6 +66,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -101,6 +102,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     private static final int REST_BEATS = 8;
     private static final int MEASURE_EVERY = 20;
     private static final int FLINCH = 10;
+    /** The hardest blow of a player since he last flinched. */
+    private float flinched;
     private int redAt = -20;
     /** Players this near (blocks) when he comes make him tougher. */
     private static final double TOUGH_NEAR = 96;
@@ -169,6 +172,9 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     @Nullable private UUID meant;
     /** How many ticks later each one is asked about the staff's blow he is at now: their line. */
     private final Map<UUID, Integer> late = new HashMap<>();
+    /** The bell on its chain has come by these on their own screen only after the blow was over here: asked then, from where he stood. */
+    private record Owed(UUID who, long due, Vec3 from, float yaw, TollerClip clip) {}
+    private final List<Owed> owed = new ArrayList<>();
     /** Whom the blow with the chain has come by already. */
     private final Set<UUID> met = new HashSet<>();
     /** Under the ground: since when (game time, -1: he is not), and where he comes up. */
@@ -395,7 +401,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
 
     /** What a blow struck here at {@code now} says to the server. Clients only. */
     public TollerPayloads.Strike strikeSeen(double now) {
-        return new TollerPayloads.Strike(getId(), show.began(), (float) show.elapsed(now));
+        return new TollerPayloads.Strike(getId(), show.began(), (float) show.sinceBegan(now));
     }
 
     /** He shoves somebody else off. Clients only. */
@@ -621,6 +627,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     }
 
     private void serverTick(ServerLevel level) {
+        if (raid == null || !raid.isOver()) settlesOwed(level);
+        else owed.clear();
         double since = sinceBegan();
         TollerClip clip = clip();
         switch (clip.kin()) {
@@ -1584,22 +1592,46 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** The bell on its chain: each one is asked for when it comes by them, and a slow line later. */
     private void chainBlow(ServerLevel level, double since, TollerClip clip) {
         for (LivingEntity foe : foes(level)) {
-            Vec3 off = foe.position().subtract(position()).multiply(1, 0, 1);
-            double middle = off.length();
-            double right = Mth.wrapDegrees(Mth.atan2(off.z, off.x) * Mth.RAD_TO_DEG - 90 - getYRot());
             boolean sweeps = clip.second() == TollerClip.CHAIN_SWEEP;
-            double falls = sweeps ? Math.ceil(TollerChainBlows.passes(clip().act(), -right)) : TollerChainBlows.falls(clip().act());
+            double falls = sweeps ? Math.ceil(TollerChainBlows.passes(clip.act(), -rightOf(foe, position(), getYRot()))) : TollerChainBlows.falls(clip.act());
             int after = late.computeIfAbsent(foe.getUUID(), id -> TollerBlows.judgedAfter(delayOf(foe)));
             // Asked once each, on the tick it comes by them or the next: who steps into its way far behind it is not met.
-            double moment = Math.min(clip.ticks(), falls + after);
+            double moment = falls + after;
+            if (since >= clip.ticks() && moment > since) {
+                if (met.add(foe.getUUID())) owed.add(new Owed(foe.getUUID(), level.getGameTime() + (long) Math.ceil(moment - since), position(), getYRot(), clip));
+                continue;
+            }
             if (since < moment || since > moment + 1 || !met.add(foe.getUUID())) continue;
-            if (foe.getY() > getY() + 2.4 || foe.getY() + foe.getBbHeight() < getY() - 0.6 || !hasLineOfSight(foe)) continue;
-            double yaw = right * Mth.DEG_TO_RAD;
-            if (sweeps ? !TollerChainBlows.sweepMeets(farFrom(foe), middle)
-                    : !TollerChainBlows.slamMeets(middle * Math.cos(yaw), middle * Math.sin(yaw), foe.getBbWidth() / 2)) continue;
-            Vec3 way = middle < 0.01 ? Vec3.directionFromRotation(0, getYRot()) : off.normalize();
-            if (sweeps) hits(foe, TollerHarder.hurts(TollerChainBlows.SWEEP_HURTS, 8, step()), SWEEP, this, way, TollerChainBlows.SWEEP_PUSH, TollerChainBlows.SWEEP_LIFT);
-            else slams(foe, way);
+            chainMeets(foe, position(), getYRot(), sweeps);
+        }
+    }
+
+    /** Degrees to his right that somebody is, as he stood and looked then. */
+    private static double rightOf(LivingEntity foe, Vec3 from, float yaw) {
+        return Mth.wrapDegrees(Mth.atan2(foe.getZ() - from.z, foe.getX() - from.x) * Mth.RAD_TO_DEG - 90 - yaw);
+    }
+
+    private void chainMeets(LivingEntity foe, Vec3 from, float looks, boolean sweeps) {
+        Vec3 off = foe.position().subtract(from).multiply(1, 0, 1);
+        double middle = off.length(), far = Math.max(0, middle - foe.getBbWidth() / 2);
+        if (foe.getY() > from.y + 2.4 || foe.getY() + foe.getBbHeight() < from.y - 0.6 || !hasLineOfSight(foe)) return;
+        double yaw = rightOf(foe, from, looks) * Mth.DEG_TO_RAD;
+        if (sweeps ? !TollerChainBlows.sweepMeets(far, middle)
+                : !TollerChainBlows.slamMeets(middle * Math.cos(yaw), middle * Math.sin(yaw), foe.getBbWidth() / 2)) return;
+        Vec3 way = middle < 0.01 ? Vec3.directionFromRotation(0, looks) : off.normalize();
+        if (sweeps) hits(foe, TollerHarder.hurts(TollerChainBlows.SWEEP_HURTS, 8, step()), SWEEP, this, way, TollerChainBlows.SWEEP_PUSH, TollerChainBlows.SWEEP_LIFT);
+        else slams(foe, way);
+    }
+
+    /** A few ticks at most, and only for a slow line: the blow is over here, on their screen it is not. */
+    private void settlesOwed(ServerLevel level) {
+        if (owed.isEmpty()) return;
+        long now = level.getGameTime();
+        for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
+            Owed one = all.next();
+            if (now < one.due) continue;
+            all.remove();
+            if (level.getEntity(one.who) instanceof LivingEntity foe && canBeMeant(foe)) chainMeets(foe, one.from, one.yaw, one.clip.second() == TollerClip.CHAIN_SWEEP);
         }
     }
 
@@ -1712,7 +1744,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     public void struckBy(ServerPlayer player, long tollBegan, double claimed) {
         if (isRemoved() || !player.isAlive() || player.isSpectator() || player.level() != level()
                 || distanceToSqr(player) > BLOW_FAR * BLOW_FAR && player.distanceToSqr(bellPlace()) > BLOW_FAR * BLOW_FAR) return;
-        strike(player, clip().isToll() && tollBegan == began(), claimed, true);
+        strike(player, clip().isToll() && tollBegan == began(), claimed, true, false);
     }
 
     /** The middle of the bell now. Servers only: a screen shows it elsewhere. */
@@ -1738,18 +1770,18 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** An arrow or somebody else's attack on the bell; true when it counted. */
     boolean bellHurt(DamageSource source) {
         return source.getEntity() instanceof ServerPlayer player && !player.isSpectator()
-                && strike(player, clip().isToll(), Double.NaN, false);
+                && strike(player, clip().isToll(), Double.NaN, false, source.getDirectEntity() != player);
     }
 
-    /** {@code told}: the player's own game has shown what comes of it already. */
-    private boolean strike(ServerPlayer player, boolean ofThisToll, double claimed, boolean told) {
+    /** {@code told}: the player's own game has shown what comes of it already. {@code flew}: an arrow or the like: it and the toll reach their screen equally late. */
+    private boolean strike(ServerPlayer player, boolean ofThisToll, double claimed, boolean told, boolean flew) {
         int teller = told ? player.getId() : -1;
         if (!ofThisToll) {
             if (!clip().isStruck() && !clip().isInGround()) knock(teller);
             return false;
         }
         TollClock.Swing first = swing();
-        double delay = TollerDelays.of(player), workedOut = TollClock.shownThere(sinceBegan() + 0.5, delay);
+        double delay = TollerDelays.of(player), workedOut = flew ? sinceBegan() : TollClock.shownThere(sinceBegan() + 0.5, delay);
         double moment = TollClock.settle(claimed, workedOut, TollClock.shownThere(reallySinceBegan(), delay));
         TollerWindow window = clip().window();
         if (told && !reaches(player, TollClock.clipTime(window, moment, first))) {
@@ -1758,6 +1790,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         }
         if (lockedOut.contains(player.getUUID())) {
             knock(teller);
+            // Their own game need not know it: an arrow spoilt it, or they have come back since.
+            if (told) takesBack(player, claimed, first);
             return false;
         }
         TollClock.Verdict verdict = rung ? TollClock.Verdict.LATE : TollClock.judge(window, moment, first);
@@ -1855,9 +1889,19 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurt(source, amount);
         if (level().isClientSide || isRemoved() || source.getEntity() == null) return false;
         // A defender's blow neither waits for a player's nor takes the player's away; how often each of them strikes is its own business.
+        boolean more = false;
         if (!(source.getEntity() instanceof NpcEntity)) {
-            if (invulnerableTime > 0) return false;
-            invulnerableTime = FLINCH;
+            // As with every creature: a harder blow so soon after another counts for what it is harder, or one snowball took a friend's blow away.
+            if (invulnerableTime > 0) {
+                if (amount <= flinched) return false;
+                float before = flinched;
+                flinched = amount;
+                amount -= before;
+                more = true;
+            } else if (amount > 0) {
+                invulnerableTime = FLINCH;
+                flinched = amount;
+            }
         }
         if (raid != null && !raid.isOver() && raid.goesFurther() && !clip().isTear() && !clip().isKnelt()) {
             double since = clangAt == 0 ? -1 : level().getGameTime() - clangAt;
@@ -1868,7 +1912,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             if (left <= 0 && level() instanceof ServerLevel level) kneels(level);
         }
         // Several defenders at once: red now and then, not all the time.
-        if (!(source.getEntity() instanceof NpcEntity) || tickCount - redAt >= 20) {
+        if (!(source.getEntity() instanceof NpcEntity) && !more || tickCount - redAt >= 20) {
             redAt = tickCount;
             level().broadcastDamageEvent(this, source);
         }

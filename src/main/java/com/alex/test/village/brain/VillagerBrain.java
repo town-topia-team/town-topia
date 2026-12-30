@@ -1417,6 +1417,10 @@ public final class VillagerBrain {
         // Round the Toller it stays until it leaves by itself: a monster of its own, too badly hurt, or he is gone.
         if ((current instanceof TollerGuardActivity || current instanceof WakeCalledActivity || current instanceof RingOutActivity
                 || current instanceof RallyActivity) && !ctx.model().isEscapingWater()) return null;
+        // On its way with the cure it is not sent to bed or back to its bottles; a monster at its heels or the bell comes first.
+        if (current instanceof CureCursedActivity && !ctx.model().isEscapingWater() && !GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level())
+                && com.alex.test.village.villagers.cleric.behavior.ClericCallOut.hunterOf(ctx.npc(), ctx.level().getGameTime()) == null
+                && (ctx.npc().getLastHurtByMob() == null || ctx.npc().tickCount - ctx.npc().getLastHurtByMobTimestamp() >= 60)) return null;
         // Called up, but not getting up any more (a held night put it back to sleep): asked anew.
         if (afterBed != null && !midBedMove()) dropAfterBed(ctx);
         if (afterBed != null) afterBed.waitsToBegin(ctx);

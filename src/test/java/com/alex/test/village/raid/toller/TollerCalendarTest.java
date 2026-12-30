@@ -46,6 +46,31 @@ class TollerCalendarTest {
     }
 
     @Test
+    void aClockThatStandsStillDoesNotKeepHimAway() {
+        for (long clock : new long[] {1000, 6500, 9000, 18000}) {
+            TollerCalendar calendar = due(9);
+            int came = 0;
+            long tolled = -1;
+            for (long day = 8; day < 14 && came == 0; day++) for (int i = 0; i < 1200 && came == 0; i++) {
+                TollerCalendar.Answer how = calendar.ask(at(day, clock, true), () -> 0);
+                if (how == TOLL && tolled < 0) tolled = day;
+                if (how == RISE) came = (int) day;
+            }
+            assertTrue(tolled >= 9 && tolled <= 10, clock + ": tolled on " + tolled);
+            assertEquals(tolled + 1, came, clock + ": a whole day after the first toll, not in the same moment");
+        }
+    }
+
+    @Test
+    void aRunningClockNeverStands() {
+        TollerCalendar calendar = due(9);
+        for (long day = 8; day < 20; day++) for (long clock = 0; clock < 24000; clock += 20) {
+            TollerCalendar.Answer how = calendar.ask(at(day, clock, clock < 5000), () -> 0);
+            assertEquals(NOTHING, how, day + " " + clock);
+        }
+    }
+
+    @Test
     void aSkippedNightDoesNotSkipHim() {
         TollerCalendar calendar = due(9);
         calendar.ask(at(9, 6000, true), () -> 0);

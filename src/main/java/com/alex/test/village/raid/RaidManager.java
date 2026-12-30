@@ -539,6 +539,8 @@ public final class RaidManager {
 
     /** His raid is decided and the ground has not taken them yet. 1: only those who came with him go, 2: every cursed one. */
     int tollerTakes;
+    /** Who lies struck down as he wins, and stays: whatever happens before the ground has taken the others. */
+    final java.util.Set<java.util.UUID> tollerStays = new java.util.HashSet<>();
 
     public void tollerGives(@Nullable net.minecraft.core.BlockPos at) {
         ensureLoaded();
@@ -4065,6 +4067,11 @@ public final class RaidManager {
         if (!tollerLoot.isEmpty()) tag.put("tollerLoot", tollerLoot.save());
         tag.putInt("tollerRaids", tollerRaids);
         tag.putInt("tollerTakes", tollerTakes);
+        if (tollerTakes > 0 && !tollerStays.isEmpty()) {
+            net.minecraft.nbt.ListTag stays = new net.minecraft.nbt.ListTag();
+            for (java.util.UUID one : tollerStays) stays.add(net.minecraft.nbt.NbtUtils.createUUID(one));
+            tag.put("tollerStays", stays);
+        }
         if (tollerGivesAt != null) tag.putLong("tollerGivesAt", tollerGivesAt.asLong());
         if (tollerHeld.size() > 0) {
             ListTag held = new ListTag();
@@ -4218,6 +4225,8 @@ public final class RaidManager {
         tollerLoot.load(tag.getCompound("tollerLoot"));
         tollerRaids = tag.getInt("tollerRaids");
         tollerTakes = tag.getInt("tollerTakes");
+        tollerStays.clear();
+        for (net.minecraft.nbt.Tag one : tag.getList("tollerStays", net.minecraft.nbt.Tag.TAG_INT_ARRAY)) tollerStays.add(net.minecraft.nbt.NbtUtils.loadUUID(one));
         tollerGivesAt = tag.contains("tollerGivesAt") ? net.minecraft.core.BlockPos.of(tag.getLong("tollerGivesAt")) : null;
         List<String> held = new ArrayList<>();
         for (Tag line : tag.getList("tollerHeld", Tag.TAG_STRING)) held.add(line.getAsString());

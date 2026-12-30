@@ -1032,6 +1032,7 @@ public final class VillageManagerRegistry extends SavedData {
         manager.afterEvents().died(manager, level, npc, killer);
         manager.noticePlayers().forget(villagerId);
         com.alex.test.village.raid.TollerRaid.dropsBurden(manager, npc);
+        com.alex.test.village.raid.TollerRaid.died(manager, npc);
         com.alex.test.village.raid.toller.TollerTaken.forget(manager, villagerId);
         boolean removed = manager.removeVillager(villagerId);
         Set<UUID> remembered = rememberedVillagersByVillage.get(villageId);
@@ -1309,6 +1310,9 @@ public final class VillageManagerRegistry extends SavedData {
             // their stamps, and a realm town's tokens carry its realm's ID, not its own. Loaded again below,
             // with the rest; loading twice changes nothing.
             manager.claim().load(pendingVillage.claim());
+            // The rules too: they hold the raids. Some servers bring the villagers in together with the land, inside
+            // initialize; each asks whom the Toller holds, and an empty state read then was saved over the real one.
+            manager.rules().load(pendingVillage.villageRules());
             manager.setReservedChunkRadius(pendingVillage.reservedRadius());
             if (buildLater(pendingVillage)) {
                 // Asleep when the world was saved: its map waits until a

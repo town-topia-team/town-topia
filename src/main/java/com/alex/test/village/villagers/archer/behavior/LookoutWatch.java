@@ -251,7 +251,8 @@ final class LookoutWatch {
         // sheltering, out of bed; then it rings when someone is hurt, as any other night.
         // (A held raid alarm counts as "alarmed", so the raid is checked first.)
         // A Bad Omen raid nobody has rung for yet: the lookout sees it from up here.
-        boolean raid = ctx.mgr().raids().holdsAlarm() || ctx.mgr().raids().needsWarningBell();
+        // Not again and again while the Toller is here: a bell breaks his silence and ends him when he kneels, and both are the players'.
+        boolean raid = ctx.mgr().raids().needsWarningBell() || ctx.mgr().raids().holdsAlarm() && !com.alex.test.village.raid.TollerRaid.isOn(ctx.mgr());
         if (!raid && GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level())) return;
         // Village claims 11a: a player the owner listed as Hostile inside the border rings it too.
         boolean hostile = !raid && com.alex.test.village.claims.HostileWatch.anyInside(ctx.mgr());

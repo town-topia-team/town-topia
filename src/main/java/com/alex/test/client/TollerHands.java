@@ -20,6 +20,8 @@ public final class TollerHands {
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onClick(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
+        // The camera is somewhere else, and looks at the bell from there.
+        if (com.alex.test.client.cinema.CameraShot.isOn()) return;
         if (!event.isAttack() || mc.player == null || mc.player.isSpectator()
                 || !(mc.hitResult instanceof EntityHitResult hit) || !(hit.getEntity() instanceof TollerBell bell)) return;
         event.setCanceled(true);

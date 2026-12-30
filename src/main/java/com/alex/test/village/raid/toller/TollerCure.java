@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -21,6 +22,13 @@ import net.minecraft.world.item.Items;
 public final class TollerCure {
 
     private TollerCure() {}
+
+    /** Not this hand's click: it holds a potion to throw, or only the other hand has the apple. Asked on both sides. */
+    public static boolean isForLater(Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+        return held.is(Items.SPLASH_POTION) || held.is(Items.LINGERING_POTION)
+                || hand == InteractionHand.MAIN_HAND && !held.is(Items.GOLDEN_APPLE) && player.getOffhandItem().is(Items.GOLDEN_APPLE);
+    }
 
     /** A player clicks on a cursed one. */
     public static void offer(NpcEntity npc, ServerPlayer player, InteractionHand hand) {

@@ -235,11 +235,16 @@ public final class TollerVisits {
         dirty();
     }
 
-    /** Raids are off: whoever he holds comes home, one a second, up out of the ground before the Town Hall. */
+    /** Raids are off, or the world is Peaceful: he can never be beaten. Whoever he holds comes home, one a second, up out of the ground before the Town Hall, and all he took goes back into storage. */
     private void bringsHome(ServerLevel level) {
         var held = village.raids().tollerHeld();
         BlockPos hall = village.getBellPos();
-        if (held.size() == 0 || hall == null || TollerRaid.isOn(village) || !level.isLoaded(hall)) return;
+        if (hall == null || TollerRaid.isOn(village) || !level.isLoaded(hall)) return;
+        if (village.raids().tollerGivesAt() == null && !village.raids().tollerLoot().isEmpty()) {
+            village.raids().tollerGives(hall);
+            say(level, ChatFormatting.GREEN, Tr.c("chat.dynamicvillages.toller.goods_home", "The Toller will not come any more. What he took goes back into storage."), hall);
+        }
+        if (held.size() == 0) return;
         for (var one : List.copyOf(held.all())) {
             for (int look = 0; look < 24; look++) {
                 BlockPos at = hall.offset(level.random.nextInt(13) - 6, level.random.nextInt(4) - 2, level.random.nextInt(13) - 6);
@@ -280,7 +285,7 @@ public final class TollerVisits {
     private void asked(ServerLevel level, long day, long clock, int grown, boolean mayComeHere, boolean quiet) {
         if (paused) goesOn(level, day);
         keepsSpirits(day);
-        if (!Config.raidsEnabled()) bringsHome(level);
+        if (!Config.raidsEnabled() || level.getDifficulty() == Difficulty.PEACEFUL) bringsHome(level);
         if (omenLevel > 0) {
             omenRises(level, day, grown);
             return;
