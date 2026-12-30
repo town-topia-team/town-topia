@@ -3953,7 +3953,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * staircase, and villagers hopped at plates they could never land on. So the
      * cell above an open trapdoor is no place to stand either.
      */
-    private static final class TrapdoorPlateAwareEvaluator extends WalkNodeEvaluator {
+    public static final class TrapdoorPlateAwareEvaluator extends WalkNodeEvaluator {
         @Override
         public PathType getPathType(PathfindingContext context, int x, int y, int z) {
             if (isOpenTrapdoor(context.getBlockState(new BlockPos(x, y, z)))) {

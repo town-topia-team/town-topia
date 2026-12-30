@@ -219,8 +219,7 @@ public final class MerchantLogic {
         }
         if (visitor.getNavigation().isDone()) {
             VanillaNavCount.note(VanillaNavCount.Site.MERCHANT_OFF_MAP, visitor);
-            visitor.getNavigation().moveTo(
-                    target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, WALK_SPEED);
+            visitor.walksOutside(Vec3.atBottomCenterOf(target), WALK_SPEED);
             state.repathTimer = REPATH_INTERVAL;
         }
         return Step.WALKING;

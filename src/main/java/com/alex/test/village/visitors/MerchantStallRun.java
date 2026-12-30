@@ -133,7 +133,7 @@ public final class MerchantStallRun {
             case OUTSIDE -> {
                 if (v.getNavigation().isDone() || v.tickCount % 20 == 0) {
                     VanillaNavCount.note(VanillaNavCount.Site.MERCHANT_OFF_MAP, v);
-                    v.getNavigation().moveTo(to.x, to.y, to.z, WALK_SPEED);
+                    v.walksOutside(to, WALK_SPEED);
                 }
             }
         }

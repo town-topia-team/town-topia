@@ -2,14 +2,17 @@ package com.alex.test.entity.visitor;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.LegShape;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.visitors.TravelerGraphWalk;
 import com.alex.test.village.visitors.TravelerLifecycleRules;
 import com.alex.test.village.visitors.TravelerThreatResponse;
+import com.alex.test.village.walk.OwnNavigation;
 import com.alex.test.village.walk.WalkMind;
 import com.alex.test.village.walk.WalkRules;
 import com.alex.test.village.walk.Walker;
@@ -24,8 +27,10 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -138,6 +143,120 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
 
     /** His leave time has come, and only what he is at still keeps him. */
     protected final boolean isDueToLeave() { return !returningHome && departureDueSince >= 0; }
+
+    // =========================================================================
+    // Outside the village
+    // =========================================================================
+
+    /** Outside: a new way once a second at most, no way after two tries or three stucks, asked again after three seconds. */
+    private static final WalkRules OUTSIDE = new WalkRules(new WalkMind.Habits(20, 8, 8, 3, 1.5, 3, 2, 0, 60, 60), WalkRules.AS_VILLAGERS);
+    /** So many times no nearer before it wades straight on, and how long between two tries. */
+    private static final int WADES_AFTER = 2, OUTSIDE_AGAIN_TICKS = 20;
+    /** Swimming a river on its way: how long after it was last sent on it still counts as that, how often it tries before the rescue has its turn. */
+    private static final int CROSSES_TICKS = 40, CROSSES_TRIES = 14, WADES_AHEAD = 32;
+    private Vec3 outsideTo;
+    private double outsideBest, outsideSpeed;
+    private int outsideVain;
+    private long outsideAgainAt, crossesUntil;
+
+    /**
+     * Outside the village it walks by a small map of the ground there, as the golems do (12-30). Inside it walks by the village's ({@link #walksOnMap},
+     * {@link TravelerGraphWalk}), and the villagers' own rescue gets it out of the water and off a ledge: this one keeps its hands off there.
+     */
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        OwnNavigation own = new OwnNavigation(this, level, this::visited, walk -> OUTSIDE) {
+            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkOutside; }
+            @Override protected boolean helpsItself() { return rescueGaveUp || !isOverTheVillage() || isCrossing() || level().getGameTime() < outsideAgainAt + 5; }
+            @Override protected boolean swimsAcross() { return isCrossing(); }
+            // Beside every tile of the village: no way for now, never one of Minecraft's.
+            @Override protected boolean startsHere(NavGraph graph) { return true; }
+            @Override protected PathFinder createPathFinder(int most) {
+                nodeEvaluator = new TrapdoorPlateAwareEvaluator();
+                nodeEvaluator.setCanPassDoors(true);
+                return new PathFinder(nodeEvaluator, most);
+            }
+            // With the switch off: as every villager's walk by Minecraft's ways.
+            @Override protected void followThePath() {
+                if (WalkFeel.legStart && path != null && LegShape.startSkippable(mob, path)) path.advance();
+                super.followThePath();
+            }
+        };
+        own.setCanOpenDoors(true);
+        own.setCanPassDoors(true);
+        own.setCanFloat(true);
+        return own;
+    }
+
+    /** The village it visits, wherever it is itself. */
+    @Nullable
+    private VillageManager visited() {
+        UUID id = getVillageId();
+        return id != null && level() instanceof ServerLevel server ? VillageManagerRegistry.get(server.getServer()).get(id) : null;
+    }
+
+    /** Where the villagers' own rescue works. */
+    private boolean isOverTheVillage() {
+        VillageManager village = visited();
+        NavGraph graph = village == null ? null : village.getGraph();
+        return graph != null && !graph.isEmpty() && graph.isInsideBounds(blockPosition());
+    }
+
+    /**
+     * Towards somewhere off the village's map; whoever sends it asks again and again. Where the ground there gets it no nearer (a river without a
+     * bridge) it wades straight on for a while, each time a little more to the side. False: no way for now.
+     */
+    public final boolean walksOutside(Vec3 to, double speed) {
+        if (!WalkFeel.ownWalkOutside || !(getNavigation() instanceof OwnNavigation own)) return getNavigation().moveTo(to.x, to.y, to.z, speed);
+        long now = level().getGameTime();
+        if (own.isWading()) return true;
+        double far = position().distanceTo(to);
+        outsideSpeed = speed;
+        if (outsideTo == null || outsideTo.distanceToSqr(to) > 1 || now - outsideAgainAt > 200) {
+            outsideTo = to;
+            outsideBest = far;
+            outsideVain = 0;
+        } else if (now < outsideAgainAt) return !own.isDone();
+        else if (far < outsideBest - 2) {
+            outsideBest = far;
+            outsideVain = 0;
+        // In the water there may be no map: far out in a lake.
+        } else if (own.isDone() && (own.isOnTheMap() || isInWater())) outsideVain++;
+        outsideAgainAt = now + OUTSIDE_AGAIN_TICKS;
+        int tried = outsideVain - WADES_AFTER;
+        if (isCrossing()) crosses(now);
+        // In the middle of a lake: on over it.
+        // No further than the ground is loaded: the other end may be a hundred blocks off.
+        Vec3 ahead = far <= WADES_AHEAD ? to : position().add(to.subtract(position()).scale(WADES_AHEAD / far));
+        if (isCrossing() && isInWater() && own.wadeTo(ahead, speed, 0) || tried >= 0 && tried % 2 == 0 && own.wadeTo(ahead, speed, tried / 2)) {
+            crosses(now);
+            return true;
+        }
+        return own.moveTowards(to, speed);
+    }
+
+    private void crosses(long now) { if (outsideVain < CROSSES_TRIES) crossesUntil = now + CROSSES_TICKS; }
+
+    /**
+     * Swims on where its way leads through the water; whoever sent it asks only now and then, some not before it stands. True: everything else waits.
+     * Over the village nobody finds a way from the middle of a river, and would take that for "no way there" (12-30, the bed on the other bank).
+     */
+    private boolean swimsOn(ServerLevel level, OwnNavigation own) {
+        long now = level.getGameTime();
+        if (own.isWading()) {
+            // A long swim is no break: the tries go on being counted after it.
+            outsideAgainAt = now;
+            crosses(now);
+        }
+        if (outsideTo == null || !own.isSwimming()) return false;
+        if (!own.isWading()) walksOutside(outsideTo, outsideSpeed);
+        if (!isOverTheVillage()) return false;
+        if (returningHome && level.dimension().equals(getSpawnDimension())) tickStuckHome(level, now, getExactSpawnOrigin());
+        return true;
+    }
+
+    /** In the water because its way leads through it: the villagers' rescue would put it back on the bank it came from. */
+    private boolean isCrossing() { return level().getGameTime() < crossesUntil; }
 
     /** One tick on towards a tile of the village, for one of its doings; another one's walk ends. */
     public WalkMind.State walksOnMap(Object whose, NavGraph graph, BlockPos to, float speed) {
@@ -294,6 +413,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
      * the swim-out has it; everything else waits.
      */
     private boolean tickWaterRescue(ServerLevel level) {
+        if (rescueStartedAt < 0 && !rescueGaveUp && isCrossing() && getNavigation() instanceof OwnNavigation own) return swimsOn(level, own);
         VillagerModel model = travelMovement();
         NavGraph graph = model.isEscapingWater() ? villageGraph(level) : null;
         if (graph == null || !graph.isInsideBounds(blockPosition())) {
@@ -363,7 +483,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             getNavigation().stop();
         } else if (correctDimension && now >= nextReturnPathAt) {
             tickVanillaWalkHome(level, now, origin);
-            nextReturnPathAt = now + TravelerLifecycleRules.REPATH_INTERVAL_TICKS;
+            nextReturnPathAt = now + (isCrossing() ? OUTSIDE_AGAIN_TICKS : TravelerLifecycleRules.REPATH_INTERVAL_TICKS);
         }
     }
 
@@ -532,6 +652,11 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
                     ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ())
                     : getY();
             target = new Vec3(x, y, z);
+        }
+        if (WalkFeel.ownWalkOutside) {
+            // The shared walk goes from stretch to stretch by itself.
+            walksOutside(origin, speed);
+            return;
         }
         VanillaNavCount.note(VanillaNavCount.Site.HOME, this);
         if (!getNavigation().moveTo(target.x, target.y, target.z, speed)) {

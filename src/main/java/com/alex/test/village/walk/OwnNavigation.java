@@ -13,6 +13,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.Node;
@@ -47,11 +48,12 @@ public class OwnNavigation extends GroundPathNavigation {
     protected static final double ARRIVED = 2, STRAIGHT_THERE_SQR = 0.25;
     private static final double STROKE = 0.02, LAVA_STROKE = 0.06;
     private static final int BACK_ON = 6, BACK_ASHORE = 14, FAR_ASHORE = 40, BACK_ON_TICKS = 300, BACK_ON_LOOKS = 40;
-    private static final double NEARER = 0.5;
+    /** Out on a lake: so much nearer to its goal it must bring it to swim on, so near to a spot in the water is there. */
+    private static final double NEARER = 0.5, ONWARD = 3, ONWARD_THERE_SQR = 2;
     private static final int NO_WAY_TICKS = 60, WET_TICKS = 60, AGAINST_A_WALL = 50, WADES = 200, SWIMS_FOR = 120, SWIMS_A_BLOCK = 60, DIRECTIONS = 5;
     private static final int SHORES_TICKS = 1200, SAME_SHORE = 3, NO_SHORE_TICKS = 200, UNDER_ICE = 100, DEAD_END = 1000;
     private static final int COOL_ROUND = 10, COOL_A_BLOCK = 30, COOL_TICKS = 60, COOL_AGAIN = 100;
-    private static final int FARTHEST_STEP = 5, LOST_THE_WAY = 4, STAGE_EDGE = 6, STAGE_Y = 24, STAGE_LEAST = 4, MAP_AHEAD = 20;
+    private static final int FARTHEST_STEP = 5, LOST_THE_WAY = 4, STAGE_EDGE = 6, STAGE_Y = 24, STAGE_LEAST = 4, DEEP_INSIDE = 24, MAP_AHEAD = 20;
 
     /** A way on a map of ours: only its end is known here, the rest is the walker's. */
     protected static final class MapPath extends Path {
@@ -94,6 +96,8 @@ public class OwnNavigation extends GroundPathNavigation {
     /** Straight there: led by somebody where there is no map, or no way home but through the water, {@code wades} ticks more. */
     @Nullable private Vec3 straight;
     private int wades, wadedAt;
+    /** The last look for a bank found only more water on the way. */
+    private boolean swimsOn;
     private boolean overMagma;
     @Nullable private Vec3 wadedFrom;
 
@@ -202,7 +206,8 @@ public class OwnNavigation extends GroundPathNavigation {
         awaitsField = false;
         if (graph == null && village.get() != null) return null;
         boolean within = graph != null && isWithin(graph, body.blockPosition());
-        if (goesOutside() && (!within || to != null && !isWithin(graph, to))) {
+        // From deep inside by the village's map to its border first: a small one does not know the gate on the other side of the wall (12-30).
+        if (goesOutside() && (!within || to != null && !isWithin(graph, to) && !(isDeepInside(graph, to) && aStage(graph, to) != null))) {
             NavGraph field = FieldMap.round(server, body.blockPosition());
             awaitsField = field == null;
             if (field != null) return field;
@@ -210,6 +215,14 @@ public class OwnNavigation extends GroundPathNavigation {
         if (!within) return null;
         // Beside every tile it goes back to one by itself.
         return helpsItself() || startsHere(graph) ? graph : null;
+    }
+
+    /** So far from the border on its way out that a small map round it does not reach well past it. */
+    private boolean isDeepInside(NavGraph graph, BlockPos to) {
+        double dx = to.getX() + 0.5 - body.getX(), dz = to.getZ() + 0.5 - body.getZ(), share = 1;
+        if (dx != 0) share = Math.min(share, ((dx > 0 ? graph.getBoundsMaxX() : graph.getBoundsMinX()) - body.getX()) / dx);
+        if (dz != 0) share = Math.min(share, ((dz > 0 ? graph.getBoundsMaxZ() : graph.getBoundsMinZ()) - body.getZ()) / dz);
+        return share * Math.sqrt(dx * dx + dz * dz) > DEEP_INSIDE;
     }
 
     @Nullable
@@ -374,7 +387,7 @@ public class OwnNavigation extends GroundPathNavigation {
             if (wet) offFor = 1;
             NavNode tile = wet ? null : graph.nearestRoutable(body.blockPosition(), backOn(), backOn(), node -> !offTried.contains(node.feetPos().asLong()) && !Footing.crossesLava(body, Vec3.atBottomCenterOf(node.feetPos())));
             if (tile != null) offTried.add(tile.feetPos().asLong());
-            offTo = wet ? landing(end != null ? Vec3.atBottomCenterOf(end) : body.position()) : tile == null ? null : new Vec3(tile.x + 0.5, tile.standY, tile.z + 0.5);
+            offTo = wet ? landing(end != null ? Vec3.atBottomCenterOf(end) : body.position(), false) : tile == null ? null : new Vec3(tile.x + 0.5, tile.standY, tile.z + 0.5);
             offLeft = offTo == null ? 0 : offTo.subtract(body.position()).horizontalDistance();
         }
         if (offTo == null || !wet && (offVain > triesToGetBack() || offFor > BACK_ON_TICKS)) {
@@ -462,7 +475,7 @@ public class OwnNavigation extends GroundPathNavigation {
     }
 
     /** In the water, or only just up out of it with a jump: a swimmer bobs right out of it. */
-    protected final boolean isSwimming() {
+    public final boolean isSwimming() {
         if (!body.isInWater()) return body.tickCount < wetUntil && !body.onGround();
         wetUntil = body.tickCount + 20;
         // Where the water over it ends: out of it a body climbs one block, no cliff.
@@ -474,19 +487,19 @@ public class OwnNavigation extends GroundPathNavigation {
 
     /** In the water: the nearest bank it can climb, rather on the way home, looked up in the blocks themselves (a map of this side does not know the other); null: none. */
     @Nullable
-    private Vec3 landing(Vec3 home) {
-        Vec3 found = landing(home, BACK_ASHORE);
-        if (found == null) found = landing(home, FAR_ASHORE);
+    private Vec3 landing(Vec3 home, boolean across) {
+        Vec3 found = landing(home, BACK_ASHORE, across);
+        if (found == null) found = landing(home, FAR_ASHORE, across);
         if (found != null) return found;
         // None left, or none at all: from the first one again.
         noShoreUntil = level.getGameTime() + NO_SHORE_TICKS;
         if (shores.isEmpty()) return null;
         shores.clear();
-        return landing(home);
+        return landing(home, across);
     }
 
     @Nullable
-    private Vec3 landing(Vec3 home, int round) {
+    private Vec3 landing(Vec3 home, int round, boolean across) {
         if (level.getGameTime() > shoresUntil) shores.clear();
         shoresUntil = level.getGameTime() + SHORES_TICKS;
         BlockPos best = null;
@@ -498,6 +511,7 @@ public class OwnNavigation extends GroundPathNavigation {
         Map<BlockPos, Boolean> rooms = new HashMap<>();
         BlockPos leaves = at;
         boolean under = false;
+        BlockPos onward = across ? at : null;
         while (!open.isEmpty() || !roofed.isEmpty()) {
             under |= open.isEmpty();
             BlockPos from = open.isEmpty() ? roofed.poll() : open.poll();
@@ -506,7 +520,12 @@ public class OwnNavigation extends GroundPathNavigation {
                 if (Math.abs(next.getX() - at.getX()) > round || Math.abs(next.getZ() - at.getZ()) > round || !level.hasChunkAt(next)) continue;
                 BlockPos wet = footing.topOfWater(next);
                 if (wet != null) {
-                    if (water.putIfAbsent(wet, from) == null) (footing.isClear(wet) ? open : roofed).add(wet);
+                    if (water.putIfAbsent(wet, from) == null) {
+                        boolean clear = footing.isClear(wet);
+                        (clear ? open : roofed).add(wet);
+                        // Never under ice.
+                        if (onward != null && clear && !under && footing.middleOf(wet).distanceToSqr(home) < footing.middleOf(onward).distanceToSqr(home)) onward = wet;
+                    }
                     continue;
                 }
                 // A big body is on dry ground only two blocks on.
@@ -526,9 +545,13 @@ public class OwnNavigation extends GroundPathNavigation {
             }
         }
         swim.clear();
+        double nearest = onward == null ? 0 : footing.middleOf(onward).distanceTo(home) + ONWARD;
+        boolean goesOn = onward != null && nearest < footing.middleOf(at).distanceTo(home) && (best == null || nearest < footing.middleOf(best).distanceTo(home));
+        swimsOn = goesOn;
+        if (goesOn) best = leaves = onward;
         // Only dead ends near by: further round first.
-        if (best == null || least >= DEAD_END && round < FAR_ASHORE) return null;
-        shores.add(best);
+        else if (best == null || least >= DEAD_END && round < FAR_ASHORE) return null;
+        else shores.add(best);
         noShoreUntil = 0;
         for (BlockPos each = leaves; !each.equals(at); each = water.get(each)) swim.addFirst(footing.middleOf(each));
         swimsFor = SWIMS_FOR + SWIMS_A_BLOCK * swim.size();
@@ -541,7 +564,7 @@ public class OwnNavigation extends GroundPathNavigation {
         if (!walksOurWay() || !goesOutside()) return false;
         float turn = (tried % DIRECTIONS + 1) / 2 * (tried % 2 == 0 ? -0.7F : 0.7F);
         stop();
-        Vec3 landing = isSwimming() ? landing(home) : null;
+        Vec3 landing = isSwimming() ? landing(home, swimsAcross()) : null;
         // Shut in on this bank: back into the water, to try another one.
         boolean shutIn = tried % DIRECTIONS == 1 || shores.stream().anyMatch(shore -> shore.closerToCenterThan(body.position(), SAME_SHORE + 1));
         Vec3 water = !isSwimming() && shutIn ? footing.waterBeside(BACK_ON) : null;
@@ -549,6 +572,7 @@ public class OwnNavigation extends GroundPathNavigation {
         // Every way tried and still here: over hot ground, if that is all there is.
         overMagma = tried >= DIRECTIONS;
         if (landing == null && water == null && footing.isDeadlyAhead(to, overMagma)) return false;
+        if (landing == null) swimsOn = false;
         straight = to;
         wades = landing == null ? WADES : swimsFor;
         speedModifier = speed;
@@ -577,7 +601,7 @@ public class OwnNavigation extends GroundPathNavigation {
         }
         if (++wetFor < WET_TICKS || level.getGameTime() < noShoreUntil) return;
         wetFor = 0;
-        Vec3 to = landing(body.position());
+        Vec3 to = landing(body.position(), false);
         if (to == null) return;
         if (speedModifier <= 0) speedModifier = 1;
         straight = to;
@@ -661,6 +685,11 @@ public class OwnNavigation extends GroundPathNavigation {
 
     @Override
     public boolean moveTo(@Nullable Path path, double speed) { return begin(path, speed, false); }
+
+    /** Towards somewhere, stretch by stretch, also where the ground over there is not loaded: Minecraft does not even ask then. */
+    public final boolean moveTowards(Vec3 to, double speed) {
+        return begin(createPath(Set.of(BlockPos.containing(to)), 8, false, 1, (float) body.getAttributeValue(Attributes.FOLLOW_RANGE)), speed, false);
+    }
 
     /** To a spot that moves on all the time (a place beside somebody): by the old way until there is a new one. */
     public final boolean moveAfter(Vec3 at, double speed) { return begin(createPath(at.x, at.y, at.z, 1), speed, true); }
@@ -781,10 +810,14 @@ public class OwnNavigation extends GroundPathNavigation {
     /** Whether it goes under unless it is made to paddle. */
     protected boolean sinks() { return false; }
 
+    /** Swims a lake to the other side: on towards where it wants to, while the water leads nearer to that than any bank does. */
+    protected boolean swimsAcross() { return false; }
+
     private void goesStraight() {
         boolean over = getsNoFurther();
         if (!over && wades > 0) over = --wades == 0 || (isSwimming() ? Footing.crossesLava(body, nextStroke(straight)) : footing.isDeadlyAhead(straight, overMagma));
-        if (over || wades == 0 && !body.isLeashed() || body.position().distanceToSqr(straight) < STRAIGHT_THERE_SQR) {
+        boolean there = swimsOn && isSwimming() ? straight.subtract(body.position()).horizontalDistanceSqr() < ONWARD_THERE_SQR : body.position().distanceToSqr(straight) < STRAIGHT_THERE_SQR;
+        if (over || wades == 0 && !body.isLeashed() || there) {
             straight = null;
             wades = 0;
             return;

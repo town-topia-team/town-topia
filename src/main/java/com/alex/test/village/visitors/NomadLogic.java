@@ -68,8 +68,11 @@ public final class NomadLogic {
                 // map route or a tile the map does not have: Minecraft's own path.
                 VanillaNavCount.note(result == TravelerApproach.Result.USE_VANILLA
                         ? VanillaNavCount.Site.NOMAD_OFF_MAP : VanillaNavCount.Site.NOMAD, nomad);
-                var path = nomad.getNavigation().createPath(bell, 1);
-                if (path != null) nomad.getNavigation().moveTo(path, WALK_SPEED);
+                if (WalkFeel.ownWalkOutside) nomad.walksOutside(Vec3.atBottomCenterOf(bell), WALK_SPEED);
+                else {
+                    var path = nomad.getNavigation().createPath(bell, 1);
+                    if (path != null) nomad.getNavigation().moveTo(path, WALK_SPEED);
+                }
             }
             return;
         }

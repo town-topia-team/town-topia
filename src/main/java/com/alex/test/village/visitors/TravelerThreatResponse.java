@@ -7,11 +7,13 @@ import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.FleeActivity;
 import com.alex.test.village.social.MemoryTopic;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
+import com.alex.test.village.walk.OwnNavigation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
@@ -126,11 +128,16 @@ public final class TravelerThreatResponse {
             Vec3 target = DefaultRandomPos.getPosAway(traveler, FLEE_RANGE, FLEE_Y_RANGE, wildFleeFrom);
             if (target != null) VanillaNavCount.note(VanillaNavCount.Site.WILD_FLEE, traveler);
             if (target == null || !traveler.getNavigation().moveTo(
-                    target.x, target.y, target.z, FLEE_SPEED)) {
+                    target.x, target.y, target.z, FLEE_SPEED) && !runsStraight(target)) {
                 return endWildFlee();
             }
         }
         return true;
+    }
+
+    /** The ground there is still being looked at, or no way leads there: straight away from them, never into fire or down a cliff. */
+    private boolean runsStraight(Vec3 to) {
+        return WalkFeel.ownWalkOutside && traveler.getNavigation() instanceof OwnNavigation own && own.wadeTo(to, FLEE_SPEED, 0);
     }
 
     private boolean endWildFlee() {

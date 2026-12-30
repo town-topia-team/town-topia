@@ -21,6 +21,7 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -504,7 +505,7 @@ public final class TravelerNight {
                 state.timer = TAVERN_WALK_GIVE_UP_TICKS;
             } else if (traveler.getNavigation().isDone()) {
                 VanillaNavCount.note(VanillaNavCount.Site.TAVERN, traveler);
-                traveler.getNavigation().moveTo(tile.getX() + 0.5, tile.getY(), tile.getZ() + 0.5, WALK_SPEED);
+                traveler.walksOutside(Vec3.atBottomCenterOf(tile), WALK_SPEED);
             }
             return true;
         }
@@ -750,7 +751,7 @@ public final class TravelerNight {
             state.timer = STROLL_GIVE_UP_TICKS;
         } else if (traveler.getNavigation().isDone()) {
             VanillaNavCount.note(VanillaNavCount.Site.STROLL, traveler);
-            traveler.getNavigation().moveTo(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, STROLL_SPEED);
+            traveler.walksOutside(Vec3.atBottomCenterOf(to), STROLL_SPEED);
         }
     }
 
@@ -837,7 +838,7 @@ public final class TravelerNight {
             state.timer = MAX_WALK_TICKS;
         } else if (traveler.getNavigation().isDone()) {
             VanillaNavCount.note(VanillaNavCount.Site.CAMP, traveler);
-            traveler.getNavigation().moveTo(slot.getX() + 0.5, slot.getY(), slot.getZ() + 0.5, WALK_SPEED);
+            traveler.walksOutside(Vec3.atBottomCenterOf(slot), WALK_SPEED);
         }
     }
 
@@ -960,7 +961,7 @@ public final class TravelerNight {
             return false;
         } else if (traveler.getNavigation().isDone()) {
             VanillaNavCount.note(VanillaNavCount.Site.GUEST_BED, traveler);
-            traveler.getNavigation().moveTo(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, WALK_SPEED);
+            traveler.walksOutside(Vec3.atBottomCenterOf(side), WALK_SPEED);
         }
         return true;
     }

@@ -43,7 +43,7 @@ public final class NewcomerWalk {
                 else if (stuck > 60) return true; // as near as the map gets
             }
             case USE_VANILLA -> {
-                if (who.getNavigation().isDone()) who.getNavigation().moveTo(there.x, there.y, there.z, SPEED);
+                if (who.getNavigation().isDone()) who.walksOutside(there, SPEED);
             }
             case NO_ROUTE -> who.getNavigation().stop();
         }

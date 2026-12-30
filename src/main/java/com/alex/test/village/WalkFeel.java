@@ -353,6 +353,8 @@ public final class WalkFeel {
     public static volatile boolean ownWalkGuard = true;
     /** Nomads, newcomers and campers inside the village ({@code TravelerApproach}). */
     public static volatile boolean ownWalkVisitor = true;
+    /** Merchants, nomads and newcomers outside the village: on their way in and home, and running away ({@code AbstractTravelerEntity#createNavigation}). */
+    public static volatile boolean ownWalkOutside = true;
     /** The same for the Raiding Thief. Off: {@code RaiderMapWalk} with legs of Minecraft's pathfinder where the map has none, as before. */
     public static volatile boolean ownWalkThief = true;
     /**
@@ -876,6 +878,7 @@ public final class WalkFeel {
         if (ownWalkRisen) on.append(" ownwalk-risen");
         if (ownWalkGuard) on.append(" ownwalk-guard");
         if (ownWalkVisitor) on.append(" ownwalk-visitor");
+        if (ownWalkOutside) on.append(" ownwalk-outside");
         if (ownWalkThief) on.append(" ownwalk-thief");
         if (captivePace) on.append(" captivepace");
         if (raidReplan) on.append(" raidreplan");
