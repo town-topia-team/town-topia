@@ -1,6 +1,14 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
+import com.alex.test.village.RouteRules;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.WalkFeel;
+import com.alex.test.village.walk.LedWalk;
+import com.alex.test.village.walk.WalkMind.Habits;
+import com.alex.test.village.walk.WalkMind.State;
+import com.alex.test.village.walk.WalkRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -11,9 +19,9 @@ import javax.annotation.Nullable;
 import java.util.List;
 
 /**
- * How the Raiding Thief gets about: along the village map wherever it leads ({@link RaiderMapWalk}, as the other
- * villager-sized raiders), else on Minecraft's path in legs ({@link RaidLegs}), which on the way in follow the
- * walk-in map ({@link WayIn}) round rivers and cliffs. Its own class, so the other raiders' walking is untouched.
+ * How the Raiding Thief gets about: by the walk all bodies share ({@link LedWalk}), on the village's map and outside of it on one of the ground there; to a
+ * container it goes to the tile beside it in its room, and on the way in from far outside from stretch to stretch along the walk-in map ({@link WayIn}),
+ * round rivers and cliffs. While {@link WalkFeel#ownWalkThief} is off: {@link RaiderMapWalk}, else Minecraft's path in legs ({@link RaidLegs}), as before 12-30.
  */
 final class ThiefWalk {
 
@@ -32,10 +40,24 @@ final class ThiefWalk {
     private static final int MISSES_MOST = 8;
     /** A leg this many tiles along the way in; this few tiles from a door, the goal itself. */
     private static final int WAY_LEG = 14;
+    private static final double STRETCH_NEAR_SQ = 4.0 * 4.0;
     private static final int WAY_NEAR = 12;
     /** A foe this near and in sight is run at straight, asked this often. */
     private static final double STRAIGHT_SQ = 10.0 * 10.0;
     private static final int CHASE_TICKS = 8;
+
+    /** At the end of its way and yet not at the container for so long (ticks): there is no way to it. */
+    private static final int BESIDE_IT = 40;
+    /** Looks for a way every 8 ticks at most when somebody runs before it, else once a second. */
+    private static final Habits HABITS = new Habits(20, 8, 8, 3, 1.5, 3, 3, 80, 60, 60);
+
+    private final LedWalk own;
+    /** The container it walks to and the tile beside it. */
+    @Nullable private BlockPos container, beside;
+    private int ended, wades;
+    private boolean goes;
+    /** Which of the two walks it was on last. */
+    private boolean shared = WalkFeel.ownWalkThief;
 
     private final RaidThief thief;
     @Nullable private final RaidManager raid;
@@ -54,10 +76,55 @@ final class ThiefWalk {
         this.thief = thief;
         this.raid = raid;
         this.map = raid == null ? null : new RaiderMapWalk(thief, raid);
+        VillageManager village = raid == null ? null : raid.village();
+        this.own = new LedWalk(thief, () -> village, walk -> new WalkRules(HABITS, graph -> village == null ? RouteRules.OPENS_DOORS : RouteRules.raider(village, graph, true))
+                .endingAt(WalkRules.NEAREST_TO_THEM).hurryingToTheEnd(), true);
+    }
+
+    /** One tick there by the shared walk. False: there is no way to the container. */
+    private boolean walksThere(BlockPos to, double speed, To what) {
+        BlockPos end = to;
+        if (what == To.CONTAINER) {
+            end = besideIt(to);
+            BlockPos along = stretch();
+            if (along != null) end = along;
+        } else container = null;
+        State state = own.tick(end, speed, true);
+        goes = own.isOnAWay();
+        ended = state == State.GOING ? 0 : ended + 1;
+        if (what == To.CONTAINER) return state != State.NO_WAY && ended < BESIDE_IT;
+        // No way home on any map, or one that ends short of it, a river lies between: through it, a little further to the side each time,
+        // also when that side is deadly.
+        if ((state == State.NO_WAY || ended >= BESIDE_IT) && !own.isWading()) own.wadeTo(Vec3.atBottomCenterOf(to), speed, wades++);
+        return true;
+    }
+
+    private BlockPos besideIt(BlockPos chest) {
+        NavGraph graph = raid == null ? null : raid.village().getGraph();
+        if (graph == null) return chest;
+        // The last one had no way: that says nothing of this one, even when it stands right beside.
+        if (!chest.equals(container)) own.planNow();
+        if (!chest.equals(container) || beside == null || graph.nearestRoutable(beside, 0, 0) == null) {
+            container = chest.immutable();
+            beside = RaiderMapWalk.besideContainer(raid.village(), graph, own.mayWalkOn(graph), thief.blockPosition(), chest);
+        }
+        return beside == null ? chest : beside;
+    }
+
+    /** Far outside: the end of the next stretch of the way in, kept until it is nearly there. */
+    @Nullable
+    private BlockPos stretch() {
+        if (raid == null || raid.village().contains(thief.blockPosition())) return legGoal = null;
+        if (legGoal != null && thief.tickCount - legSince < LEG_MOST_TICKS && legGoal.distToCenterSqr(thief.position()) > STRETCH_NEAR_SQ) return legGoal;
+        Vec3 along = alongTheWayIn();
+        legSince = thief.tickCount;
+        return legGoal = along == null ? null : BlockPos.containing(along);
     }
 
     /** One tick toward {@code to}. False: there is no way to it (never said of the way home). */
     boolean toward(BlockPos to, double speed, To what) {
+        endsTheOther();
+        if (WalkFeel.ownWalkThief) return walksThere(to, speed, what);
         if (map != null) {
             mapped = map.tick(to, speed, what == To.CONTAINER ? RaiderMapWalk.Goal.CONTAINER : RaiderMapWalk.Goal.PLACE);
             if (mapped) return true;
@@ -70,6 +137,13 @@ final class ThiefWalk {
 
     /** One tick after {@code foe}. */
     void after(LivingEntity foe, double speed) {
+        endsTheOther();
+        if (WalkFeel.ownWalkThief) {
+            container = null;
+            own.tick(foe.blockPosition(), speed, true);
+            goes = own.isOnAWay();
+            return;
+        }
         boolean straight = thief.distanceToSqr(foe) <= STRAIGHT_SQ && thief.getSensing().hasLineOfSight(foe);
         if (!straight && map != null && map.tick(foe.blockPosition(), speed, RaiderMapWalk.Goal.MOVING)) return;
         if (straight && map != null) map.drop();
@@ -82,19 +156,31 @@ final class ThiefWalk {
         note(thief.getNavigation().moveTo(path, speed));
     }
 
+    /** The switch was turned in the middle of a walk: that one ends, its doors shut. */
+    private void endsTheOther() {
+        if (shared == WalkFeel.ownWalkThief) return;
+        stop();
+        shared = WalkFeel.ownWalkThief;
+    }
+
     /** It follows a way known to lead there, so getting no nearer for a while only means a long way round. */
     boolean onARoute() {
-        return mapped || alongWay;
+        return goes || mapped || alongWay;
     }
 
     /** The next way is looked for at once, not a second after the last one: it runs for its life. */
     void hurry() {
+        own.planNow();
         if (map != null) map.planNow();
     }
 
     /** Stands still and forgets the way (doors and gates it opened are seen to by the map walk). */
     void stop() {
         if (map != null) map.drop();
+        own.stop();
+        container = beside = null;
+        ended = wades = 0;
+        goes = false;
         thief.getNavigation().stop();
         legGoal = null;
         misses = 0;

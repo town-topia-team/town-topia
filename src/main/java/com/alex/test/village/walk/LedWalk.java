@@ -100,6 +100,9 @@ public final class LedWalk extends OwnNavigation {
         return State.THERE;
     }
 
+    /** Whether it walks on a way; false while the first one is still being looked for, and at the end of one. */
+    public boolean isOnAWay() { return walker.isWalking(); }
+
     /** Whether the way it is on ends only as near as it gets. */
     public boolean isPartly() { return partly; }
 

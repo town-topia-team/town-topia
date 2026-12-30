@@ -556,6 +556,9 @@ public class OwnNavigation extends GroundPathNavigation {
         return true;
     }
 
+    /** Whether it is on such a way straight on. */
+    public final boolean isWading() { return straight != null && wades > 0; }
+
     /** On land against a wall or a hedge: this way leads nowhere. */
     private boolean getsNoFurther() {
         if (wades <= 0 || isSwimming()) wadedFrom = null;

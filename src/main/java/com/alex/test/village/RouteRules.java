@@ -33,6 +33,9 @@ public final class RouteRules {
     /** One that opens nothing and climbs nothing: every door and gate is a wall to it, also one that stands open (the Risen: indoors is safe). */
     public static final RouteRules OPENS_NOTHING = new RouteRules(false, false, false, Set.of(), null, Set.of());
 
+    /** One that opens doors and gates and climbs nothing, where there is no village whose pens it has to leave shut. */
+    public static final RouteRules OPENS_DOORS = new RouteRules(true, false, false, Set.of(), null, Set.of());
+
     private final boolean opensDoors;
     private final boolean climbs;
     private final boolean passesTrapdoors;

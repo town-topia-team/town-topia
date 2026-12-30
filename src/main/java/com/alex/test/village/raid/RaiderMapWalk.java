@@ -551,7 +551,7 @@ final class RaiderMapWalk {
     private BlockPos routeGoal(ServerLevel level, VillageManager village, NavGraph graph, RouteRules r,
                                BlockPos to, Goal kind) {
         if (kind == Goal.CONTAINER) {
-            BlockPos beside = besideContainer(village, graph, r, to);
+            BlockPos beside = besideContainer(village, graph, r, raider.blockPosition(), to);
             if (beside != null) return beside;
         }
         BlockPos street = kind == Goal.PLACE ? streetSide(graph, r, to) : null;
@@ -594,8 +594,7 @@ final class RaiderMapWalk {
 
     /** The floor tile in the container's own room beside it, as a villager would stand to use it. */
     @Nullable
-    private BlockPos besideContainer(VillageManager village, NavGraph graph, RouteRules r, BlockPos container) {
-        BlockPos from = raider.blockPosition();
+    static BlockPos besideContainer(VillageManager village, NavGraph graph, RouteRules r, BlockPos from, BlockPos container) {
         for (Building building : village.getBuildings()) {
             if (!building.getFunctionalBlocks().contains(container)) continue;
             BlockPos tile = building instanceof StorageBuilding storage
