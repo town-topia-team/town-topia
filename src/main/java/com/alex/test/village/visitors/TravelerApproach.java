@@ -11,7 +11,9 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.walk.WalkMind;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
+import javax.annotation.Nullable;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -68,6 +70,9 @@ final class TravelerApproach {
      */
     private static final long NO_ROUTE_RETRY_TICKS = 40L;
 
+    /** So far from where a walk ended it counts no longer: farther than any caller's last step. */
+    private static final double ELSEWHERE_SQR = 10.0 * 10.0;
+
     /** Stucks on one walk before it gives up (the first two re-plan with detailed steps). */
     private static final int MAX_STUCKS = 3;
 
@@ -76,6 +81,8 @@ final class TravelerApproach {
         MoveToCommand move;
         boolean detailed;
         boolean finished;
+        /** Where they stood then: taken elsewhere since (the camp for the night), they set off anew. */
+        @Nullable Vec3 finishedAt;
         int stuckCount;
         /** Stuck {@link #MAX_STUCKS} times: no route until the goal changes. */
         boolean gaveUp;
@@ -101,6 +108,12 @@ final class TravelerApproach {
 
         Route route = routes.get(traveler);
         if (route == null || !route.goal.equals(goal)) {
+            clear(traveler);
+            route = new Route(goal);
+            routes.put(traveler, route);
+        }
+        if (route.finished && route.finishedAt == null) route.finishedAt = traveler.position();
+        if (route.finished && route.finishedAt.distanceToSqr(traveler.position()) > ELSEWHERE_SQR) {
             clear(traveler);
             route = new Route(goal);
             routes.put(traveler, route);

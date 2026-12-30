@@ -98,6 +98,12 @@ public final class TollerLoot {
         return held.isEmpty();
     }
 
+    /** Whether any of it can go back: what a mod made that is gone stays with him. */
+    public boolean canGiveBack(ServerLevel level) {
+        for (Kind kind : held.keySet()) if (read(kind.item(), level.registryAccess()) != null) return true;
+        return false;
+    }
+
     /** The thief's bag comes to what he holds. It came out of no chest he knows of, so it goes back wherever there is room. */
     public void add(List<ItemStack> goods, ServerLevel level, BlockPos from) {
         for (ItemStack stack : goods) {

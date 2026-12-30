@@ -54,6 +54,8 @@ public class OwnNavigation extends GroundPathNavigation {
     private static final int SHORES_TICKS = 1200, SAME_SHORE = 3, NO_SHORE_TICKS = 200, UNDER_ICE = 100, DEAD_END = 1000;
     private static final int COOL_ROUND = 10, COOL_A_BLOCK = 30, COOL_TICKS = 60, COOL_AGAIN = 100;
     private static final int FARTHEST_STEP = 5, LOST_THE_WAY = 4, STAGE_EDGE = 6, STAGE_Y = 24, STAGE_LEAST = 4, DEEP_INSIDE = 24, MAP_AHEAD = 20;
+    /** After a stretch in vain the next one ends so far beside it, for so long. */
+    private static final int STAGE_ASIDE = 2 * STAGE_EDGE + 1, ASIDE_TICKS = 600, ASIDE_WAYS = 5;
 
     /** A way on a map of ours: only its end is known here, the rest is the walker's. */
     protected static final class MapPath extends Path {
@@ -91,6 +93,9 @@ public class OwnNavigation extends GroundPathNavigation {
     /** Where it has just found no way to (a shut door, a ladder): not looked for again at once. */
     @Nullable private BlockPos noWayTo;
     private long noWayUntil;
+    /** Stretches in vain, one after another. */
+    private int stagesInVain;
+    private long asideUntil;
     @Nullable private Vec3 wasAt;
 
     /** Straight there: led by somebody where there is no map, or no way home but through the water, {@code wades} ticks more. */
@@ -327,6 +332,7 @@ public class OwnNavigation extends GroundPathNavigation {
         if (dz != 0) share = Math.min(share, ((dz > 0 ? graph.getBoundsMaxZ() - STAGE_EDGE : graph.getBoundsMinZ() + STAGE_EDGE) - body.getZ()) / dz);
         if (share * Math.sqrt(dx * dx + dz * dz) < STAGE_LEAST) return null;
         BlockPos at = BlockPos.containing(body.getX() + dx * share, body.getY(), body.getZ() + dz * share);
+        if (stagesInVain > 0) at = aside(graph, at);
         BlockPos start = start(graph);
         if (start == null) return null;
         Predicate<NavNode> reached = NavReachability.reachableFrom(graph, start);
@@ -334,6 +340,18 @@ public class OwnNavigation extends GroundPathNavigation {
         if (near == null || near.feetPos().distManhattan(start) < STAGE_LEAST) return null;
         Vec3 spot = stageSpot(graph, Vec3.atBottomCenterOf(near.feetPos()));
         return spot == null ? null : new MapPath(near.feetPos(), spot, false, graph, true);
+    }
+
+    /** Villagers get to where the last stretch ended (into a pen, up a ladder), this one did not: further along the edge of the map, to one side, then to the other. */
+    private BlockPos aside(NavGraph graph, BlockPos at) {
+        if (level.getGameTime() >= asideUntil) {
+            stagesInVain = 0;
+            return at;
+        }
+        int turn = stagesInVain % ASIDE_WAYS, off = (turn + 1) / 2 * (turn % 2 == 0 ? -STAGE_ASIDE : STAGE_ASIDE);
+        int minX = (int) graph.getBoundsMinX() + STAGE_EDGE, maxX = (int) graph.getBoundsMaxX() - STAGE_EDGE, minZ = (int) graph.getBoundsMinZ() + STAGE_EDGE, maxZ = (int) graph.getBoundsMaxZ() - STAGE_EDGE;
+        boolean atTheSide = at.getX() <= minX || at.getX() >= maxX;
+        return new BlockPos(atTheSide ? at.getX() : Mth.clamp(at.getX() + off, minX, maxX), at.getY(), atTheSide ? Mth.clamp(at.getZ() + off, minZ, maxZ) : at.getZ());
     }
 
     /** Where exactly a stretch ends; null: it leads nowhere. */
@@ -691,6 +709,12 @@ public class OwnNavigation extends GroundPathNavigation {
         return begin(createPath(Set.of(BlockPos.containing(to)), 8, false, 1, (float) body.getAttributeValue(Attributes.FOLLOW_RANGE)), speed, false);
     }
 
+    /** A way to there; also where the ground over there is not loaded. */
+    @Nullable
+    protected final Path pathTowards(BlockPos to) {
+        return level.isLoaded(to) ? createPath(to, 1) : createPath(Set.of(to), 8, false, 1, (float) body.getAttributeValue(Attributes.FOLLOW_RANGE));
+    }
+
     /** To a spot that moves on all the time (a place beside somebody): by the old way until there is a new one. */
     public final boolean moveAfter(Vec3 at, double speed) { return begin(createPath(at.x, at.y, at.z, 1), speed, true); }
 
@@ -800,6 +824,10 @@ public class OwnNavigation extends GroundPathNavigation {
             if (state != State.GOING) {
                 foundNoWay = state == State.NO_WAY;
                 if ((foundNoWay && !isBig() || walker.isPartly()) && end != null) hasNoWayTo(end);
+                if (stage) {
+                    stagesInVain = foundNoWay ? stagesInVain + 1 : 0;
+                    asideUntil = level.getGameTime() + ASIDE_TICKS;
+                }
                 if (foundNoWay && on != null && level instanceof ServerLevel server) FieldMap.doubt(server, on);
                 leaveTheMap();
             }

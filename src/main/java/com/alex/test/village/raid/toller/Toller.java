@@ -1127,7 +1127,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     public void leave() {
         halt();
         leaves = true;
-        begin(TollerClip.SINK, false);
+        // Already on his way down, or down there: not up again for it.
+        if (!isAt(TollerClip.SINK)) begin(TollerClip.SINK, false);
     }
 
     @Nullable

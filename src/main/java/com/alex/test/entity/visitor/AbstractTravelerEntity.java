@@ -165,7 +165,8 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
      */
     @Override
     protected PathNavigation createNavigation(Level level) {
-        OwnNavigation own = new OwnNavigation(this, level, this::visited, walk -> OUTSIDE) {
+        // A village asleep since the world was loaded has no map before a player stands on its land: by one of the ground here meanwhile.
+        OwnNavigation own = new OwnNavigation(this, level, () -> visited() instanceof VillageManager village && !village.isAwaitingInitialize() ? village : null, walk -> OUTSIDE) {
             @Override protected boolean walksOurWay() { return WalkFeel.ownWalkOutside; }
             @Override protected boolean helpsItself() { return rescueGaveUp || !isOverTheVillage() || isCrossing() || level().getGameTime() < outsideAgainAt + 5; }
             @Override protected boolean swimsAcross() { return isCrossing(); }
@@ -275,6 +276,12 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
         mapWalkFor = null;
     }
 
+    /** Off on something else: whatever it was on, its doors shut. */
+    private void endsEveryMapWalk() {
+        if (mapWalk != null) mapWalk.drop();
+        mapWalkFor = null;
+    }
+
     public boolean isWalkingOnMap() { return mapWalk != null && mapWalk.isWalking(); }
 
     /** That walk, to look at; null: never had one. */
@@ -364,6 +371,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             departureDueSince = -1L;
             getNavigation().stop();
             com.alex.test.village.visitors.TravelerNight.clear(this);
+            endsEveryMapWalk();
             DynamicVillages.LOGGER.info("{} {} began returning home to {} in {} ({}).",
                     lifecycleName(), getUUID(), getExactSpawnOrigin(), getSpawnDimension().location(),
                     departureDueReason);
@@ -374,6 +382,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
         if (returningHome && tickReturnTimeout(serverLevel, now)) return;
         if (tickFlee(serverLevel)) {
             com.alex.test.village.visitors.TravelerNight.clear(this);
+            endsEveryMapWalk();
             return;
         }
         if (tickWaterRescue(serverLevel)) return;

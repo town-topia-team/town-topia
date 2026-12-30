@@ -147,7 +147,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     /** By the village's map and small ones of the ground round it, as everybody (12-30). */
     @Override
     protected PathNavigation createNavigation(Level level) {
-        return new OwnNavigation(this, level, () -> level() instanceof ServerLevel server ? village(server) : null, walk -> WALKS) {
+        return new OwnNavigation(this, level, () -> level() instanceof ServerLevel server && village(server) instanceof VillageManager village && !village.isAwaitingInitialize() ? village : null, walk -> WALKS) {
             @Override protected boolean walksOurWay() { return WalkFeel.ownWalkPeddler; }
         };
     }
@@ -637,12 +637,12 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
             double value = far + d.dot(way) * 0.5;
             // Apart from each other: six tiles of one ledge would all be out of reach together.
             boolean worse = false;
+            for (int i = 0; i < spots.size(); i++) worse |= worth.get(i) >= value && spots.get(i).closerThan(at, AWAY_APART);
+            if (worse) continue;
             for (int i = spots.size() - 1; i >= 0; i--) if (spots.get(i).closerThan(at, AWAY_APART)) {
-                if (worth.get(i) >= value) { worse = true; break; }
                 spots.remove(i);
                 worth.remove(i);
             }
-            if (worse) continue;
             int place = 0;
             while (place < spots.size() && worth.get(place) >= value) place++;
             if (place >= AWAY_TRIES) continue;

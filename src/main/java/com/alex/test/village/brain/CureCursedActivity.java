@@ -127,7 +127,9 @@ public final class CureCursedActivity extends Activity {
     @Override
     protected Status tick(Context ctx) {
         NpcEntity npc = ctx.npc();
-        if (++ticks > MOST || TollerRaid.isOn(ctx.mgr()) || !ClericCallOut.healthy(npc, false)
+        // On its way for so long and not there: somebody else first.
+        if (++ticks > MOST) return near == 0 && ctx.level().getEntity(whom) instanceof NpcEntity far ? putsOff(far) : Status.DONE;
+        if (TollerRaid.isOn(ctx.mgr()) || !ClericCallOut.healthy(npc, false)
                 || !(ctx.level().getEntity(whom) instanceof NpcEntity one) || !one.isAlive() || !one.isCursed() || near == 0 && !isWaiting(one)) return Status.DONE;
         if (!hasApple(npc) && near < APPLE_AT) {
             if (fetch == null) fetch = FetchFromStorageActivity.forItem(APPLE, 1, "fetch_golden_apple");

@@ -240,7 +240,7 @@ public final class TollerVisits {
         var held = village.raids().tollerHeld();
         BlockPos hall = village.getBellPos();
         if (hall == null || TollerRaid.isOn(village) || !level.isLoaded(hall)) return;
-        if (village.raids().tollerGivesAt() == null && !village.raids().tollerLoot().isEmpty()) {
+        if (village.raids().tollerGivesAt() == null && village.raids().tollerLoot().canGiveBack(level)) {
             village.raids().tollerGives(hall);
             say(level, ChatFormatting.GREEN, Tr.c("chat.dynamicvillages.toller.goods_home", "The Toller will not come any more. What he took goes back into storage."), hall);
         }

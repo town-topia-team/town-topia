@@ -56,6 +56,12 @@ public final class LedWalk extends OwnNavigation {
      * @param moving somebody who walks about: it goes on by the old way until the new one is there
      */
     public State tick(BlockPos to, double speed, boolean moving) {
+        // Sent straight on, for there was no way: that first, then another look from where it has got to.
+        if (isWading() && (asked == null || asked.equals(to))) {
+            super.tick();
+            asked = isWading() ? to.immutable() : null;
+            return State.GOING;
+        }
         long now = level.getGameTime();
         boolean other = asked == null || !asked.equals(to);
         // It stands there: nothing to look for, unless it was pushed away.
@@ -74,7 +80,7 @@ public final class LedWalk extends OwnNavigation {
                 super.tick();
                 return ++waited > WAITS_FOR_MAP ? State.NO_WAY : State.GOING;
             }
-            net.minecraft.world.level.pathfinder.Path path = createPath(to, 1);
+            net.minecraft.world.level.pathfinder.Path path = pathTowards(to);
             if (path == null && end() == null && awaitsField() && ++waited <= WAITS_FOR_MAP) return State.GOING;
             waited = 0;
             partly = path != null && !path.canReach();

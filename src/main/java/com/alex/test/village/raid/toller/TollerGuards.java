@@ -258,7 +258,7 @@ public final class TollerGuards {
         boolean isTrue = TollerDefence.strikesTrue(near.size(), level.random.nextFloat());
         // A true one falls after the best moment, which is left to the players, also to one whose word is long on its way; the other after the bell has rung.
         TollerAct act = toller.clip().act();
-        double at = isTrue ? act.perfectUntil() + 1 + TollClock.MOST_DELAY_MS / 50 + level.random.nextInt(act.beat() * 11 / 20) : act.rings() + 2 + level.random.nextInt(4);
+        double at = isTrue ? Math.min(act.closes() - 1, act.perfectUntil() + 1 + TollClock.MOST_DELAY_MS / 50 + level.random.nextInt(act.beat() * 11 / 20)) : act.rings() + 2 + level.random.nextInt(4);
         tries = near.get(level.random.nextInt(near.size()));
         blow = new Try(level.getGameTime() + Math.round(TollClock.elapsedAt(act, at, swing)), isTrue);
     }
