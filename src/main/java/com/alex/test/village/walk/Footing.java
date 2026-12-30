@@ -167,6 +167,32 @@ public final class Footing {
         return floor;
     }
 
+    private static final int[] TURNS = {0, 30, -30, 60, -60, 90, -90};
+
+    /** Three blocks on, away from there: straight off, else more and more to the side. Only over safe floor, a step up or down at most. Null: nowhere to. */
+    @Nullable
+    public static Vec3 stepAway(PathfinderMob body, Vec3 from) {
+        Footing ground = new Footing(body, false);
+        Vec3 off = body.position().subtract(from).multiply(1, 0, 1);
+        Vec3 away = off.lengthSqr() < 1.0e-4 ? new Vec3(1, 0, 0) : off.normalize();
+        for (int turn : TURNS) {
+            Vec3 way = away.yRot((float) Math.toRadians(turn));
+            int y = NavGraph.feetCell(body).getY();
+            boolean carries = true;
+            for (int gone = 1; gone <= 3 && carries; gone++) {
+                BlockPos at = BlockPos.containing(body.getX() + way.x * gone, y, body.getZ() + way.z * gone);
+                carries = false;
+                for (int up : new int[]{0, 1, -1}) if (ground.isDry(at.above(up))) {
+                    y += up;
+                    carries = true;
+                    break;
+                }
+            }
+            if (carries) return body.position().add(way.scale(3));
+        }
+        return null;
+    }
+
     /** Whether lava lies on or right under the straight way there, for the whole width of its body. */
     public static boolean crossesLava(PathfinderMob body, Vec3 to) {
         Vec3 way = to.subtract(body.position()).multiply(1, 0, 1);

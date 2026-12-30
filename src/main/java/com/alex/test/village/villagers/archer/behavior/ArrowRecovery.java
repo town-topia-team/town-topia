@@ -153,13 +153,14 @@ final class ArrowRecovery {
     /**
      * Sets off for {@code arrow}: a map walk to the map tile beside it (at most
      * one block off, on a floor no higher than the arrow and within reach of
-     * it), or Minecraft's path with {@link WalkFeel#arrowMap} off or no map.
+     * it), or Minecraft's path with {@link WalkFeel#arrowMap} off.
      * False when the map has no such tile: the arrow is out of reach.
      */
     private boolean startWalk(Activity.Context ctx, AbstractArrow arrow, Fired f) {
         stopWalk();
         NavGraph graph = ctx.mgr().getGraph();
-        if (!WalkFeel.arrowMap || graph == null || graph.isEmpty()) {
+        if (WalkFeel.arrowMap && (graph == null || graph.isEmpty())) return false;
+        if (!WalkFeel.arrowMap) {
             runTo(ctx, arrow.getX(), arrow.getY(), arrow.getZ());
             return true;
         }

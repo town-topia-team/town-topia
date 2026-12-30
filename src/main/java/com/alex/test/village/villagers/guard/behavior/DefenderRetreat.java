@@ -8,6 +8,7 @@ import com.alex.test.village.RouteDoorHandler;
 import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.WalkFeel;
+import com.alex.test.village.walk.Footing;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.building.Building;
@@ -208,6 +209,9 @@ public final class DefenderRetreat {
     private int legTicks;
     /** Running away on the map with no walk under way: ticks until a tile is looked for again. */
     private int awayLookIn;
+    /** Where the next steps go while the village has no map yet, and how long until it looks again. */
+    @Nullable private Vec3 openStep;
+    private int openLookIn;
     /** Game time a hit last moved a holding civilian to another spot in its room. */
     private long lastRelocateAt = Long.MIN_VALUE;
     /** The walk under way is {@link #moveWithin}: one that fails just holds again. */
@@ -743,8 +747,9 @@ public final class DefenderRetreat {
             return;
         }
         NavGraph graph = ctx.mgr().getGraph();
-        if (WalkFeel.fleeMap && graph != null && !graph.isEmpty()) {
-            tickAwayOnMap(ctx, npc, graph, threat);
+        if (WalkFeel.fleeMap) {
+            if (graph != null && !graph.isEmpty()) tickAwayOnMap(ctx, npc, graph, threat);
+            else tickAwayInTheOpen(npc, threat);
             return;
         }
         straightDoors.tick(npc, NO_ROUTE_DOORS);
@@ -755,6 +760,15 @@ public final class DefenderRetreat {
             VanillaNavCount.note(VanillaNavCount.Site.RETREAT_AWAY, npc);
             npc.getNavigation().moveTo(away.x, away.y, away.z, speed);
         }
+    }
+
+    /** The village was loaded a moment ago and its map is still being made (12-30): away from it step by step, over floor that carries. */
+    private void tickAwayInTheOpen(NpcEntity npc, LivingEntity from) {
+        if (openLookIn-- <= 0) {
+            openLookIn = 4;
+            openStep = Footing.stepAway(npc, from.position());
+        }
+        if (openStep != null) npc.getMoveControl().setWantedPosition(openStep.x, npc.getY(), openStep.z, speed);
     }
 
     /**
@@ -902,7 +916,9 @@ public final class DefenderRetreat {
         if (civilian && openGroundFromPlayer()) return false;
         if (civilian && planStayInside(ctx, npc, graph, now)) return true;
         // Leftovers step 8: with a map, every run is a map route, never a straight Minecraft one.
-        boolean mapOnly = WalkFeel.retreatMap && graph != null && !graph.isEmpty();
+        boolean mapOnly = WalkFeel.retreatMap;
+        // A village only just loaded, its map still being made (12-30): it waits for that.
+        if (mapOnly && (graph == null || graph.isEmpty())) return false;
         if (mapOnly && graph.nearestOnFloor(NavGraph.feetCell(npc), ON_MAP_RADIUS, ON_MAP_RADIUS) == null) {
             // Too far from every map tile for a route to start: onto the map, then plan again.
             return startJoin(ctx, npc, graph);
