@@ -6,9 +6,14 @@ import com.alex.test.village.FollowWalk;
 import com.alex.test.village.MoveToCommand;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
+import com.alex.test.village.RouteRules;
+import com.alex.test.village.VillageManager;
 import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.walk.LedWalk;
+import com.alex.test.village.walk.WalkMind;
+import com.alex.test.village.walk.WalkRules;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -51,6 +56,9 @@ import java.util.Set;
  * {@link WalkFeel#chaseMap} (step 9, off by default) the close chase is too: the same
  * spot, gates and give-ups, but a short map route planned on the spot instead of
  * Minecraft's path, and a new one only when the spot has moved.
+ *
+ * <p>Since 12-30 ({@link WalkFeel#ownWalkGuard}) the chase goes by the walk everybody shares ({@link LedWalk}): same spot,
+ * gates and give-ups; straight at the spot where the ground carries all the way, while the first way is looked for and for the last bit.
  */
 public final class GuardFootwork {
 
@@ -110,6 +118,18 @@ public final class GuardFootwork {
     /** A chase route longer than this many tiles per block to the mob, plus the extra, goes round: left to the village route. */
     private static final double CHASE_TILES_PER_BLOCK = 2.0D;
     private static final int CHASE_EXTRA_TILES = 6;
+    /**
+     * The shared walk: a new way every five ticks at most, once the spot has moved 1.5 blocks. Stuck once, or no way twice: the village route takes over.
+     * Through no door or gate: those are the village route's, which opens them and shuts them behind the guard. Only so many tiles are looked at:
+     * a foe behind a fence would have every guard search the whole village, again and again.
+     */
+    private static final int CLOSE_BY = 800;
+    private static final WalkRules CLOSES_IN = new WalkRules(new WalkMind.Habits(REPATH_TICKS, REPATH_TICKS, 8, 1.5, 1.5, 1, 2, 0, 0, 0),
+            graph -> RouteRules.OPENS_NOTHING).hurryingToTheEnd().asNearAsItGets(CLOSE_BY);
+
+    /** So near its spot it stands. */
+    private static final double AT_IT = 0.2D;
+
     /** The {@code [ChaseMap]} line comes at most this often. */
     private static final long CHASE_STATS_TICKS = 1200L;
 
@@ -129,6 +149,11 @@ public final class GuardFootwork {
     /** The close chase walked on the village map, and the tile it ends on; see {@link #chaseOnMap}. */
     @Nullable private MoveToCommand chaseWalk;
     @Nullable private BlockPos chaseTile;
+    /** The close chase on the shared walk, the spot it goes for, and the way whose length was looked at already; see {@link #closeIn}. */
+    @Nullable private LedWalk closing;
+    @Nullable private VillageManager closingIn;
+    @Nullable private Vec3 closingTo;
+    @Nullable private Object closingWay;
 
     // Map chase numbers for the [ChaseMap] line, across every guard.
     private static long chaseStatsFrom = Long.MIN_VALUE;
@@ -254,6 +279,8 @@ public final class GuardFootwork {
             return fail(ctx);
         }
 
+        if (WalkFeel.ownWalkGuard) return closeIn(ctx, npc, graph, foe, speed, ranged, otherDefenders, swingReach, dist);
+        dropClosing();
         if (WalkFeel.chaseMap) return chaseOnMap(ctx, npc, graph, foe, speed, ranged, otherDefenders, swingReach, dist);
         dropChaseWalk(npc);
         if (--repathTimer > 0 && !npc.getNavigation().isDone()) return true;
@@ -275,6 +302,55 @@ public final class GuardFootwork {
             return pathUsesDoorway(ctx.level(), npc.getNavigation().getPath()) ? fail(ctx) : true;
         }
         return fail(ctx);
+    }
+
+    /** The close chase on the shared walk ({@link WalkFeel#ownWalkGuard}); false: the village route takes over. */
+    private boolean closeIn(Activity.Context ctx, NpcEntity npc, NavGraph graph, LivingEntity foe, float speed,
+                            boolean ranged, List<NpcEntity> otherDefenders, double swingReach, double dist) {
+        dropChaseWalk(npc);
+        // In deep water the villagers' own swim-out has it: the village route waits for that.
+        if (ctx.model().isEscapingWater()) return fail(ctx);
+        closingIn = ctx.mgr();
+        if (closing == null) closing = new LedWalk(npc, () -> closingIn, walk -> CLOSES_IN, false);
+        if (chaseTile == null || --repathTimer <= 0) {
+            if (chaseTile == null) npc.getNavigation().stop();
+            repathTimer = REPATH_TICKS;
+            Vec3 lead = leadPosition(foe);
+            Vec3 goal = ranged && dist > ZIGZAG_MIN_DIST
+                    ? zigzagPoint(ctx, npc, lead, dist)
+                    : standPoint(ctx, npc, foe, lead, otherDefenders, swingReach);
+            if (goal == null || !graph.isInsideBounds(BlockPos.containing(goal))) goal = lead;
+            BlockPos tile = chaseTileNear(graph, goal, foe);
+            // The spot may be in a wall or over a gap; the mob's own tile still closes in.
+            if (tile == null && goal != lead) tile = chaseTileNear(graph, goal = lead, foe);
+            if (tile == null) return fail(ctx);
+            chaseTile = tile;
+            closingTo = goal;
+        }
+        WalkMind.State state = closing.tick(chaseTile, speed, true);
+        if (state == WalkMind.State.NO_WAY) return fail(ctx);
+        Object way = closing.way();
+        if (way != null) {
+            if (way == closingWay) return true;
+            closingWay = way;
+            // A long way round, or one through a door, is walked by the village route.
+            return !closing.endsShort() && closing.left() <= dist * CHASE_TILES_PER_BLOCK + CHASE_EXTRA_TILES || fail(ctx);
+        }
+        BlockPos spot = BlockPos.containing(closingTo.x, chaseTile.getY(), closingTo.z);
+        // At the spot already it stands: a step on the spot would turn it to and fro.
+        if (npc.position().subtract(closingTo).horizontalDistanceSqr() > AT_IT * AT_IT && AStarPathfinder.isStraight(graph, NavGraph.feetCell(npc), spot)) {
+            npc.getMoveControl().setWantedPosition(closingTo.x, chaseTile.getY(), closingTo.z, speed);
+        }
+        return true;
+    }
+
+    /** Lets go of the close chase on the shared walk. */
+    private void dropClosing() {
+        if (closing == null || closingTo == null) return;
+        closing.stop();
+        chaseTile = null;
+        closingTo = null;
+        closingWay = null;
     }
 
     /**
@@ -419,6 +495,7 @@ public final class GuardFootwork {
         if (active) ctx.npc().getNavigation().stop();
         dropMapStep(ctx.npc());
         dropChaseWalk(ctx.npc());
+        dropClosing();
         active = false;
         repathTimer = 0;
         noProgressTicks = 0;
@@ -556,6 +633,7 @@ public final class GuardFootwork {
         double gap = Math.sqrt(npc.distanceToSqr(foe));
         if (gap >= dist) {
             dropMapStep(npc);
+            dropClosing();
             npc.getNavigation().stop();
             return true;
         }
@@ -578,6 +656,7 @@ public final class GuardFootwork {
         NpcEntity npc = ctx.npc();
         dropMapStep(npc);
         dropChaseWalk(npc);
+        dropClosing();
         NavGraph graph = ctx.mgr().getGraph();
         if (dodgeTicks > 0) {
             dodgeTicks--;
@@ -622,6 +701,7 @@ public final class GuardFootwork {
                                  boolean creeper) {
         NpcEntity npc = ctx.npc();
         dropChaseWalk(npc);
+        dropClosing();
         if (tickMapStep(ctx, npc)) return true;
         long now = ctx.level().getGameTime();
         if (now < mapStepLookAt) return false;

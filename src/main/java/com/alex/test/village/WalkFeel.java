@@ -349,6 +349,8 @@ public final class WalkFeel {
     public static volatile boolean ownWalkToller = true;
     /** The same for the Risen, his Dead. Off: Minecraft's pathfinder, as before. */
     public static volatile boolean ownWalkRisen = true;
+    /** A guard or captain closing in on a foe it sees ({@code GuardFootwork}). Before {@link #chaseMap}, which is the older try at the same. */
+    public static volatile boolean ownWalkGuard = true;
     /** The same for the Raiding Thief. Off: {@code RaiderMapWalk} with legs of Minecraft's pathfinder where the map has none, as before. */
     public static volatile boolean ownWalkThief = true;
     /**
@@ -870,6 +872,7 @@ public final class WalkFeel {
         if (ownWalkGolem) on.append(" ownwalk-golem");
         if (ownWalkToller) on.append(" ownwalk-toller");
         if (ownWalkRisen) on.append(" ownwalk-risen");
+        if (ownWalkGuard) on.append(" ownwalk-guard");
         if (ownWalkThief) on.append(" ownwalk-thief");
         if (captivePace) on.append(" captivepace");
         if (raidReplan) on.append(" raidreplan");

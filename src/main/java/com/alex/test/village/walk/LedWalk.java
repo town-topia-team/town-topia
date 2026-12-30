@@ -103,6 +103,15 @@ public final class LedWalk extends OwnNavigation {
     /** Whether it walks on a way; false while the first one is still being looked for, and at the end of one. */
     public boolean isOnAWay() { return walker.isWalking(); }
 
+    /** The way it walks on, to tell a new one from the last. */
+    @Nullable public Object way() { return walker.walk(); }
+
+    /** How long that way still is, in blocks; 0: none. */
+    public double left() { return walker.walk() instanceof com.alex.test.village.FollowWalk way ? way.followRemaining() : 0; }
+
+    /** Whether the way it walks on does not get there: found out by the search. */
+    public boolean endsShort() { return walker.isPartly(); }
+
     /** Whether the way it is on ends only as near as it gets. */
     public boolean isPartly() { return partly; }
 

@@ -688,7 +688,15 @@ public final class AStarPathfinder {
         return dx * dx + dz * dz <= MAX_SMOOTHED_LEG * MAX_SMOOTHED_LEG;
     }
 
-    private static boolean lineOfSight(NavGraph graph, NavNode from, NavNode to, Set<Long> occupied) {
+    /** Whether the straight line from tile to tile runs over the map all the way, on one height: no gap, no step, nothing hot, nothing in the way, no door or gate. */
+    public static boolean isStraight(NavGraph graph, BlockPos from, BlockPos to) {
+        NavNode first = graph.nodeAt(from.getX(), from.getY(), from.getZ()), last = graph.nodeAt(to.getX(), to.getY(), to.getZ());
+        return first != null && last != null && !last.isAvoidedSurface() && lineOfSight(graph, first, last, Set.of(), false);
+    }
+
+    private static boolean lineOfSight(NavGraph graph, NavNode from, NavNode to, Set<Long> occupied) { return lineOfSight(graph, from, to, occupied, true); }
+
+    private static boolean lineOfSight(NavGraph graph, NavNode from, NavNode to, Set<Long> occupied, boolean doors) {
         if (from.feetY != to.feetY) return false;
 
         int x = from.x, z = from.z;
@@ -699,14 +707,14 @@ public final class AStarPathfinder {
         int err = dx - dz;
 
         while (true) {
-            if (!allowsLineOfSightNode(graph, from, x, z, occupied)) return false;
+            if (!allowsLineOfSightNode(graph, from, x, z, occupied, doors)) return false;
             if (x == tx && z == tz)           return true;
             int e2    = 2 * err;
             boolean stepX = e2 > -dz;
             boolean stepZ = e2 <  dx;
             if (stepX && stepZ) {
-                if (!allowsLineOfSightNode(graph, from, x + sx, z, occupied)) return false;
-                if (!allowsLineOfSightNode(graph, from, x, z + sz, occupied)) return false;
+                if (!allowsLineOfSightNode(graph, from, x + sx, z, occupied, doors)) return false;
+                if (!allowsLineOfSightNode(graph, from, x, z + sz, occupied, doors)) return false;
             }
             if (stepX) { err -= dz; x += sx; }
             if (stepZ) { err += dx; z += sz; }
@@ -714,9 +722,9 @@ public final class AStarPathfinder {
     }
 
     private static boolean allowsLineOfSightNode(
-            NavGraph graph, NavNode from, int x, int z, Set<Long> occupied) {
+            NavGraph graph, NavNode from, int x, int z, Set<Long> occupied, boolean doors) {
         NavNode node = graph.nodeAt(x, from.feetY, z);
-        if (node == null) return false;
+        if (node == null || !doors && node.portal) return false;
         // The line cannot tell which side of the cell the plate is on; only
         // the graph's own edges can take a route past an open trapdoor.
         if (node.openTrapdoor) return false;
