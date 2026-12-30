@@ -2,12 +2,14 @@ package com.alex.test.village.visitors;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.entity.visitor.AbstractTravelerEntity;
 import com.alex.test.village.AStarPathfinder;
 import com.alex.test.village.FollowWalk;
 import com.alex.test.village.MoveToCommand;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.WalkFeel;
+import com.alex.test.village.walk.WalkMind;
 import net.minecraft.core.BlockPos;
 
 import java.util.Set;
@@ -38,6 +40,9 @@ import java.util.WeakHashMap;
  * <p>A walk stuck {@value #MAX_STUCKS} times gives up ({@code WalkFeel.travelGiveUp}):
  * from then on it reads as {@link Result#NO_ROUTE} until the goal changes or the
  * route is cleared, instead of being planned again and again from the same spot.
+ *
+ * <p>Since 12-30 ({@code WalkFeel.ownWalkVisitor}) the walk is the one everybody shares ({@code village/walk/Walker}), kept by the traveller;
+ * what is answered here stays the same, only that the way is looked for on another thread, so a walk with no way ends a tick or two later.
  */
 final class TravelerApproach {
 
@@ -74,6 +79,8 @@ final class TravelerApproach {
         int stuckCount;
         /** Stuck {@link #MAX_STUCKS} times: no route until the goal changes. */
         boolean gaveUp;
+        /** The last answer was no way ({@link #onSharedWalk}). */
+        boolean noWay;
         /** Game time before which a goal with no route is not planned again. */
         long retryAt = Long.MIN_VALUE;
 
@@ -100,6 +107,7 @@ final class TravelerApproach {
         }
         if (route.finished) return Result.FINISHED;
         if (route.gaveUp) return Result.NO_ROUTE;
+        if (WalkFeel.ownWalkVisitor && traveler instanceof AbstractTravelerEntity visitor) return onSharedWalk(visitor, village.getGraph(), route, speed);
 
         if (route.move == null) {
             long now = traveler.level().getGameTime();
@@ -163,9 +171,44 @@ final class TravelerApproach {
         }
     }
 
+    private Result onSharedWalk(AbstractTravelerEntity visitor, NavGraph graph, Route route, float speed) {
+        if (route.move != null) {
+            // The switch was turned on in the middle of a walk.
+            route.move.closeAllOpenedDoors(visitor);
+            route.move = null;
+        }
+        switch (visitor.walksOnMap(this, graph, route.goal, speed)) {
+            case GOING -> {
+                // It looks again after a rest: the answer stays no until there is a way.
+                if (route.noWay && !visitor.isWalkingOnMap()) return Result.NO_ROUTE;
+                route.noWay = false;
+                return Result.WALKING;
+            }
+            case THERE -> {
+                // From here on the caller's: it must not walk back when that takes the last step beside the map.
+                route.finished = true;
+                visitor.endsMapWalk(this);
+                visitor.setLadderClimbTarget(null);
+                return Result.FINISHED;
+            }
+            default -> {
+                route.noWay = true;
+                if (WalkFeel.travelGiveUp && visitor.mapWalk().why() == WalkMind.Why.STUCK) {
+                    DynamicVillages.LOGGER.info("[{} {}] Stuck walking to {} for good; no map route until the goal changes.",
+                            label, shortId(visitor), route.goal.toShortString());
+                    route.gaveUp = true;
+                    visitor.endsMapWalk(this);
+                    visitor.setLadderClimbTarget(null);
+                }
+                return Result.NO_ROUTE;
+            }
+        }
+    }
+
     /** Drops the traveller's route and closes any doors it opened. */
     void clear(NpcEntity traveler) {
         Route route = routes.remove(traveler);
+        if (route != null && traveler instanceof AbstractTravelerEntity visitor) visitor.endsMapWalk(this);
         if (route != null && route.move != null) route.move.closeAllOpenedDoors(traveler);
         traveler.setLadderClimbTarget(null);
     }

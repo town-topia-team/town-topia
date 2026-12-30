@@ -10,6 +10,9 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.village.visitors.TravelerGraphWalk;
 import com.alex.test.village.visitors.TravelerLifecycleRules;
 import com.alex.test.village.visitors.TravelerThreatResponse;
+import com.alex.test.village.walk.WalkMind;
+import com.alex.test.village.walk.WalkRules;
+import com.alex.test.village.walk.Walker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -62,6 +65,14 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
      * by traveller: it knows him, so the map would never let go of him.
      */
     @Nullable public com.alex.test.village.brain.VisitorChat chat;
+    /**
+     * Its walk on the village's map, the one everybody shares (12-30), and which of its doings it is for. Kept here for the same reason.
+     * Three stucks: no way there for good. None found: looked for again after two seconds.
+     */
+    @Nullable private Walker mapWalk;
+    @Nullable private Object mapWalkFor;
+    private static final WalkRules MAP_WALK = new WalkRules(new WalkMind.Habits(20, 8, 8, 3, 1.5, 3, 1, 0, WalkMind.FOR_GOOD, 40), WalkRules.AS_VILLAGERS);
+
     /** The walk home on the village map; off the map, vanilla navigation walks. */
     private static final TravelerGraphWalk HOME_WALK = new TravelerGraphWalk("Return");
     /**
@@ -127,6 +138,28 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
 
     /** His leave time has come, and only what he is at still keeps him. */
     protected final boolean isDueToLeave() { return !returningHome && departureDueSince >= 0; }
+
+    /** One tick on towards a tile of the village, for one of its doings; another one's walk ends. */
+    public WalkMind.State walksOnMap(Object whose, NavGraph graph, BlockPos to, float speed) {
+        if (mapWalk == null) mapWalk = new Walker(this, MAP_WALK);
+        if (mapWalkFor != whose) {
+            mapWalk.drop();
+            mapWalkFor = whose;
+        }
+        return mapWalk.tick(graph, to, speed, false);
+    }
+
+    /** That one is over: its doors shut. Somebody else's goes on. */
+    public void endsMapWalk(Object whose) {
+        if (mapWalkFor != whose || mapWalk == null) return;
+        mapWalk.drop();
+        mapWalkFor = null;
+    }
+
+    public boolean isWalkingOnMap() { return mapWalk != null && mapWalk.isWalking(); }
+
+    /** That walk, to look at; null: never had one. */
+    @Nullable public Walker mapWalk() { return mapWalk; }
 
     /** This traveller's own villager movement model, shared by its walks and its flee. */
     public VillagerModel travelMovement() { return threatResponse.movement(); }
