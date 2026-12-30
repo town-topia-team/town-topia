@@ -2,11 +2,18 @@ package com.alex.test.village.raid.toller;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.AStarPathfinder;
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.shelter.ShelterWatch;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.guard.behavior.combat.GuardCombatRules;
+import com.alex.test.village.walk.OwnNavigation;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntMaps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -294,7 +301,9 @@ public final class RisenBand {
                 return;
             }
         }
-        noPlace += comesIn;
+        // Shut in with him in a small yard there is no room: he only passes through.
+        Long2IntMap ground = hisGround(toller);
+        if (ground.isEmpty() || ground.size() >= YARD) noPlace += comesIn;
         if (noPlace > TRIES_FOR) {
             DynamicVillages.LOGGER.info("[Risen] no ground for {} of them near {}", toCome, toller.blockPosition().toShortString());
             toCome = 0;
@@ -312,22 +321,82 @@ public final class RisenBand {
     @Nullable
     private Vec3 place(Toller toller, int wider) {
         RandomSource random = level.random;
-        TollerGround ground = new TollerGround(level);
+        TollerGround floors = new TollerGround(level);
+        // Not on the other side of a wall or a hedge.
+        Long2IntMap ground = hisGround(toller);
         for (int i = 0; i < 16; i++) {
             double way = Math.toRadians(toller.getYRot() + (random.nextBoolean() ? 1 : -1) * (45 + random.nextInt(130)));
             double far = 2.8 + random.nextDouble() * (3 + 2 * wider);
             double x = Math.floor(toller.getX() - Math.sin(way) * far) + 0.5, z = Math.floor(toller.getZ() + Math.cos(way) * far) + 0.5;
             BlockPos near = BlockPos.containing(x, toller.getY(), z);
             if (!level.hasChunkAt(near)) continue;
-            double y = ground.floor(x, z, toller.getY(), 3);
+            double y = floors.floor(x, z, toller.getY(), 3);
             if (Double.isNaN(y)) continue;
             Vec3 at = new Vec3(x, y, z);
             AABB room = new AABB(x - 0.35, y + 0.01, z - 0.35, x + 0.35, y + 1.95, z + 0.35);
             if (!level.noCollision(room) || !level.getEntitiesOfClass(LivingEntity.class, room.inflate(0.7, 0, 0.7)).isEmpty()
-                    || ShelterWatch.shelterAt(village, BlockPos.containing(at), true) != null) continue;
+                    || ShelterWatch.shelterAt(village, BlockPos.containing(at), true) != null
+                    || !ground.isEmpty() && !isNear(tileOf(ground, BlockPos.containing(at.add(0, 0.1, 0)), 1), ground, far)) continue;
             return at;
         }
         return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // The ground on his side
+    // -------------------------------------------------------------------------
+
+    /** So many tiles round him are looked at, once a second or when he has gone on so far; fewer than this in all: a yard he only passes through. */
+    private static final int LOOKED_AT = 1200, LOOKED_EVERY = 20, YARD = 60;
+    private static final double GONE_ON_SQR = 2 * 2;
+    private Long2IntMap ground = Long2IntMaps.EMPTY_MAP;
+    private long groundAt = Long.MIN_VALUE;
+    private Vec3 groundOf = Vec3.ZERO;
+
+    /** The tiles from which they walk to him, with the steps; empty: no map says. */
+    private Long2IntMap hisGround(Toller toller) {
+        long now = level.getGameTime();
+        if (!WalkFeel.ownWalkRisen) return Long2IntMaps.EMPTY_MAP;
+        if (groundAt != Long.MIN_VALUE && now - groundAt < LOOKED_EVERY && toller.position().distanceToSqr(groundOf) < GONE_ON_SQR) return ground;
+        groundAt = now;
+        groundOf = toller.position();
+        NavGraph map = OwnNavigation.mapAt(level, village, toller.blockPosition());
+        return ground = map == null ? Long2IntMaps.EMPTY_MAP : AStarPathfinder.stepsTo(map, toller.blockPosition(), RouteRules.OPENS_NOTHING, LOOKED_AT);
+    }
+
+    /** The one of those tiles there, not more than so far up or down; null: none. */
+    @Nullable
+    private static BlockPos tileOf(Long2IntMap ground, BlockPos at, int upOrDown) {
+        for (int off = 0; off <= upOrDown; off++) {
+            if (ground.containsKey(at.above(off).asLong())) return at.above(off);
+            if (ground.containsKey(at.below(off).asLong())) return at.below(off);
+        }
+        return null;
+    }
+
+    /** Not a long way round a wall. */
+    private static boolean isNear(@Nullable BlockPos tile, Long2IntMap ground, double far) {
+        return tile != null && ground.get(tile.asLong()) <= 2 * far + 3;
+    }
+
+    /** Where one is to walk with him, on his side of every wall: its place, else nearer to him on the same side. */
+    Vec3 besideHim(Toller toller, double[] place) {
+        Vec3 way = Vec3.directionFromRotation(0, toller.getYRot() + (float) place[0]);
+        Long2IntMap ground = hisGround(toller);
+        if (ground.isEmpty()) return toller.position().add(way.scale(place[1]));
+        for (double share : new double[] {1, 0.7, 0.4}) {
+            Vec3 at = toller.position().add(way.scale(place[1] * share));
+            BlockPos tile = tileOf(ground, BlockPos.containing(at.x, at.y + 0.1, at.z), 3);
+            if (isNear(tile, ground, place[1] * share)) return new Vec3(at.x, tile.getY(), at.z);
+        }
+        return toller.position();
+    }
+
+    /** Whether {@code one} stands on ground that joins his; also when no map says. */
+    boolean isOnHisGround(Risen one) {
+        if (toller == null || toller.isRemoved()) return true;
+        Long2IntMap ground = hisGround(toller);
+        return ground.isEmpty() || tileOf(ground, one.blockPosition(), 1) != null;
     }
 
     private void comesBack(CompoundTag was) {

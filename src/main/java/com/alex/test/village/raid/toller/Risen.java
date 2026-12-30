@@ -2,9 +2,14 @@ package com.alex.test.village.raid.toller;
 
 import com.alex.test.ModSounds;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.golem.Frost;
 import com.alex.test.village.raid.RaidThief;
+import com.alex.test.village.walk.OwnNavigation;
+import com.alex.test.village.walk.WalkMind.Habits;
+import com.alex.test.village.walk.WalkRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -29,6 +34,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -57,9 +63,12 @@ public class Risen extends Monster implements GeoEntity {
     private static final double SPEED = 0.264;
     /** No nearer to its foe for so long: it gives up on it for a while. */
     private static final int GETS_NOWHERE = 100, REFUSES = 200;
-    /** So far from the Toller and no nearer for so long: through the ground to him. */
-    private static final double LEFT_BEHIND = 12;
+    /** So much farther from the Toller than its place beside him (by Minecraft's paths: so far from him), or on ground that does not join his, and no nearer for so long: through the ground to him. */
+    private static final double CUT_OFF = 4, LEFT_BEHIND = 12;
     private static final int BEHIND_FOR = 160;
+    /** Looks for a way every 8 ticks at most and through so many tiles; to somebody on a wall it goes as near as it gets, and there looks again after 3 s. */
+    static final WalkRules WALKS = new WalkRules(new Habits(8, 8, 8, 3, 1.5, 3, 3, 60, 60, 60), graph -> RouteRules.OPENS_NOTHING)
+            .endingAt(WalkRules.UNDER_THEM).hurryingToTheEnd().asNearAsItGets(4000);
     /** With the Toller gone or nobody to belong to: so long until the ground takes it at the latest. */
     private static final int LEAVES_WITHIN = 300;
 
@@ -107,6 +116,14 @@ public class Risen extends Monster implements GeoEntity {
                 .add(Attributes.ATTACK_DAMAGE, RisenRules.AXE)
                 .add(Attributes.FOLLOW_RANGE, 28)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.2);
+    }
+
+    /** By our own maps (12-30), the village's and outside of it one of the ground there. */
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new OwnNavigation(this, level, () -> band == null ? null : band.village(), walk -> WALKS) {
+            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkRisen; }
+        };
     }
 
     @Override
@@ -435,6 +452,10 @@ public class Risen extends Monster implements GeoEntity {
     }
 
     private void chases(LivingEntity one, double off) {
+        if (WalkFeel.ownWalkRisen) {
+            behind = Double.MAX_VALUE;
+            behindFor = 0;
+        }
         if (off < nearest - 0.5) {
             nearest = off;
             nowhere = 0;
@@ -443,6 +464,8 @@ public class Risen extends Monster implements GeoEntity {
             refusedUntil = tickCount + REFUSES;
             setFoe(null);
             getNavigation().stop();
+            // Behind a wall, with others there whom it cannot get to either: back to him.
+            if (WalkFeel.ownWalkRisen && !leaves && band != null && !band.isOnHisGround(this)) sinks(true);
             return;
         }
         double modifier = RisenRules.modifier(RisenRules.CHASES, SPEED);
@@ -460,11 +483,13 @@ public class Risen extends Monster implements GeoEntity {
             return;
         }
         double[] place = RisenRules.beside(number);
-        Vec3 at = toller.position().add(Vec3.directionFromRotation(0, toller.getYRot() + (float) place[0]).scale(place[1]));
+        boolean ours = WalkFeel.ownWalkRisen && band != null;
+        Vec3 at = ours ? band.besideHim(toller, place) : toller.position().add(Vec3.directionFromRotation(0, toller.getYRot() + (float) place[0]).scale(place[1]));
         double off = at.subtract(position()).horizontalDistance(), far = distanceTo(toller);
-        if (far > LEFT_BEHIND) {
-            if (far < behind - 1) {
-                behind = far;
+        double left = ours ? far - place[1] : far;
+        if (left > (ours ? CUT_OFF : LEFT_BEHIND) || ours && !band.isOnHisGround(this)) {
+            if (left < behind - 1) {
+                behind = left;
                 behindFor = 0;
             } else if (++behindFor > BEHIND_FOR && !leaves) {
                 sinks(true);
@@ -483,9 +508,10 @@ public class Risen extends Monster implements GeoEntity {
             return;
         }
         double modifier = RisenRules.modifier(RisenRules.follows(off, band == null ? 0.06 : band.pace()), SPEED);
-        if (--path <= 0 || getNavigation().isDone()) {
+        if (--path <= 0 || !ours && getNavigation().isDone()) {
             path = 10;
-            getNavigation().moveTo(at.x, toller.getY(), at.z, modifier);
+            if (ours && getNavigation() instanceof OwnNavigation own) own.moveAfter(at, modifier);
+            else getNavigation().moveTo(at.x, toller.getY(), at.z, modifier);
         } else getNavigation().setSpeedModifier(modifier);
         getLookControl().setLookAt(at.x, getEyeY(), at.z, 10, 10);
     }

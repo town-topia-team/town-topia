@@ -235,21 +235,23 @@ public final class AStarPathfinder {
     }
 
     /**
-     * The tiles from which a body under {@code rules} walks to {@code goal} ({@link BlockPos#asLong}), the nearest {@code maxTiles} of them: for whoever wants to
-     * put a body down there. Empty: no tile near the goal.
+     * The tiles from which a body under {@code rules} walks to {@code goal} ({@link BlockPos#asLong}), the nearest {@code maxTiles} of them, each with its number
+     * of steps, -1 for any other: for whoever wants to put a body down there, or know on which side of a wall one stands. Empty: no tile near the goal.
      */
-    public static it.unimi.dsi.fastutil.longs.LongSet whoGetsTo(NavGraph graph, BlockPos goal, RouteRules rules, int maxTiles) {
-        it.unimi.dsi.fastutil.longs.LongOpenHashSet all = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    public static it.unimi.dsi.fastutil.longs.Long2IntMap stepsTo(NavGraph graph, BlockPos goal, RouteRules rules, int maxTiles) {
+        it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap all = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+        all.defaultReturnValue(-1);
         // In a gate or a doorway: the side beside it this body can stand on, not both.
         NavNode first = graph.nearestRoutable(goal, SNAP_XZ_RADIUS, SNAP_Y_RADIUS, rules::mayEnter);
         if (first == null) return all;
         java.util.ArrayDeque<NavNode> open = new java.util.ArrayDeque<>(List.of(first));
-        all.add(first.feetPos().asLong());
+        all.put(first.feetPos().asLong(), 0);
         while (!open.isEmpty() && all.size() < maxTiles) {
             NavNode to = open.poll();
+            int steps = all.get(to.feetPos().asLong()) + 1;
             for (NavNode from : to.neighbours()) {
                 if (!from.isRoutable() || from.climb && !rules.climbs() || !rules.mayEnter(from) || !from.canStepTo(to) || from.hasFailedStepTo(to)) continue;
-                if (all.add(from.feetPos().asLong())) open.add(from);
+                if (all.putIfAbsent(from.feetPos().asLong(), steps) < 0) open.add(from);
             }
         }
         return all;
