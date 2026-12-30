@@ -3,10 +3,19 @@ package com.alex.test.entity.peddler;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.ui.PeddlerMenu;
+import com.alex.test.village.AStarPathfinder;
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.NavNode;
+import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.visitors.NightPeddlerState;
 import com.alex.test.village.visitors.PeddlerShop;
+import com.alex.test.village.walk.OwnNavigation;
+import com.alex.test.village.walk.WalkMind;
+import com.alex.test.village.walk.WalkRules;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -26,6 +35,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -129,6 +139,17 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     public NightPeddlerEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         setPersistenceRequired();
+    }
+
+    /** He opens no door and climbs nothing, and where no way leads right there he goes as near as he gets. */
+    private static final WalkRules WALKS = new WalkRules(new WalkMind.Habits(20, 8, 8, 3, 1.5, 3, 2, 0, 60, 60), graph -> RouteRules.OPENS_NOTHING).asNearAsItGets(6000);
+
+    /** By the village's map and small ones of the ground round it, as everybody (12-30). */
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new OwnNavigation(this, level, () -> level() instanceof ServerLevel server ? village(server) : null, walk -> WALKS) {
+            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkPeddler; }
+        };
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -274,7 +295,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if (stateTicks % 40 == 1) {
-            com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.PEDDLER, this);
+            if (!WalkFeel.ownWalkPeddler) com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.PEDDLER, this);
             getNavigation().moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, walkSpeed);
         }
     }
@@ -401,7 +422,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     }
 
     private void leave(ServerLevel level) {
-        if (away == null) away = awayPoint(level);
+        if (away == null) away = runsTo(level);
         if (standing > 0) {
             standing--;
             stateTicks = 0;
@@ -409,8 +430,10 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if (stateTicks % 20 == 1) {
-            com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.PEDDLER, this);
-            getNavigation().moveTo(away.getX() + 0.5, away.getY(), away.getZ() + 0.5, runSpeed);
+            if (!WalkFeel.ownWalkPeddler) com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.PEDDLER, this);
+            boolean runs = getNavigation().moveTo(away.getX() + 0.5, away.getY(), away.getZ() + 0.5, runSpeed);
+            // No way there, or the ground out there is still being looked at: straight off, never into fire or down a cliff.
+            if (!runs && getNavigation() instanceof OwnNavigation own && !own.isWading()) own.wadeTo(Vec3.atBottomCenterOf(away), runSpeed, 0);
         }
         boolean far = Vec3.atBottomCenterOf(away).distanceToSqr(position()) < 9;
         boolean unseen = stateTicks > 100 && level.getNearestPlayer(this, 24) == null;
@@ -427,7 +450,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
             triggerAnim("beat", "stand_up");
             standing = 20;
         }
-        away = awayPoint(level);
+        away = runsTo(level);
         setState(State.LEAVING);
     }
 
@@ -584,6 +607,58 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         };
     }
 
+    /** So many tiles round him are looked at for where he comes from or runs to. */
+    static final int LOOKED_AT = 6000;
+    private static final int AWAY = 28, AWAY_LEAST = 14, AWAY_TRIES = 6, AWAY_APART = 6;
+
+    /** A way leads between there and the spot the steps were counted from, and it is no long way round for that distance. */
+    static boolean isWalk(NavGraph map, Long2IntMap steps, BlockPos at, double off) {
+        NavNode tile = map.nearestRoutable(at, 1, 1);
+        int far = tile == null ? -1 : steps.get(tile.feetPos().asLong());
+        return far >= 0 && far <= off * 1.8 + 4;
+    }
+
+    /** Where he runs to: out of the village if a way leads there, else wherever one leads farthest off, and only without a map straight out. */
+    private BlockPos runsTo(ServerLevel level) {
+        BlockPos out = awayPoint(level), here = blockPosition();
+        NavGraph map = WalkFeel.ownWalkPeddler ? OwnNavigation.mapAt(level, village(level), here) : null;
+        if (map == null || !OwnNavigation.isWithin(map, out)) return out;
+        Long2IntMap steps = AStarPathfinder.stepsTo(map, here, RouteRules.OPENS_NOTHING, LOOKED_AT);
+        if (isWalk(map, steps, out, AWAY) && canRunTo(map, out)) return out;
+        Vec3 way = Vec3.atBottomCenterOf(out).subtract(position()).multiply(1, 0, 1).normalize();
+        List<BlockPos> spots = new ArrayList<>();
+        List<Double> worth = new ArrayList<>();
+        for (Long2IntMap.Entry one : steps.long2IntEntrySet()) {
+            BlockPos at = BlockPos.of(one.getLongKey());
+            Vec3 d = Vec3.atBottomCenterOf(at).subtract(position()).multiply(1, 0, 1);
+            double far = d.length();
+            if (far < AWAY_LEAST || far > AWAY + 1 || one.getIntValue() > far * 1.8 + 4 || !level.canSeeSky(at)) continue;
+            // Far off counts, and out of the village rather than through it.
+            double value = far + d.dot(way) * 0.5;
+            // Apart from each other: six tiles of one ledge would all be out of reach together.
+            boolean worse = false;
+            for (int i = spots.size() - 1; i >= 0; i--) if (spots.get(i).closerThan(at, AWAY_APART)) {
+                if (worth.get(i) >= value) { worse = true; break; }
+                spots.remove(i);
+                worth.remove(i);
+            }
+            if (worse) continue;
+            int place = 0;
+            while (place < spots.size() && worth.get(place) >= value) place++;
+            if (place >= AWAY_TRIES) continue;
+            spots.add(place, at);
+            worth.add(place, value);
+            if (spots.size() > AWAY_TRIES) { spots.removeLast(); worth.removeLast(); }
+        }
+        for (BlockPos at : spots) if (canRunTo(map, at)) return at;
+        return out;
+    }
+
+    /** The steps were counted from there to here: down a ledge that is one way only. */
+    private boolean canRunTo(NavGraph map, BlockPos at) {
+        return Boolean.TRUE.equals(AStarPathfinder.reaches(map, blockPosition(), at, RouteRules.OPENS_NOTHING, LOOKED_AT));
+    }
+
     /** A point 28 blocks out, away from the village. */
     private BlockPos awayPoint(ServerLevel level) {
         VillageManager v = village(level);
@@ -591,7 +666,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         Vec3 dir = from == null ? Vec3.directionFromRotation(0, getYRot() + 180)
                 : position().subtract(Vec3.atCenterOf(from)).multiply(1, 0, 1);
         if (dir.lengthSqr() < 1e-4) dir = new Vec3(1, 0, 0);
-        dir = dir.normalize().scale(28);
+        dir = dir.normalize().scale(AWAY);
         BlockPos first = null;
         for (int turn : new int[] {0, 30, -30, 60, -60}) {           // straight out, else a little to the side: not onto water
             Vec3 d = dir.yRot(turn * net.minecraft.util.Mth.DEG_TO_RAD);

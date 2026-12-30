@@ -231,7 +231,7 @@ public class OwnNavigation extends GroundPathNavigation {
         return home == null ? null : home.getGraph();
     }
 
-    protected static boolean isWithin(NavGraph graph, BlockPos at) {
+    public static boolean isWithin(NavGraph graph, BlockPos at) {
         return at.getX() >= graph.getBoundsMinX() && at.getX() <= graph.getBoundsMaxX() && at.getZ() >= graph.getBoundsMinZ() && at.getZ() <= graph.getBoundsMaxZ();
     }
 

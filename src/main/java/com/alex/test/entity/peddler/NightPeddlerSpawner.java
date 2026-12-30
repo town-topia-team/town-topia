@@ -2,10 +2,16 @@ package com.alex.test.entity.peddler;
 
 import com.alex.test.Config;
 import com.alex.test.DynamicVillages;
+import com.alex.test.village.AStarPathfinder;
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.visitors.NightPeddlerState;
 import com.alex.test.village.visitors.VisitorArrivalSites;
+import com.alex.test.village.walk.OwnNavigation;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -79,7 +85,7 @@ public final class NightPeddlerSpawner {
         if (spot == null && test) spot = VisitorArrivalSites.any(level, village, level.getRandom());
         if (spot == null) return null;
         // from further out, so he walks in out of the dark; else he appears at his spot and stands a moment first
-        BlockPos from = fromSpot(level, gate, spot);
+        BlockPos from = fromSpot(level, village, gate, spot);
         NightPeddlerEntity p = DynamicVillages.NIGHT_PEDDLER.get().create(level);
         if (p == null) return null;
         float yaw = from.equals(spot) ? level.getRandom().nextFloat() * 360f
@@ -94,15 +100,18 @@ public final class NightPeddlerSpawner {
     }
 
     /** Where he appears: a few blocks beyond {@code spot}, away from the village, on open natural ground; else the spot. */
-    private static BlockPos fromSpot(ServerLevel level, BlockPos gate, BlockPos spot) {
+    private static BlockPos fromSpot(ServerLevel level, VillageManager village, BlockPos gate, BlockPos spot) {
         Vec3 out = Vec3.atCenterOf(spot).subtract(Vec3.atCenterOf(gate)).multiply(1, 0, 1);
         if (out.lengthSqr() < 1e-3) return spot;
         out = out.normalize();
+        // Not from behind a cliff or a river: he would still be on his way round it when he should be sitting there.
+        NavGraph map = WalkFeel.ownWalkPeddler ? OwnNavigation.mapAt(level, village, spot) : null;
+        Long2IntMap steps = map == null ? null : AStarPathfinder.stepsTo(map, spot, RouteRules.OPENS_NOTHING, NightPeddlerEntity.LOOKED_AT);
         for (int dist : FROM_DISTANCES) {
             for (int turn : FROM_TURNS) {
                 Vec3 o = out.yRot(turn * Mth.DEG_TO_RAD).scale(dist);
                 BlockPos at = standingSpot(level, spot.getX() + Mth.floor(o.x + 0.5), spot.getZ() + Mth.floor(o.z + 0.5), spot.getY());
-                if (at != null) return at;
+                if (at != null && (map == null || !OwnNavigation.isWithin(map, at) || NightPeddlerEntity.isWalk(map, steps, at, dist))) return at;
             }
         }
         return spot;

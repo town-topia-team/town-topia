@@ -17,10 +17,21 @@ import com.alex.test.entity.merchant.stall.StallLayout;
 import com.alex.test.entity.merchant.stall.StallLayouts;
 import com.alex.test.entity.merchant.stall.StallPlan;
 import com.alex.test.entity.merchant.stall.StallSpace;
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.NavNode;
+import com.alex.test.village.RouteRules;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.WalkFeel;
+import com.alex.test.village.walk.OwnNavigation;
+import com.alex.test.village.walk.WalkMind;
+import com.alex.test.village.walk.WalkRules;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -41,6 +52,8 @@ import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
+import javax.annotation.Nullable;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -107,7 +120,11 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     /** His path finder keeps him off his counter: without it he hops over the barrel to the stand behind it. */
     @Override
     protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level) {
-        return new GroundPathNavigation(this, level) {
+        return new OwnNavigation(this, level, this::villageHere, walk -> new WalkRules(WALKS, new WalkRules.Ways() {
+            @Override public RouteRules on(NavGraph graph) { return RouteRules.villagerButFor(counter()); }
+            @Override public int mood() { return counter().hashCode(); }
+        })) {
+            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkOutside; }
             @Override
             protected net.minecraft.world.level.pathfinder.PathFinder createPathFinder(int maxVisitedNodes) {
                 nodeEvaluator = new net.minecraft.world.level.pathfinder.WalkNodeEvaluator() {
@@ -122,6 +139,21 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
                 return new net.minecraft.world.level.pathfinder.PathFinder(nodeEvaluator, maxVisitedNodes);
             }
         };
+    }
+
+    private static final WalkMind.Habits WALKS = new WalkMind.Habits(20, 8, 8, 3, 1.5, 3, 2, 0, 60, 60);
+
+    @Nullable
+    private VillageManager villageHere() {
+        return level() instanceof ServerLevel server ? VillageManagerRegistry.get(server.getServer()).findVillageAt(server, blockPosition()) : null;
+    }
+
+    /** The tiles he keeps off, on the ground and on the barrel itself. */
+    private Set<Long> counter() {
+        Set<Long> tiles = new HashSet<>();
+        BlockPos at = blockPosition();
+        for (BlockPos each : BlockPos.betweenClosed(at.offset(-6, -1, -6), at.offset(6, 2, 6))) if (offLimits(each.getX(), each.getZ())) tiles.add(NavNode.key(each.getX(), each.getY(), each.getZ()));
+        return tiles;
     }
 
     /** Whether the block column x, z is one he never walks on or over (his barrel while he is at his stall). */

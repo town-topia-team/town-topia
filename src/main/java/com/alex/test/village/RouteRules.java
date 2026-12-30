@@ -87,6 +87,11 @@ public final class RouteRules {
         return new RouteRules(false, false, false, Set.of(), tiles, Set.of());
     }
 
+    /** Everything a villager may walk on but these tiles ({@link NavNode#key}): his own stall's counter. */
+    public static RouteRules villagerButFor(Set<Long> tiles) {
+        return new RouteRules(true, true, true, Set.of(), null, Set.copyOf(tiles));
+    }
+
     /** True for {@link #VILLAGER}: the route search skips the check altogether. */
     public boolean allowsEverything() {
         return this == VILLAGER;
