@@ -230,7 +230,7 @@ class FieldGuessTest {
     void stripsThatMakeNoPatternChangeOnlyTheSpotAtTheWater() {
         assertArrayEquals(new String[] {"wwwwwwwww", "SSSS SSSS", "wwwwFwwww", "wwwwwwwww", "UUUU UUUU", "wwwwFwwww", "wwwwwwwww"},
                 guess("wwwwwwwww", "SSSS SSSS", "+++++++++", "wwwwwwwww", "UUUU UUUU", "+++++++++", "wwwwwwwww"));
-        assertArrayEquals(new String[] {"wwwwFwwww", "SSSS SSSS", "SSSSFSSSS", "UUUU UUUU", "wwwwFwwww", "wwwwwwwww"},
+        assertArrayEquals(new String[] {"wwwwFwwww", "SSSS SSSS", "FFFFFFFFF", "UUUU UUUU", "wwwwFwwww", "wwwwwwwww"},
                 guess("+++++++++", "SSSS SSSS", "+++++++++", "UUUU UUUU", "+++++++++", "wwwwwwwww"));
     }
 
@@ -238,16 +238,16 @@ class FieldGuessTest {
     @Test
     void theFreeRowIsFreeBesideTheWaterToo() {
         String[] between = guess("wwwwwwwww", "SSSS SSSS", ".........", "wwwwwwwww", "UUUU UUUU", ".........", "wwwwwwwww");
-        assertEquals("SSSSFSSSS", between[2], "hoed; the spots beside a stem are the stems' to share out");
-        assertEquals("UUUUFUUUU", between[5]);
-        assertEquals("SSSFFSSS", guess("wwwwwwww", "SSS  SSS", "........", "wwwwwwww", "cccccccc")[2], "a pond two wide");
+        assertEquals("FFFFFFFFF", between[2], "hoed");
+        assertEquals("FFFFFFFFF", between[5]);
+        assertEquals("FFFFFFFF", guess("wwwwwwww", "SSS  SSS", "........", "wwwwwwww", "cccccccc")[2], "a pond two wide");
         assertEquals('F', guess("wwSwSw", "wwS.Sw", "ww .Sw", "wwS.Sw", "wwSwSw")[2].charAt(3), "the other way");
     }
 
     @Test
     void aBareSpotElsewhereIsStillPlanted() {
         assertEquals("wwwwwwwww", guess("SSSS SSSS", "wwww.wwww", "wwwwwwwww")[1], "a hole in the wheat");
-        for (String row : guess("wwwwwwwwwww", "SSS     SSS", "...........", "wwwwwwwwwww", "UUU     UUU", "...........", "wwwwwwwwwww")) assertTrue(row.indexOf('F') < 0, "far apart: " + row);
+        for (String row : guess("wwwwwwwwwww", "SSS     SSS", "...........", "wwwwwwwwwww", "UUU     UUU", "...........", "wwwwwwwwwww")) assertTrue(row.charAt(5) != 'F', "far apart: " + row);
     }
 
     @Test
@@ -269,10 +269,33 @@ class FieldGuessTest {
                 guess("++++", "++++", "SSSS", "    ", "SSSS", "++++"));
     }
 
+    /** Two or three free rows between his stem rows: theirs stood in the gap, right against his. */
+    @Test
+    void aWideGapBetweenStemRowsIsNotFilledUp() {
+        assertArrayEquals(new String[] {"FFFFF", "SSSSS", "FFFFF", "FFFFF", "SSSSS", "FFFFF", "SSSSS"},
+                guess("+++++", "SSSSS", "+++++", "+++++", "SSSSS", "+++++", "+++++"));
+        assertArrayEquals(new String[] {"SSSSS", "FFFFF", "SSSSS", "FFFFF", "SSSSS", "FFFFF"},
+                guess("SSSSS", "+++++", "+++++", "+++++", "SSSSS", "+++++"), "room for one row more");
+        assertArrayEquals(new String[] {"SFFSFS", "SFFSFS", "SFFSFS"}, guess("S++S++", "S++S++", "S++S++"), "the other way");
+    }
+
+    /** With wheat in the field as well there is no one pattern, but the line beside a stem row is still for its fruit. */
+    @Test
+    void noStemStandsAgainstAStemRowBesideWheat() {
+        assertArrayEquals(new String[] {"wwwwwww", "wwwwwww", "wwwwwww", "FFFFFFF", "SSSSSSS", "FFFFFFF", "SSSSSSS", "FFFFFFF"},
+                guess("wwwwwww", "wwwwwww", "wwwwwww", "+++++++", "SSSSSSS", "+++++++", "+++++++", "+++++++"));
+        assertArrayEquals(new String[] {"wwwwwww", "wwwwwww", "SSSSSSS", "FFFFFFF", "SSSSSSS"},
+                guess("wwwwwww", "wwwwwww", "SSSSSSS", "+++++++", "+++++++"), "wheat on the other side");
+    }
+
+    @Test
+    void aShortRowBrokenByWaterIsARowToo() {
+        assertArrayEquals(new String[] {"FFFFF", "SS SS", "FFFFF", "SSSSS"}, guess("+++++", "SS SS", "+++++", "+++++"));
+    }
+
     @Test
     void stemsThatAreNoSingleRowAreReadAsBefore() {
-        for (String[] field : new String[][] {{"++++", "SSSS", "SSSS", "++++"}, {"S+S+S+S", "+++++++"}, {"++", "SS", "++"},
-                {"wwww", "++++", "SSSS", "++++"}}) {
+        for (String[] field : new String[][] {{"++++", "SSSS", "SSSS", "++++"}, {"S+S+S+S", "+++++++"}, {"++", "SS", "++"}}) {
             for (String row : guess(field)) assertTrue(row.indexOf('F') < 0, row);
         }
     }

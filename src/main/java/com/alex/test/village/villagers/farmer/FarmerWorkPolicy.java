@@ -13,8 +13,10 @@ final class FarmerWorkPolicy {
     // field within ordinary village walking distance. More workers can still
     // share a field when the other fields have no work for them.
     private static final double WORKER_PENALTY = 500.0;
-    /** Spots of one field a single request tries before it looks at the other fields only. */
+    /** Spots without a place to stand after which a request passes over all of that field known to be out of reach. */
     static final int STAND_TRIES = 3;
+    /** Spots of one field a single request tries before it looks at the other fields only. */
+    static final int FIELD_TRIES = 9;
 
     enum Choice { RESTORE, PLANT, RETILL, HARVEST, EXPAND, NONE }
 
@@ -33,7 +35,7 @@ final class FarmerWorkPolicy {
 
     /** Whether a field has used up its tries in this request: no spot picked in it could be stood by. */
     static boolean outOfStandTries(int blockedStands) {
-        return blockedStands >= STAND_TRIES;
+        return blockedStands >= FIELD_TRIES;
     }
 
     static double fieldScore(int jobPriority, double distance, boolean preferred, int otherWorkers,

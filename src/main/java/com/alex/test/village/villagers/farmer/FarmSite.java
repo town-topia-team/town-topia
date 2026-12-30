@@ -56,6 +56,8 @@ final class FarmSite {
     Map<BlockPos, BlockPos> fruitSpaces = new LinkedHashMap<>();
     /** Untilled soil beside pumpkin/melon stems that has no stem partner and must stay soil. */
     Set<BlockPos> heldSoil = new LinkedHashSet<>();
+    /** Bare plots the player shut in behind something standing, or that are a floor now: his, no longer the field's. */
+    Set<BlockPos> walledOff = new HashSet<>();
     Map<BlockPos, CropDefinition> inferredCrop = new HashMap<>();
     /** The crop for new ground that touches no plot, where the player's pattern reaches that far. */
     Map<BlockPos, CropDefinition> farCrop = new HashMap<>();
@@ -141,6 +143,7 @@ final class FarmSite {
         stackPlantable = sheet.stackPlantable;
         fruitSpaces = sheet.fruitSpaces;
         heldSoil = sheet.heldSoil;
+        walledOff = sheet.walledOff;
         inferredCrop = sheet.inferredCrop;
         farCrop = sheet.farCrop;
         freeRows = sheet.freeRows;

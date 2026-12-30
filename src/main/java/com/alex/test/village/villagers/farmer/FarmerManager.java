@@ -260,6 +260,7 @@ public final class FarmerManager {
     private final Map<UUID, Map<Item, Long>> refetchBlockedUntil = new HashMap<>();
     private final Map<Long, Integer> failures = new HashMap<>();
     private final Map<Long, Long> retryAfter = new HashMap<>();
+    private final OutOfReach outOfReach = new OutOfReach();
 
     /**
      * Farmers whose last work request came back empty, until when they count no field work
@@ -1376,12 +1377,13 @@ public final class FarmerManager {
 
         // A blocked stand is cooled down and another candidate is tried. Each
         // pass uses cached survey sets; only the selected tile gets a nav lookup.
-        // A field that had nowhere to stand STAND_TRIES times is left out of this
-        // request, so one sealed field never costs the farmer all the others.
+        // After STAND_TRIES spots with nowhere to stand, all of that field known to
+        // be out of reach rests, so a fenced off corner never costs it the rest. After
+        // FIELD_TRIES the field is left out, so a sealed one never costs all the others.
         boolean triedGeneralSupplies = false;
         Map<UUID, Integer> blockedStands = new HashMap<>();
         int blockedPerennials = 0;
-        int maxAttempts = FarmerWorkPolicy.STAND_TRIES * (farms.size() + 1);
+        int maxAttempts = FarmerWorkPolicy.FIELD_TRIES * (farms.size() + 1);
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
             Candidate best = null;
             int waitingPlots = 0;
@@ -1441,11 +1443,12 @@ public final class FarmerManager {
                 if (stand == null) {
                     boolean busy = FarmerPerennials.standFor(level, village.getGraph(),
                             perennial.patch().kind, target, farmer.blockPosition()) != null;
-                    skipTarget(target, busy, now);
-                    noteSkipped(farmer, perennial.type(), target, busy, "");
+                    skipTarget(perennial.patch().id, target, busy, now);
+                    noteSkipped(farmer, perennial.type(), target, busy, "", now);
                     blockedPerennials++;
                     continue;
                 }
+                for (long spot : outOfReach.reached(perennial.patch().id, target.asLong())) retryAfter.remove(spot);
                 Job job = new Job(perennial.patch().id, perennial.type(), target.immutable(), stand,
                         null, perennial.item(), 0, false, now + RESERVATION_TICKS);
                 claimLoose(farmer.getNpcId(), job);
@@ -1462,12 +1465,20 @@ public final class FarmerManager {
             if (stand == null) {
                 boolean busy = interactionPosition(level, village.getGraph(), best.type,
                         best.target, farmer.blockPosition(), ordinaryFieldJob) != null;
-                skipTarget(best.target, busy, now);
+                skipTarget(best.site.id, best.target, busy, now);
                 noteSkipped(farmer, best.type, best.target, busy,
-                        best.site.cropField ? "" : ", notField site");
-                blockedStands.merge(best.site.id, 1, Integer::sum);
+                        best.site.cropField ? "" : ", notField site", now);
+                if (blockedStands.merge(best.site.id, 1, Integer::sum) == FarmerWorkPolicy.STAND_TRIES) {
+                    for (long spot : outOfReach.in(best.site.id)) {
+                        // One he can stand by again is not left out with the rest: ripe wheat waited behind bare plots for good.
+                        if (interactionPosition(level, village.getGraph(), JobType.HARVEST, BlockPos.of(spot),
+                                farmer.blockPosition(), true) != null) continue;
+                        retryAfter.merge(spot, now + UNREACHABLE_RETRY_TICKS, Math::max);
+                    }
+                }
                 continue;
             }
+            for (long spot : outOfReach.reached(best.site.id, best.target.asLong())) retryAfter.remove(spot);
             Job job = new Job(best.site.id, best.type, best.target.immutable(), stand,
                     best.fruitSpace, best.plantingItem, 0, ordinaryFieldJob,
                     now + RESERVATION_TICKS);
@@ -1485,11 +1496,12 @@ public final class FarmerManager {
     }
 
     /** Diary note for a target given up this request, with how far off it was. */
-    private void noteSkipped(NpcEntity farmer, JobType type, BlockPos target, boolean busy, String where) {
+    private void noteSkipped(NpcEntity farmer, JobType type, BlockPos target, boolean busy, String where, long now) {
         int distance = (int) Math.sqrt(target.distSqr(farmer.blockPosition()));
         note(farmer.getNpcId(), "FARM skipped " + type + " at " + target.toShortString()
                 + " (" + distance + " blocks away" + where + "): "
-                + (busy ? "every spot by it taken, retry in 2 s" : "no spot to stand by it, retry in 60 s"));
+                + (busy ? "every spot by it taken, retry in 2 s" : "no spot to stand by it, retry in "
+                + (retryAfter.getOrDefault(target.asLong(), 0L) - now) / 20 + " s"));
     }
 
     private void note(UUID farmerId, String line) {
@@ -1524,16 +1536,16 @@ public final class FarmerManager {
     /**
      * No stand for {@code target} this time. {@code busy}: only because other
      * farmers stand at every spot, so it is tried again in a moment; else it
-     * cannot be reached at all and waits the usual minute.
+     * cannot be reached at all and waits a minute, longer each time.
      */
-    private void skipTarget(BlockPos target, boolean busy, long now) {
+    private void skipTarget(UUID field, BlockPos target, boolean busy, long now) {
         if (busy) {
             retryAfter.put(target.asLong(), now + STAND_BUSY_RETRY_TICKS);
             return;
         }
         requestSawNoStand = true;
         recordFailure(target, now);
-        retryAfter.put(target.asLong(), now + UNREACHABLE_RETRY_TICKS);
+        retryAfter.put(target.asLong(), now + outOfReach.missed(field, target.asLong(), UNREACHABLE_RETRY_TICKS));
     }
 
     /**
@@ -1906,7 +1918,7 @@ public final class FarmerManager {
                             farmer.blockPosition(), target.onFarmland())
                     : FarmerPerennials.standFor(level, village.getGraph(), target.kind(),
                             target.pos(), farmer.blockPosition())) != null;
-            skipTarget(target.pos(), busy, now);
+            skipTarget(target.farmId(), target.pos(), busy, now);
             return null;
         }
         Job job = new Job(target.farmId(), JobType.BONEMEAL, target.pos().immutable(), stand, null,
@@ -3982,6 +3994,7 @@ public final class FarmerManager {
         lastMemoFullClearAt = Long.MIN_VALUE;
         failures.clear();
         retryAfter.clear();
+        outOfReach.clear();
         preferredFarm.clear();
         preferredPatch.clear();
         lastOnPatch.clear();
@@ -4585,7 +4598,7 @@ public final class FarmerManager {
                             Set<BlockPos> glowBerries, Set<BlockPos> wart, Set<BlockPos> bareWart,
                             Map<BlockPos, Direction> pods) {}
 
-    public AwayField awayField() {
+    public AwayField awayField(VillageManager village) {
         Set<BlockPos> tiles = new LinkedHashSet<>();
         Map<BlockPos, CropDefinition> crops = new HashMap<>();
         Map<BlockPos, BlockPos> fruitSpaces = new LinkedHashMap<>();
@@ -4604,6 +4617,10 @@ public final class FarmerManager {
             keptForFruit.addAll(site.fruitSpaces.values());
         }
         tiles.removeAll(keptForFruit);
+        // What the farmers leave alone when somebody is there: ground walled off since, and past the border.
+        for (FarmSite site : farms.values()) tiles.removeAll(site.walledOff);
+        AABB border = village.borderBounds();
+        if (border != null) tiles.removeIf(tile -> !inside(border, tile));
         // Plots a player wants empty; what stands on one all the same is cut like any other.
         tiles.removeIf(tile -> (waiting.contains(tile) || cropNotes.staysEmpty(tile.asLong()))
                 && farms.values().stream().noneMatch(site -> site.planted.contains(tile)));
@@ -4714,6 +4731,7 @@ public final class FarmerManager {
     private static final String TAG_WATER = "water";
     private static final String TAG_FRUITS = "fruits";
     private static final String TAG_EVER_FARMLAND = "everFarmland";
+    private static final String TAG_WALLED_OFF = "walledOff";
     private static final String TAG_FRUIT_STEMS = "fruitStems";
     private static final String TAG_FRUIT_SPACES = "fruitSpaces";
     private static final String TAG_INFERRED_CROPS = "inferredCrops";
@@ -5056,6 +5074,8 @@ public final class FarmerManager {
         tag.putLongArray(TAG_WATER, positions(site.water));
         tag.putLongArray(TAG_FRUITS, positions(site.fruitsSeen));
         tag.putLongArray(TAG_EVER_FARMLAND, positions(site.everFarmland));
+        // Known before the first look: the village may be left, or never seen, before there is one.
+        if (!site.walledOff.isEmpty()) tag.putLongArray(TAG_WALLED_OFF, positions(site.walledOff));
         tag.putLongArray(TAG_FRUIT_STEMS, positions(site.fruitSpaces.keySet()));
         tag.putLongArray(TAG_FRUIT_SPACES, positions(site.fruitSpaces.values()));
         tag.put(TAG_INFERRED_CROPS, writeCropTiles(site.inferredCrop));
@@ -5153,6 +5173,7 @@ public final class FarmerManager {
             site.fruits.add(BlockPos.of(pos));
         }
         for (long pos : tag.getLongArray(TAG_EVER_FARMLAND)) site.everFarmland.add(BlockPos.of(pos));
+        for (long pos : tag.getLongArray(TAG_WALLED_OFF)) site.walledOff.add(BlockPos.of(pos));
         long[] stems = tag.getLongArray(TAG_FRUIT_STEMS);
         long[] spaces = tag.getLongArray(TAG_FRUIT_SPACES);
         for (int i = 0; i < Math.min(stems.length, spaces.length); i++) {

@@ -129,7 +129,10 @@ final class FieldGuess {
             if (found == null) guess = of(field, order);
         }
         if (found == null) found = guess.stemRows();
-        if (found == null) found = guess.read(false);
+        if (found == null) {
+            found = guess.read(false);
+            guess.keepStemsApart(found);
+        }
         guess.keepRowsWhole(found);
         for (int i = 0; i < order.length; i++) answer[order[i]] = found[i];
         return answer;
@@ -331,46 +334,92 @@ final class FieldGuess {
     }
 
     /**
-     * One row of stems and nothing else has no pattern to copy, and the stems added beside it stood against it. It goes on
-     * as free row, stem row, free row; so do stems of which all stand on every second row already, as the farmers' own do
-     * once they are harvested.
+     * Rows of stems and nothing else: the stems added beside a row stood against it, and it has to go on as free row, stem
+     * row, free row. The farmers' own rows count as well once they are harvested.
      *
      * @return the answer for each spot, or null when the field is anything else
      */
     @Nullable
     private int[] stemRows() {
         for (int spot = 0; spot < size; spot++) if (given[spot] != 0 && given[spot] != crops - 1 && !isStem(spot)) return null;
-        int[] answer = stemRows(z, x, depth, width, minZ, minX, 0);
-        return answer != null ? answer : stemRows(x, z, width, depth, minX, minZ, 2);
+        int[] answer = stemRows(z, x, freeLines(z, depth, minZ, 0), width, minZ, minX);
+        return answer != null ? answer : stemRows(x, z, freeLines(x, width, minX, 2), depth, minX, minZ);
     }
 
-    /** @param side the side the next stem of a row stands on */
     @Nullable
-    private int[] stemRows(int[] row, int[] along, int rows, int length, int firstRow, int start, int side) {
-        boolean[] used = new boolean[rows];
-        int[] crop = new int[length];
-        boolean isRow = false;
-        int first = rows, last = -1;
+    private int[] stemRows(int[] row, int[] along, @Nullable boolean[] free, int length, int firstRow, int start) {
+        if (free == null) return null;
+        int[] crop = new int[length], answer = given.clone();
         for (int spot = 0; spot < size; spot++) {
             if (!isStem(spot)) continue;
-            int line = row[spot] - firstRow, place = along[spot] - start;
+            int place = along[spot] - start;
             if (crop[place] != 0 && crop[place] != given[spot]) return null;
             crop[place] = given[spot];
-            used[line] = true;
-            first = Math.min(first, line);
-            last = Math.max(last, line);
-            int next = next(spot, side);
-            isRow |= isStem(next) && isStem(next(next, side));
         }
-        if (!isRow) return null;
-        for (int line = first; line <= last; line++) if (used[line] != ((line - first) % 2 == 0)) return null;
-        int[] answer = given.clone();
         for (int spot = 0; spot < size; spot++) {
-            if (answer[spot] != 0) continue;
-            boolean free = (row[spot] - firstRow - first) % 2 != 0;
-            answer[spot] = free ? crops - 1 : nearest(crop, along[spot] - start);
+            if (answer[spot] == 0) answer[spot] = free[row[spot] - firstRow] ? crops - 1 : nearest(crop, along[spot] - start);
         }
         return named(answer);
+    }
+
+    /** With other crops in the field there is no one pattern to go on with, but no stem stands against a row of stems. */
+    private void keepStemsApart(int[] answer) {
+        int[] row = z;
+        int firstRow = minZ, along = 0;
+        boolean[] free = freeLines(z, depth, minZ, 0);
+        if (free == null) {
+            row = x;
+            firstRow = minX;
+            along = 2;
+            free = freeLines(x, width, minX, 2);
+        }
+        if (free == null) return;
+        boolean[] isStem = new boolean[crops], stands = new boolean[size];
+        for (int spot = 0; spot < size; spot++) if (isStem(spot)) isStem[given[spot]] = true;
+        for (int spot = 0; spot < size; spot++) stands[spot] = answer[spot] > 0 && isStem[answer[spot]];
+        for (int spot = 0; spot < size; spot++) {
+            if (given[spot] != 0 || !stands[spot] || !free[row[spot] - firstRow]) continue;
+            for (int side = 2 - along; side < 4 - along; side++) {
+                int beside = next(spot, side);
+                if (beside >= 0 ? stands[beside] : besideStem(spot, along, side) || besideStem(spot, along + 1, side)) answer[spot] = FRUIT;
+            }
+        }
+    }
+
+    /**
+     * Free row, stem row, free row, counted from the rows of stems there are; between two of them as many as fit with a free
+     * row on both sides.
+     *
+     * @param side the side the next stem of a row stands on
+     * @return null when the stems stand in no rows, or two of their rows touch: that is how the player wants them
+     */
+    @Nullable
+    private boolean[] freeLines(int[] row, int rows, int firstRow, int side) {
+        int[] stems = new int[rows], pairs = new int[rows];
+        boolean isRow = false;
+        for (int spot = 0; spot < size; spot++) {
+            if (!isStem(spot)) continue;
+            int line = row[spot] - firstRow, next = next(spot, side);
+            stems[line]++;
+            if (isStem(next)) pairs[line]++;
+            isRow |= isStem(next) && isStem(next(next, side));
+        }
+        for (int line = 0; line < rows; line++) {
+            isRow |= stems[line] > 2 && 2 * pairs[line] >= stems[line]; // broken by water
+            if (line > 0 && stems[line] > 0 && stems[line - 1] > 0) return null;
+        }
+        if (!isRow) return null;
+        boolean[] free = new boolean[rows];
+        int before = -1;
+        for (int line = 0; line < rows; line++) {
+            if (stems[line] == 0) continue;
+            for (int between = line - 1; between > before; between--) {
+                free[between] = before < 0 ? (line - between) % 2 != 0 : (between - before) % 2 != 0 || line - between < 2;
+            }
+            before = line;
+        }
+        for (int line = before + 1; line < rows; line++) free[line] = (line - before) % 2 != 0;
+        return free;
     }
 
     private static int nearest(int[] crop, int place) {

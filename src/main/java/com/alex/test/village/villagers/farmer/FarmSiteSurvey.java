@@ -585,17 +585,56 @@ final class FarmSiteSurvey {
             addReachableTiles(reading, fieldWater);
             // Only new ground needs a way over soil to the water. Where a crop stood it goes back: on a dry plot, one that
             // drinks from the cane's water, one behind a path. A harvest leaves dirt, and such a plot stayed dirt for good.
+            // But a fence or a wall says the player wants it for something else: a pen, a shed, a house. Not where the plot
+            // still lies against a living one: then the wall is round the water, or the field is in a greenhouse.
+            Map<BlockPos, Set<BlockPos>> openFootprints = new HashMap<>();
             for (BlockPos tile : reading.candidateTillable) {
-                if (!found.hydration.contains(tile) || reading.noted(tile) != null) found.tillable.add(tile);
+                if (found.tillable.contains(tile)) continue;
+                boolean wet = found.hydration.contains(tile);
+                if (wet && reading.noted(tile) == null) continue;
+                if (!isBesidePlot(tile)
+                        && (isFloor(reading.buildingsNear(), tile) || wet && !isOpenToWater(tile, openFootprints))) {
+                    found.walledOff.add(tile);
+                } else {
+                    found.tillable.add(tile);
+                }
             }
             if (!stackRow.isEmpty()) {
                 for (BlockPos feet : found.hydration) {
                     if (found.planted.contains(feet) || found.plantNotes.staysEmpty(feet.asLong())) continue;
                     CropDefinition match = matchingStackDefinition(level, feet);
-                    if (match != null && !village.keepsClear(feet)) found.stackPlantable.put(feet.immutable(), match);
+                    if (match != null && reading.inBorder(feet) && !village.keepsClear(feet)) {
+                        found.stackPlantable.put(feet.immutable(), match);
+                    }
                 }
                 found.tillable.removeAll(found.stackPlantable.keySet());
             }
+        }
+
+        private boolean isBesidePlot(BlockPos tile) {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    BlockPos beside = tile.offset(x, 0, z);
+                    if (found.planted.contains(beside) || found.tilled.contains(beside)) return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Whether nothing standing is between {@code tile} and some water it drinks from. A path lies flat, and beds that
+         * touch at a corner only are open to each other: a closed ring of walls is closed at its corners too.
+         */
+        private boolean isOpenToWater(BlockPos tile, Map<BlockPos, Set<BlockPos>> openFootprints) {
+            for (int[] spot : WATER_NEAREST_FIRST) {
+                for (int y = tile.getY() - 1; y <= tile.getY(); y++) {
+                    BlockPos source = new BlockPos(tile.getX() + spot[0], y, tile.getZ() + spot[1]);
+                    if (found.water.contains(source)
+                            && openFootprints.computeIfAbsent(source, key -> openFootprint(level, key, true))
+                                    .contains(new BlockPos(tile.getX(), y, tile.getZ()))) return true;
+                }
+            }
+            return false;
         }
 
         private void rememberCrops() {
@@ -778,7 +817,7 @@ final class FarmSiteSurvey {
                 if (!water.contains(source)) continue;
                 boolean forStack = stackWater.contains(source);
                 if ((spot[2] < nearest || forStack)
-                        && openFootprints.computeIfAbsent(source, key -> openFootprint(level, key))
+                        && openFootprints.computeIfAbsent(source, key -> openFootprint(level, key, false))
                                 .contains(new BlockPos(tile.getX(), y, tile.getZ()))) {
                     if (forStack) return true;
                     nearest = spot[2];
@@ -790,19 +829,20 @@ final class FarmSiteSurvey {
 
     /**
      * Columns of {@code water}'s 9x9 hydration footprint reachable from it
-     * without crossing a divider, keyed at the water's own Y. Straight steps
-     * only, so two diagonal blocks still close a corner. An unloaded column
-     * is not read and never blocks.
+     * without crossing a divider, keyed at the water's own Y. Without
+     * {@code corners} straight steps only, so two diagonal blocks still close
+     * a corner. An unloaded column is not read and never blocks.
      */
-    private static Set<BlockPos> openFootprint(ServerLevel level, BlockPos water) {
+    private static Set<BlockPos> openFootprint(ServerLevel level, BlockPos water, boolean corners) {
         Set<BlockPos> reached = new HashSet<>();
         ArrayDeque<BlockPos> queue = new ArrayDeque<>();
         reached.add(water.immutable());
         queue.add(water.immutable());
         while (!queue.isEmpty()) {
             BlockPos current = queue.removeFirst();
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos next = current.relative(direction);
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                if (!corners && dx != 0 && dz != 0) continue;
+                BlockPos next = current.offset(dx, 0, dz);
                 if (Math.abs(next.getX() - water.getX()) > 4 || Math.abs(next.getZ() - water.getZ()) > 4
                         || reached.contains(next)) continue;
                 if (level.hasChunkAt(next) && isDividerColumn(level, next)) continue;
@@ -937,6 +977,14 @@ final class FarmSiteSurvey {
         if (noted != null && !(noted.maturity() instanceof CropMaturity.AttachedFruit)) {
             reading.site.lastGrown.put(feet.immutable(), noted);
         }
+    }
+
+    /** Whether {@code feet} is inside a room of the village and no part of what the building itself grows. */
+    static boolean isFloor(Collection<Building> buildings, BlockPos feet) {
+        for (Building building : buildings) {
+            if (building.isInRoom(feet) && !building.getFunctionalBlocks().contains(feet)) return true;
+        }
+        return false;
     }
 
     private static boolean isProtected(Reading reading, BlockPos feet) {
@@ -1241,7 +1289,7 @@ final class FarmSiteSurvey {
                                                FieldNumbers plotOf, boolean planning) {
         if (candidate == null || !isHorizontalNeighbour(stem, candidate)
                 || claimed.contains(candidate) || reservedStems.contains(candidate)
-                || !leavesRoom(site, stem, candidate)
+                || !leavesRoom(site, candidate)
                 || !level.getBlockState(candidate).isAir()) return false;
         int stemPlot = plotAt(plotOf, stem), candidatePlot = plotAt(plotOf, candidate);
         if (stemPlot != 0 && candidatePlot != 0 && stemPlot != candidatePlot) return false;
@@ -1251,20 +1299,14 @@ final class FarmSiteSurvey {
     }
 
     /**
-     * Whether what belongs on {@code tile} lets a fruit of {@code stem} lie there. Where the player had a stem, only that stem
-     * goes: the one beside it took the gap for its fruit, and a lost stem never came back. And no stem the farmers thought of
-     * themselves takes a place of the player's: theirs beside old wheat kept the harvested plots empty for good.
+     * Whether what belongs on {@code tile} lets a fruit lie there: never where a plant of the player's stood. A stem took the
+     * gap of a lost one beside it, or the harvested wheat, and that plant never came back.
      */
-    private static boolean leavesRoom(FarmSite site, BlockPos stem, BlockPos tile) {
+    private static boolean leavesRoom(FarmSite site, BlockPos tile) {
         return switch (site.notes.roomForFruit(tile.asLong())) {
             case FREE -> true;
             case NONE -> false;
-            case LAST -> {
-                if (!site.notes.stoodHere(tile.asLong())) yield true;
-                if (!site.notes.stoodHere(stem.asLong())) yield false;
-                CropDefinition crop = cropById(site.notes.get(tile.asLong()).crop());
-                yield crop == null || !(crop.maturity() instanceof CropMaturity.AttachedFruit);
-            }
+            case LAST -> !site.notes.stoodHere(tile.asLong());
         };
     }
 

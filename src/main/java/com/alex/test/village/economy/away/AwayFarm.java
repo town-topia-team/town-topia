@@ -145,7 +145,7 @@ public final class AwayFarm {
     static AwayFarm read(ServerLevel level, VillageManager mgr, List<AwayVillager> villagers) {
         AwayFarm farm = new AwayFarm(level);
         mgr.farmers().settleVisits(level, mgr);
-        FarmerManager.AwayField field = mgr.farmers().awayField();
+        FarmerManager.AwayField field = mgr.farmers().awayField(mgr);
         for (BlockPos pos : field.tiles()) farm.readPlot(pos, field.crops());
         for (Plot plot : farm.plots) {
             if (plot.state.getBlock() instanceof StemBlock || plot.state.getBlock() instanceof AttachedStemBlock) {
