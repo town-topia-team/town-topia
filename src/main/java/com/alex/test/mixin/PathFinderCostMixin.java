@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Set;
 
-/** Times Minecraft's path searches for the {@code [ServerCost]} log; one flag check while it is off. */
+/** Times Minecraft's path searches for the {@code [ServerCost]} log (one flag check while it is off), and counts those of our own bodies ({@link com.alex.test.village.MinecraftPathWatch}). */
 @Mixin(PathFinder.class)
 public abstract class PathFinderCostMixin {
 
@@ -24,6 +24,7 @@ public abstract class PathFinderCostMixin {
     private void dynamicvillages$costStart(PathNavigationRegion region, Mob mob, Set<BlockPos> targets,
             float maxRange, int accuracy, float searchDepthMultiplier, CallbackInfoReturnable<Path> cir) {
         if (ServerCostLog.measuring && !mob.level().isClientSide()) ServerCostLog.pathStart();
+        if (!mob.level().isClientSide()) com.alex.test.village.MinecraftPathWatch.searched(mob);
     }
 
     @Inject(method = FIND_PATH, at = @At("RETURN"), require = 0)
