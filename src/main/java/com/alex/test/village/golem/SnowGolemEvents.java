@@ -84,7 +84,11 @@ public final class SnowGolemEvents {
     @SubscribeEvent
     public static void onTick(EntityTickEvent.Post event) {
         if (event.getEntity().getType() == EntityType.SNOW_GOLEM && event.getEntity().level() instanceof ServerLevel level
-                && event.getEntity().isAlive() && VillageSnowGolem.isOurs(event.getEntity())) VillageSnowGolem.of((SnowGolem) event.getEntity()).trail().tick(level);
+                && event.getEntity().isAlive() && VillageSnowGolem.isOurs(event.getEntity())) {
+            VillageSnowGolem own = VillageSnowGolem.of((SnowGolem) event.getEntity());
+            own.home().keepInside();
+            own.trail().tick(level);
+        }
     }
 
     @SubscribeEvent

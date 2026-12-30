@@ -13,13 +13,14 @@ import javax.annotation.Nullable;
 import java.util.Comparator;
 
 /**
- * The one it is after cannot be got at (on a roof, over the water, behind a fence): five seconds on one spot, and it turns to another one it can get at,
+ * The one it is after cannot be got at (on a roof, over the water, behind a fence): five seconds round one spot, and it turns to another one it can get at,
  * if there is any (golem walking, round 6). It only looks on and sets the target; the fighting is done elsewhere.
  */
 final class GolemOtherFoeGoal extends Goal {
 
     private static final int LOOKS_EVERY = 20, PATIENCE = 5, MOST_TRIED = 4, LEAVES_FOR = 300;
-    private static final double LOOKS_FOR = 20;
+    /** Less than the 16 blocks past which Minecraft forgets a target. */
+    private static final double LOOKS_FOR = 15, SHUFFLES = 2.5;
 
     private final AbstractGolem golem;
     private Vec3 stoodAt = Vec3.ZERO;
@@ -34,14 +35,14 @@ final class GolemOtherFoeGoal extends Goal {
     public boolean canUse() {
         if ((golem.tickCount + golem.getId()) % LOOKS_EVERY != 0) return false;
         LivingEntity target = golem.getTarget();
-        if (!WalkFeel.golemNoWay || target == null || !target.isAlive() || golem.isLeashed() || hasIt(target) || golem.position().distanceToSqr(stoodAt) > 1) {
+        if (!WalkFeel.golemNoWay || target == null || !target.isAlive() || golem.isLeashed() || hasIt(target) || golem.position().distanceToSqr(stoodAt) > SHUFFLES * SHUFFLES) {
             stoodAt = golem.position();
             looks = 0;
             return false;
         }
         if (++looks < PATIENCE) return false;
         looks = 0;
-        golem.level().getEntitiesOfClass(LivingEntity.class, golem.getBoundingBox().inflate(LOOKS_FOR, 6, LOOKS_FOR), one -> one != target && GolemFightGoal.isFoe(golem, null, one)).stream()
+        golem.level().getEntitiesOfClass(LivingEntity.class, golem.getBoundingBox().inflate(LOOKS_FOR, 6, LOOKS_FOR), one -> one != target && golem.distanceToSqr(one) < LOOKS_FOR * LOOKS_FOR && GolemFightGoal.isFoe(golem, null, one)).stream()
                 .sorted(Comparator.comparingDouble(golem::distanceToSqr)).limit(MOST_TRIED).filter(this::canGet).findFirst().ifPresent(other -> {
                     leaves = target;
                     leavesUntil = golem.tickCount + LEAVES_FOR;

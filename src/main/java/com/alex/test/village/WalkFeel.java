@@ -335,6 +335,12 @@ public final class WalkFeel {
      * Off: Minecraft's pathfinder there, as before.
      */
     public static volatile boolean golemField = true;
+
+    /**
+     * Golems keep to their village as villagers do (12-28, {@link InsideBorder}): none walks or chases over the border, and one that is outside all the
+     * same is put back on the nearest tile inside. Off: it walks home, and forgets its village over 48 blocks away.
+     */
+    public static volatile boolean golemBorder = true;
     /**
      * Raider bug list 8 (10-19): the kidnapped villager is led at its captor's pace (the captor's
      * speed against its own, a little quicker when over 4 blocks behind, never over a run) and gets
@@ -850,6 +856,7 @@ public final class WalkFeel {
         if (golemChase) on.append(" golemchase");
         if (golemNoWay) on.append(" golemnoway");
         if (golemField) on.append(" golemfield");
+        if (golemBorder) on.append(" golemborder");
         if (captivePace) on.append(" captivepace");
         if (raidReplan) on.append(" raidreplan");
         if (raidNear) on.append(" raidnear");

@@ -118,10 +118,10 @@ record GolemDoorWay(BlockPos door, @Nullable BlockPos otherLeaf, Direction into,
         return !level.getEntitiesOfClass(IronGolem.class, new AABB(middle, inside).inflate(0.6, 0, 0.6).expandTowards(0, 1.9, 0), e -> e != golem && e.isAlive()).isEmpty();
     }
 
-    /** Nobody in the doorway. {@code foe}: somebody it does not wait for, or null. */
-    boolean clear(ServerLevel level, IronGolem golem, @Nullable LivingEntity foe) {
+    /** Nobody in the doorway. {@code foe}: somebody it does not wait for, or null. {@code pastVillagers}: it has waited long enough for those. */
+    boolean clear(ServerLevel level, IronGolem golem, @Nullable LivingEntity foe, boolean pastVillagers) {
         AABB way = new AABB(outside, inside).inflate(0.45, 0, 0.45).expandTowards(0, 1.9, 0);
-        return level.getEntitiesOfClass(LivingEntity.class, way, e -> e != golem && e != foe && e.isAlive() && !e.isSpectator()).isEmpty();
+        return level.getEntitiesOfClass(LivingEntity.class, way, e -> e != golem && e != foe && !(pastVillagers && e instanceof com.alex.test.entity.NpcEntity) && e.isAlive() && !e.isSpectator()).isEmpty();
     }
 
     void open(ServerLevel level, IronGolem golem) {

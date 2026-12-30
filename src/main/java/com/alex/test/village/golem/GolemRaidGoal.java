@@ -1,5 +1,6 @@
 package com.alex.test.village.golem;
 
+import com.alex.test.village.WalkFeel;
 import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.golem.walk.GolemNavigation;
@@ -65,7 +66,7 @@ final class GolemRaidGoal extends Goal {
                 one -> one instanceof Enemy && one.isAlive() && village.contains(one.blockPosition()));
         for (LivingEntity one : known) {
             // Minecraft's golems leave creepers alone.
-            if (!(one instanceof Enemy) || one instanceof Creeper || !golem.canAttack(one)) continue;
+            if (!(one instanceof Enemy) || one instanceof Creeper || !golem.canAttack(one) || isOver(one)) continue;
             if (best == null || golem.distanceToSqr(one) < golem.distanceToSqr(best)) best = one;
         }
         return best;
@@ -83,7 +84,13 @@ final class GolemRaidGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return monster != null && monster.isAlive() && golem.getTarget() == null && ticks < 1200 && !golem.isLeashed();
+        return monster != null && monster.isAlive() && golem.getTarget() == null && ticks < 1200 && !golem.isLeashed() && !isOver(monster);
+    }
+
+    /** Out of the village: nobody is followed there. */
+    private boolean isOver(LivingEntity one) {
+        VillageManager village = WalkFeel.golemBorder ? home.get() : null;
+        return village != null && !village.contains(one.blockPosition());
     }
 
     @Override

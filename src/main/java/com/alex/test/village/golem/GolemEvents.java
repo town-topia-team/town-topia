@@ -87,7 +87,7 @@ public final class GolemEvents {
             // Minecraft's own two again, the second without the foe it has just given up.
             golem.targetSelector.getAvailableGoals().stream().filter(w -> w.getPriority() == 3 && w.getGoal().getClass() == NearestAttackableTargetGoal.class).map(WrappedGoal::getGoal).toList().forEach(golem.targetSelector::removeGoal);
             golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Player.class, 10, true, false, golem::isAngryAt));
-            golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Mob.class, 5, false, false, one -> one instanceof Enemy && !(one instanceof Creeper) && !other.leaves(one)));
+            golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Mob.class, 5, false, false, one -> one instanceof Enemy && !(one instanceof Creeper) && !other.leaves(one) && home.mayChase(one)));
         }
         if (stroll != null) {
             golem.goalSelector.removeGoal(stroll.getGoal());
@@ -103,6 +103,7 @@ public final class GolemEvents {
 
     @SubscribeEvent
     public static void onTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
+        if (event.getEntity() instanceof IronGolem one && !one.level().isClientSide()) VillageGolem.of(one).home().keepInside();
         if (event.getEntity() instanceof IronGolem golem && golem.level() instanceof ServerLevel level && VillageGolem.isIronGolem(golem)) {
             VillageGolem.of(golem).bellTick(level);
             VillageGolem.of(golem).growTick();

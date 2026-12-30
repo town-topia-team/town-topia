@@ -48,7 +48,8 @@ final class GolemMendGoal extends Goal {
     private Step step = Step.WALK;
     @Nullable private MendPlace place;
     @Nullable private GolemDoorCrossing crossing;
-    private int ticks, nextAt, askedAgainAt;
+    private int ticks, nextAt, askedAgainAt, nearerAt;
+    private double nearest;
     private float healthBefore;
     /** The player called it: then it waits for all of its health. */
     private boolean asked;
@@ -114,6 +115,8 @@ final class GolemMendGoal extends Goal {
     private void next(Step now) {
         step = now;
         ticks = 0;
+        nearest = Double.MAX_VALUE;
+        nearerAt = 0;
         wide.drop();
         golem.getNavigation().stop();
     }
@@ -228,7 +231,12 @@ final class GolemMendGoal extends Goal {
     private boolean walk(Vec3 to) {
         double dx = to.x - golem.getX(), dz = to.z - golem.getZ(), off = dx * dx + dz * dz;
         if (off < 1.0 && Math.abs(golem.getY() - to.y) < 0.8) return true;
-        if (ticks > WALK_TICKS) {
+        // It limps: only when it has got no nearer for that long, or one from the far side of the village never arrives.
+        if (off < nearest - 1) {
+            nearest = off;
+            nearerAt = ticks;
+        }
+        if (ticks - nearerAt > WALK_TICKS) {
             giveUp(RETRY);
             return false;
         }

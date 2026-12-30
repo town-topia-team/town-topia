@@ -438,6 +438,10 @@ public final class VillageGolem {
         return golem.hasData(STATE) && golem.getData(STATE).small;
     }
 
+    boolean isInADoorway() {
+        return small || passing != null;
+    }
+
     boolean isSmall() {
         return small;
     }

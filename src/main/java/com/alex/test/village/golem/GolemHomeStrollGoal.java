@@ -45,7 +45,7 @@ final class GolemHomeStrollGoal extends Goal {
             return vanilla.canUse();
         }
         usingVanilla = false;
-        if (golem.isVehicle() || golem.getRandom().nextInt(reducedTickDelay(INTERVAL)) != 0) return false;
+        if (golem.isVehicle() || golem.isPassenger() || golem.getRandom().nextInt(reducedTickDelay(INTERVAL)) != 0) return false;
         target = spotInside(village);
         return target != null;
     }

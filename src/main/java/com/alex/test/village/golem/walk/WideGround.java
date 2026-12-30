@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -163,10 +164,15 @@ public final class WideGround {
 
     /** A golem got stuck there: read it again at once, whatever the map says. */
     void reread(BlockPos at) {
-        long key = WidePatch.key(at.getX() >> 4, at.getZ() >> 4);
-        if (listed.add(key)) toRead.add(key);
-        else if (toRead.remove(key)) toRead.add(key);
+        // What stops it may stand over the edge of the next chunk.
+        for (int cx = at.getX() - NEXT_TO_IT >> 4; cx <= at.getX() + NEXT_TO_IT >> 4; cx++) for (int cz = at.getZ() - NEXT_TO_IT >> 4; cz <= at.getZ() + NEXT_TO_IT >> 4; cz++) {
+            long key = WidePatch.key(cx, cz);
+                if (listed.add(key)) toRead.add(key);
+                else if (toRead.remove(key)) toRead.add(key);
+        }
     }
+
+    private static final int NEXT_TO_IT = 3;
 
     // ---- reading ----------------------------------------------------------------------------------------------------
 
@@ -265,7 +271,7 @@ public final class WideGround {
             BlockState state = chunk.getBlockState(pos.set(x, y, z));
             if (state.isAir()) continue;
             if (y > from && (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock || state.getBlock() instanceof TrapDoorBlock && !lies(state, y, floor))
-                    || y > from && (state.getFluidState().is(FluidTags.LAVA) || NavGraph.isHazard(state))) return Math.max(0, y - floor);
+                    || y > from && (state.getFluidState().is(FluidTags.LAVA) || NavGraph.isHazard(state) || hurtsOrHolds(state))) return Math.max(0, y - floor);
             VoxelShape shape = state.getCollisionShape(level, pos, CollisionContext.empty());
             if (shape.isEmpty()) continue;
             double least = Double.MAX_VALUE;
@@ -275,6 +281,11 @@ public final class WideGround {
             if (least < Double.MAX_VALUE) return Math.min(least, most);
         }
         return most;
+    }
+
+    /** Nothing a body has to go round by the map of tiles, but this one would stand in it with one side. */
+    private static boolean hurtsOrHolds(BlockState state) {
+        return state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.POWDER_SNOW);
     }
 
     /** A shut trapdoor that is the floor itself. */

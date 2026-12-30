@@ -21,6 +21,8 @@ final class GolemDoorCrossing {
 
     private static final float HURRY = 1.6F;
     private static final int WAITS_FOR_PEOPLE = 160;
+    /** On its way out it waits this long for a villager who stands in the doorway (they do not move for anybody), then passes them as villagers pass each other. */
+    private static final int VILLAGERS_HURRY = 20, VILLAGERS = 100;
     private static final float BUMPS_ITS_HEAD = 0.2F;
     /** Blocks a tick to and from the spot where the move begins, and the longest that may take. */
     private static final double SHUFFLE = 0.07;
@@ -85,7 +87,7 @@ final class GolemDoorCrossing {
         switch (state) {
             case WAITING -> {
                 boolean there = shuffle(from);
-                if (ticks >= 6 && there && way.clear(level, golem, pace > 1 ? golem.getTarget() : null) && way.isOpen(level)) {
+                if (ticks >= 6 && there && way.clear(level, golem, pace > 1 ? golem.getTarget() : null, !goingIn && ticks > (pace > 1 ? VILLAGERS_HURRY : VILLAGERS)) && way.isOpen(level)) {
                     own.beginCrossing(way);
                     if (!GolemDoorWay.fits(level, start)) own.setSmall(true);          // something stands beside the door: only on the way out
                     next(State.STEPPING_UP);

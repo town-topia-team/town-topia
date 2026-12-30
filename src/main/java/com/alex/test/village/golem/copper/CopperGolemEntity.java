@@ -230,6 +230,7 @@ public class CopperGolemEntity extends AbstractGolem implements GeoEntity, Small
     public void tick() {
         super.tick();
         if (level().isClientSide() || !isAlive()) return;
+        if (home != null) home.keepInside();
         if (seenToUntil != 0 && level().getGameTime() > seenToUntil) leaveOnTheSpot();
         if (move() != CopperMove.NONE) sound(move(), moveAge());
         // Not under the Sculptor's hands.

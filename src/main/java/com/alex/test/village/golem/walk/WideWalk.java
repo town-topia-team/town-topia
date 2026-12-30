@@ -298,7 +298,8 @@ final class WideWalk {
         long now = golem.level().getGameTime();
         avoid.values().removeIf((long until) -> until < now);
         if (back == null || backFor % 40 == 0) {
-            WideNet.Place near = net.nearest(golem.getX(), golem.getY(), golem.getZ(), backOn(golem), golem.isInWater() ? BACK_ASHORE : BACK_ON_Y, p -> !avoid.containsKey(WideNet.spot(p.id())));
+            WideNet.Place near = net.nearest(golem.getX(), golem.getY(), golem.getZ(), backOn(golem), golem.isInWater() ? BACK_ASHORE : BACK_ON_Y, p -> !avoid.containsKey(WideNet.spot(p.id()))
+                    && !GolemNavigation.crossesLava(golem, new Vec3(p.middleX(), p.stand(), p.middleZ())));
             if (near == null) return ++backFor > 200 ? Status.NO_WAY : Status.GOING;
             if (back != null && backFor > 0) avoid.put(WideNet.spot(near.id()), golem.level().getGameTime() + 200);
             back = new Vec3(near.middleX(), near.stand(), near.middleZ());
@@ -329,6 +330,7 @@ final class WideWalk {
         goal = null;
         end = null;
         back = null;
+        planNet = null;
         partly = elsewhere = straight = false;
         stuck = waits = letsPass = letPassed = backFor = 0;
         plannedAt = Long.MIN_VALUE / 2;

@@ -38,6 +38,7 @@ public final class FieldMap {
     /** Where the golem stood it was begun for. */
     private BlockPos begunFor;
     private long madeAt, askedAt, triesAt;
+    private boolean begunDry;
 
     private FieldMap(BlockPos golem, int chunks) {
         this.chunks = chunks;
@@ -65,17 +66,19 @@ public final class FieldMap {
         long now = level.getGameTime();
         List<FieldMap> maps = ALL.computeIfAbsent(level, l -> new ArrayList<>());
         FieldMap found = null;
-        int near = level.getFluidState(golem).isEmpty() ? BESIDE : ASHORE;
+        // A swimmer bobs right out of the water: what is under it counts as well.
+        int near = level.getFluidState(golem).isEmpty() && level.getFluidState(golem.below()).isEmpty() ? BESIDE : ASHORE;
         // A map holds only the ground that joins where it was begun: one from over the river does not know this side.
         for (FieldMap one : maps) if (one.isWellInside(golem) && (found == null || found.graph == null)
                 && (one.graph == null ? one.begunFor.closerThan(golem, SAME_GROUND) : one.graph.nearestRoutable(golem, near, near) != null)) found = one;
-        // One was made from right here and has nothing here: there is nothing (in the middle of a lake).
-        if (found == null) for (FieldMap one : maps) if (one.isWellInside(golem) && one.begunFor.closerThan(golem, SAME_GROUND)) found = one;
+        // One was made from right here and has nothing here: there is nothing (in the middle of a lake). One begun in the water may be of the other bank, though.
+        if (found == null) for (FieldMap one : maps) if (one.isWellInside(golem) && one.begunFor.closerThan(golem, SAME_GROUND) && (one.begunDry || near == ASHORE)) found = one;
         if (found != null) {
             found.askedAt = now;
             if (found.graph == null && found.making == null) {
                 found.setOrigin(golem.immutable());
                 found.begunFor = found.origin;
+                found.begunDry = near == BESIDE;
             }
             return found.graph;
         }
@@ -89,6 +92,7 @@ public final class FieldMap {
         }
         found = new FieldMap(golem.immutable(), chunks);
         found.askedAt = found.triesAt = now;
+        found.begunDry = near == BESIDE;
         maps.add(found);
         return null;
     }
@@ -114,10 +118,17 @@ public final class FieldMap {
         long began = System.nanoTime();
         for (Iterator<FieldMap> all = maps.iterator(); all.hasNext(); ) {
             FieldMap one = all.next();
-            if (now - one.askedAt > KEPT) all.remove();
+            if (now - one.askedAt > KEPT || isKnownBy(maps, one)) all.remove();
             else if (System.nanoTime() - began < NANOS_A_TICK) one.make(level, now, began);
         }
         nanos += System.nanoTime() - began;
+    }
+
+    /** Many golems went out together, each asked for one: another has been made meanwhile that knows its ground. */
+    private static boolean isKnownBy(List<FieldMap> maps, FieldMap one) {
+        if (one.graph != null || one.making != null) return false;
+        for (FieldMap other : maps) if (other.graph != null && other.isWellInside(one.begunFor) && other.graph.nearestRoutable(one.begunFor, BESIDE, BESIDE) != null) return true;
+        return false;
     }
 
     private void make(ServerLevel level, long now, long began) {
