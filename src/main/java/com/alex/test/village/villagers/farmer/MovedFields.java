@@ -27,10 +27,6 @@ final class MovedFields {
 
     /** Touching plots a player hoed; {@code whole} false when the bed goes on over older ground. */
     private record Bed(Set<Long> plots, boolean whole) {
-        int off(TakenAway field) {
-            return Math.abs(field.crops().size() - plots.size());
-        }
-
         /** Big enough to be the whole field made again; a few plots are only the beginning, or a slip. */
         boolean isLike(TakenAway field) {
             return 4 * plots.size() >= field.crops().size();
@@ -46,7 +42,26 @@ final class MovedFields {
         }
     }
 
-    private record Match(TakenAway field, Bed bed) {}
+    /**
+     * @param back whether the field lies on its own spot again: then it has not gone to another bed
+     * @param off  how far the bed is from the size of what was dug up
+     */
+    private record Match(TakenAway field, Bed bed, boolean back, int off) {
+        static Match of(TakenAway field, Bed bed, int dug) {
+            int again = 0;
+            for (long spot : bed.plots) if (field.crops().containsKey(spot)) again++;
+            return new Match(field, bed, 4 * again >= 3 * dug, Math.abs(dug - bed.plots.size()));
+        }
+    }
+
+    /** How many plots of the field a player took away: the others still lie there and were not hoed again. */
+    private static int dug(TakenAway field, CropNotes notes, PlayerVisits.Ground ground) {
+        int dug = 0;
+        for (long spot : field.crops().keySet()) {
+            if (notes.hoedAt(spot) != CropNotes.LONG_AGO || ground.lies(spot) != PlayerVisits.Lies.PLOT) dug++;
+        }
+        return dug;
+    }
 
     /** @return the spots whose note changed */
     static Set<Long> lay(CropNotes notes, PlayerVisits.Ground ground, long now) {
@@ -72,13 +87,14 @@ final class MovedFields {
                 break;
             }
         }
-        // The others go where the size fits best, the newest first on a tie.
+        // The others go back to their own spot, or else where the size fits best, the newest first on a tie.
         Collections.reverse(fields);
         List<Match> matches = new ArrayList<>();
-        for (TakenAway field : fields) for (Bed bed : beds) {
-            if (!bed.isInUse(field, notes)) matches.add(new Match(field, bed));
+        for (TakenAway field : fields) {
+            int dug = dug(field, notes, ground);
+            for (Bed bed : beds) if (!bed.isInUse(field, notes)) matches.add(Match.of(field, bed, dug));
         }
-        matches.sort(Comparator.comparingInt(match -> match.bed.off(match.field)));
+        matches.sort(Comparator.comparing((Match match) -> !match.back).thenComparingInt(Match::off));
         while (!matches.isEmpty()) {
             Match match = matches.remove(0);
             if (!lay(match.field, match.bed, notes, changed)) continue;

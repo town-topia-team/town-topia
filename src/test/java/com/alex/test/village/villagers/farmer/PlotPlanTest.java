@@ -156,6 +156,30 @@ class PlotPlanTest {
         assertNull(plan.at(spot(2, 1)));
     }
 
+    /** Rows 0 and 2 are melons with a strip of grass between, the rest is soil. Ripe fruit covers a strip for days. */
+    @Test
+    void ripeFruitOnAStripOfGrassDoesNotHideTheFreeRow() {
+        field(0, 0, 8, 1);
+        field(0, 2, 8, 1);
+        for (int x = 0; x < 8; x++) {
+            notes.planted(spot(x, 0), "melon");
+            notes.planted(spot(x, 2), "melon");
+            soil.add(spot(x, 1));
+            for (int z = 3; z < 7; z++) soil.add(spot(x, z));
+        }
+        PlotPlan open = plan();
+        for (int x = 0; x < 8; x++) {
+            soil.remove(spot(x, 1));
+            fruits.add(spot(x, 1));
+        }
+        PlotPlan ripe = plan();
+        for (PlotPlan plan : List.of(open, ripe)) for (int x = 0; x < 8; x++) {
+            assertTrue(plan.staysFree(spot(x, 3)));
+            assertEquals("melon", plan.at(spot(x, 4)));
+            assertTrue(plan.staysFree(spot(x, 5)));
+        }
+    }
+
     @Test
     void theSameFieldIsNotWorkedOutAgain() {
         field(0, 0, 5, 5);

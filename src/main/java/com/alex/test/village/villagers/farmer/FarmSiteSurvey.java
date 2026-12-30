@@ -12,6 +12,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.AttachedStemBlock;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BushBlock;
@@ -20,6 +21,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.FarmlandWaterManager;
 
 import javax.annotation.Nullable;
@@ -119,7 +121,12 @@ final class FarmSiteSurvey {
     /** Sugar-cane-style spot check, generalized to any {@code NearWater} crop definition. */
     @Nullable
     static CropDefinition matchingStackDefinition(ServerLevel level, BlockPos feet) {
-        if (!level.getBlockState(feet).isAir()) return null;
+        return level.getBlockState(feet).isAir() ? stackGround(level, feet) : null;
+    }
+
+    /** The stacked crop farmers plant on this ground by the water, whatever stands on it now, or null. */
+    @Nullable
+    static CropDefinition stackGround(ServerLevel level, BlockPos feet) {
         BlockPos ground = feet.below();
         Block groundBlock = level.getBlockState(ground).getBlock();
         for (CropDefinition definition : CropDefinitionRegistry.all()) {
@@ -130,6 +137,14 @@ final class FarmSiteSurvey {
             }
         }
         return null;
+    }
+
+    /** Whether cane belongs on this empty spot and could still grow there. */
+    static boolean keepsStack(ServerLevel level, CropNotes plantNotes, BlockPos feet) {
+        CropNotes.Note note = plantNotes.get(feet.asLong());
+        if (note == null || note.leavesEmpty()) return false;
+        CropDefinition fits = matchingStackDefinition(level, feet);
+        return fits != null && fits.id().toString().equals(note.crop());
     }
 
     static boolean isHorizontalNeighbour(BlockPos first, BlockPos second) {
@@ -262,6 +277,7 @@ final class FarmSiteSurvey {
         /** Tiles seen to be field ground with nothing in the way (see {@link #isOpenFieldGround}). */
         final FieldBox open;
         @Nullable private List<Building> buildingsNear;
+        @Nullable private final AABB border;
 
         /** For one tile. */
         Reading(ServerLevel level, VillageManager village, FarmSite site) {
@@ -280,6 +296,12 @@ final class FarmSiteSurvey {
             this.maxY = maxY;
             this.maxZ = maxZ;
             this.open = box();
+            this.border = village.borderBounds();
+        }
+
+        /** A check looks a spot or two past the plants, so past the border as well: what lies there is not the village's. */
+        boolean inBorder(BlockPos feet) {
+            return border == null || FarmerManager.inside(border, feet);
         }
 
         FieldBox box() {
@@ -370,155 +392,294 @@ final class FarmSiteSurvey {
         }
     }
 
-    /** Re-reads every tile around {@code site}'s anchors and refills its tile sets. */
+    /** Re-reads every tile around {@code site}'s anchors and refills its tile sets, in one go. */
     static void refreshSite(ServerLevel level, VillageManager village, FarmSite site, long now) {
-        Map<BlockPos, CropDefinition> previousInferredCrop = new HashMap<>(site.inferredCrop);
-        Map<BlockPos, BlockPos> previousFruitSpaces = new HashMap<>(site.fruitSpaces);
-        site.farCrop.clear();
-        site.freeRows.clear();
-        site.hydration.clear();
-        site.tillable.clear();
-        site.tilled.clear();
-        site.planted.clear();
-        site.mature.clear();
-        site.blocked.clear();
-        site.fruitSpaces.clear();
-        site.heldSoil.clear();
-        site.inferredCrop.clear();
-        // Any melon or pumpkin within two blocks of the field used to count,
-        // decorations included; only fruit a stem grew is the farm's.
-        site.fruits.removeIf(pos -> level.hasChunkAt(pos)
-                && (!isAnyFruitBlock(level.getBlockState(pos).getBlock()) || !isAttachedFruit(level, pos)));
-        site.stackBases.clear();
-        site.stackPlantable.clear();
+        new Look(level, village, site).go(Integer.MAX_VALUE, now);
+    }
 
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (BlockPos anchor : site.anchors) {
-            minX = Math.min(minX, anchor.getX());
-            minY = Math.min(minY, anchor.getY());
-            minZ = Math.min(minZ, anchor.getZ());
-            maxX = Math.max(maxX, anchor.getX());
-            maxY = Math.max(maxY, anchor.getY());
-            maxZ = Math.max(maxZ, anchor.getZ());
+    /**
+     * One check of a field, a piece of work at a time so that a big field can take several ticks. Until it is through
+     * everybody goes by what the check before it found. One unit of work is one spot asked for water and read, a bit
+     * under a microsecond.
+     */
+    static final class Look {
+        final FarmSite site;
+        private final FarmSite found;
+        private final ServerLevel level;
+        private final VillageManager village;
+        private final Reading reading;
+        /** The ground the field was seen on, as bits. */
+        private final FieldBox anchors;
+        private final FluidGrid fluids;
+        private final FieldBox.Walk layout;
+        private boolean layoutRead;
+        private int step;
+        private FieldNumbers plots;
+        /** What farmers did in the field meanwhile: done again on what the check finds. */
+        private final List<Runnable> after = new ArrayList<>();
+        private boolean done;
+        /** The chunks it may ask: those that were there when it began. */
+        private final List<ChunkPos> land = new ArrayList<>();
+
+        Look(ServerLevel level, VillageManager village, FarmSite site) {
+            this.level = level;
+            this.village = village;
+            this.site = site;
+            this.found = site.sheet();
+            // Any melon or pumpkin within two blocks of the field used to count,
+            // decorations included; only fruit a stem grew is the farm's.
+            found.fruits.removeIf(pos -> level.hasChunkAt(pos)
+                    && (!isAnyFruitBlock(level.getBlockState(pos).getBlock()) || !isAttachedFruit(level, pos)));
+            FarmSite.Box box = site.anchors.isEmpty() ? new FarmSite.Box(0, 0, 0, 0, 0, 0) : site.box();
+            // Behind a free row the field goes on: one spot farther to look.
+            int more = site.freeRows.isEmpty() ? 0 : 1, wide = 5 + more;
+            this.reading = new Reading(level, village, found, box.minX() - 2 - more, box.minY() - 1, box.minZ() - 2 - more,
+                    box.maxX() + 2 + more, box.maxY() + 1, box.maxZ() + 2 + more);
+            this.anchors = reading.box();
+            for (BlockPos anchor : site.anchors) anchors.add(anchor.getX(), anchor.getY(), anchor.getZ());
+            this.fluids = new FluidGrid(box.minX() - wide, box.minY() - 2, box.minZ() - wide, box.maxX() + wide, box.maxY() + 1, box.maxZ() + wide);
+            this.layout = layoutTiles(site, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()).walk();
+            for (int x = box.minX() - wide >> 4; x <= box.maxX() + wide >> 4; x++) {
+                for (int z = box.minZ() - wide >> 4; z <= box.maxZ() + wide >> 4; z++) if (level.hasChunk(x, z)) land.add(new ChunkPos(x, z));
+            }
         }
-        if (site.anchors.isEmpty()) minX = minY = minZ = maxX = maxY = maxZ = 0;
 
-        Reading reading = new Reading(level, village, site, minX - 2, minY - 1, minZ - 2, maxX + 2, maxY + 1, maxZ + 2);
-        FieldBox anchors = reading.box();
-        for (BlockPos anchor : site.anchors) anchors.add(anchor.getX(), anchor.getY(), anchor.getZ());
-        FluidGrid fluidStates = new FluidGrid(minX - 5, minY - 2, minZ - 5, maxX + 5, maxY + 1, maxZ + 5);
-        layoutTiles(site, minX, minY, minZ, maxX, maxY, maxZ).forEach((x, y, z) -> {
+        /** Part of the field was unloaded since it began: going on would load it on the spot. */
+        boolean landIsGone() {
+            for (ChunkPos chunk : land) if (!level.hasChunk(chunk.x, chunk.z)) return true;
+            return false;
+        }
+
+        boolean done() {
+            return done;
+        }
+
+        /** Done again once the check is through: it may have read that spot before. */
+        void again(Runnable change) {
+            after.add(change);
+        }
+
+        /** Goes on with the check for this much work, or a little more. @return the work left over */
+        int go(int work, long now) {
+            while (!layoutRead) {
+                if (work <= 0) return work;
+                work--;
+                if (layout.next()) readSpot(layout.x(), layout.y(), layout.z());
+                else layoutRead = true;
+            }
+            for (; step < STEP_WORK.length; step++) {
+                int cost = site.anchors.size() * STEP_WORK[step] / 100;
+                if (!FarmerPlanning.fits(cost, work)) return 0;
+                work -= cost;
+                finish(step, now);
+            }
+            site.takeOver(found);
+            site.lastValidation = now;
+            done = true;
+            for (Runnable change : after) change.run();
+            return work;
+        }
+
+        private void readSpot(int x, int y, int z) {
             BlockPos soil = new BlockPos(x, y - 1, z);
-            if (!level.hasChunkAt(soil) || !isActuallyHydrated(level, soil, fluidStates)) return;
+            if (!level.hasChunkAt(soil)) {
+                found.partlyUnread = true;
+                return;
+            }
+            if (!isActuallyHydrated(level, soil, fluids)) return;
             BlockPos feet = soil.above();
-            site.hydration.add(feet);
+            found.hydration.add(feet);
             classifyTile(reading, feet);
-        });
-        for (BlockPos anchor : site.anchors) {
-            if (!level.hasChunkAt(anchor)) continue;
-            // Hydrated anchors were classified in the bounded scan above.
-            if (site.hydration.contains(anchor)) continue;
-            classifyTile(reading, anchor);
         }
-        // Plots out of the water's reach that a crop stood on. Once cut they are bare soil no look at the chunk names,
-        // so they are asked for here. A field just cut in two still remembers its other half: that is too far off.
-        List<BlockPos> dryPlots = new ArrayList<>();
-        for (BlockPos plot : site.lastGrown.keySet()) {
-            if (site.hydration.contains(plot) || site.anchors.contains(plot) || !level.hasChunkAt(plot)
-                    || !anchors.hasNear(plot.getX(), plot.getY(), plot.getZ(), 2, 1)) continue;
-            dryPlots.add(plot);
+
+        /** What each step after the reading costs: hundredths of a unit for each spot of the field (measured 12-28). */
+        private static final int[] STEP_WORK = {90, 3, 30, 50, 70, 25, 5};
+
+        private void finish(int step, long now) {
+            switch (step) {
+                case 0 -> readDryGround();
+                case 1 -> keepClearOfCane();
+                case 2 -> findSoil();
+                case 3 -> rememberCrops();
+                case 4 -> {
+                    planField(reading);
+                    if (found.mainCrop == null) found.mainCrop = mainStem(reading);
+                }
+                case 5 -> sayWhatGoesWhere(now);
+                // Fruit space is part of the plot plan, not just a transient planting
+                // job. Plan pairs for empty stem tiles as well as already-planted
+                // stems, and retain valid pairs across validation passes so another
+                // farmer cannot fill a pumpkin/melon fruit slot in the meantime.
+                default -> assignFruitSpaces(level, found, reading.stems, site.fruitSpaces, plots);
+            }
         }
-        for (BlockPos plot : dryPlots) classifyTile(reading, plot);
-        // Ground a player took out of the field is no old farmland any more, and no way for the field to grow along.
-        site.everFarmland.removeIf(pos -> site.notes.leftAlone(pos.asLong())
-                || !anchors.hasNear(pos.getX(), pos.getY(), pos.getZ(), 2, 1));
-        Set<BlockPos> candidateTillable = reading.candidateTillable;
-        // A dirt block only becomes tillable when an unbroken chain of valid
-        // dirt/farmland tiles connects it back to a water source. Anything in
-        // between that is not part of that walkable set - fence, path,
-        // crop-less obstruction, whatever it is - blocks that particular
-        // route without ruling out an alternate one around it.
-        // A nearby crop field can share a discovered site with cane. Keep the
-        // cane's water and immediate surroundings out of the ordinary field.
-        // Water only claims soil on its own side of anything built between
-        // them - fence, wall, slab, trapdoor, full block - so a field divided
-        // from the cane is still tilled right up to the divider.
-        Set<BlockPos> stackWater = new HashSet<>();
-        if (!site.stackBases.isEmpty()) {
-            FieldBox bases = reading.box();
-            for (BlockPos base : site.stackBases.keySet()) {
-                bases.add(base.getX(), base.getY(), base.getZ());
-                for (Direction direction : Direction.Plane.HORIZONTAL) {
-                    BlockPos beside = base.below().relative(direction);
-                    if (site.water.contains(beside)) stackWater.add(beside);
+
+        /** The field's ground out of the water's reach. */
+        private void readDryGround() {
+            for (BlockPos anchor : site.anchors) {
+                if (!level.hasChunkAt(anchor)) {
+                    found.partlyUnread = true;
+                    continue;
+                }
+                // Hydrated anchors were classified in the bounded scan above.
+                if (found.hydration.contains(anchor)) continue;
+                classifyTile(reading, anchor);
+            }
+            // Plots out of the water's reach that a crop stood on. Once cut they are bare soil no look at the chunk names,
+            // so they are asked for here. A field just cut in two still remembers its other half: that is too far off.
+            // A melon's plot is known by its note: what a stem stood on was never cut.
+            Set<BlockPos> stoodOn = new LinkedHashSet<>(found.lastGrown.keySet());
+            for (BlockPos plot : found.everFarmland) {
+                if (found.hydration.contains(plot) || stoodOn.contains(plot) || !level.hasChunkAt(plot)) continue;
+                CropDefinition noted = reading.noted(plot);
+                if (noted != null && noted.maturity() instanceof CropMaturity.AttachedFruit && isOpenFieldGround(level, plot)) stoodOn.add(plot);
+            }
+            List<BlockPos> dryPlots = new ArrayList<>();
+            for (BlockPos plot : stoodOn) {
+                if (found.hydration.contains(plot) || site.anchors.contains(plot) || !level.hasChunkAt(plot)
+                        || !anchors.hasNear(plot.getX(), plot.getY(), plot.getZ(), 2, 1)) continue;
+                dryPlots.add(plot);
+            }
+            for (BlockPos plot : dryPlots) classifyTile(reading, plot);
+            // Ground a player took out of the field is no old farmland any more, and no way for the field to grow along.
+            found.everFarmland.removeIf(pos -> found.notes.leftAlone(pos.asLong())
+                    || !anchors.hasNear(pos.getX(), pos.getY(), pos.getZ(), 2, 1));
+        }
+
+        /** The cane of the field, its water, and the soil beside it that is not the field's. */
+        private Set<BlockPos> stackRow = Set.of();
+        private final Set<BlockPos> stackWater = new HashSet<>();
+
+        private void keepClearOfCane() {
+            // A dirt block only becomes tillable when an unbroken chain of valid
+            // dirt/farmland tiles connects it back to a water source. Anything in
+            // between that is not part of that walkable set - fence, path,
+            // crop-less obstruction, whatever it is - blocks that particular
+            // route without ruling out an alternate one around it.
+            // A nearby crop field can share a discovered site with cane. Keep the
+            // cane's water and immediate surroundings out of the ordinary field.
+            // Water only claims soil on its own side of anything built between
+            // them - fence, wall, slab, trapdoor, full block - so a field divided
+            // from the cane is still tilled right up to the divider.
+            stackRow = found.stackRow();
+            if (!stackRow.isEmpty()) {
+                FieldBox bases = reading.box();
+                for (BlockPos base : stackRow) {
+                    bases.add(base.getX(), base.getY(), base.getZ());
+                    for (Direction direction : Direction.Plane.HORIZONTAL) {
+                        BlockPos beside = base.below().relative(direction);
+                        if (found.water.contains(beside)) stackWater.add(beside);
+                    }
+                }
+                Map<BlockPos, Set<BlockPos>> openFootprints = new HashMap<>();
+                // A plot of the field that a harvest left as dirt is the field's, whoever else drinks from its water.
+                reading.candidateTillable.removeIf(tile -> reading.noted(tile) == null
+                        && (bases.hasNear(tile.getX(), tile.getY(), tile.getZ(), 1, 0)
+                        || nearestWaterIsForStack(level, tile, found.water, stackWater, openFootprints)));
+            }
+        }
+
+        private void findSoil() {
+            List<FarmerPlanning.Point> fieldWater = new ArrayList<>();
+            for (BlockPos water : found.water) if (!stackWater.contains(water)) fieldWater.add(point(water));
+            addReachableTiles(reading, fieldWater);
+            // Only new ground needs a way over soil to the water. Where a crop stood it goes back: on a dry plot, one that
+            // drinks from the cane's water, one behind a path. A harvest leaves dirt, and such a plot stayed dirt for good.
+            // But a fence or a wall says the player wants it for something else: a pen, a shed, a house. Not where the plot
+            // still lies against a living one: then the wall is round the water, or the field is in a greenhouse.
+            Map<BlockPos, Set<BlockPos>> openFootprints = new HashMap<>();
+            for (BlockPos tile : reading.candidateTillable) {
+                if (found.tillable.contains(tile)) continue;
+                boolean wet = found.hydration.contains(tile);
+                if (wet && reading.noted(tile) == null) continue;
+                if (!isBesidePlot(tile)
+                        && (isFloor(reading.buildingsNear(), tile) || wet && !isOpenToWater(tile, openFootprints))) {
+                    found.walledOff.add(tile);
+                } else {
+                    found.tillable.add(tile);
                 }
             }
-            Map<BlockPos, Set<BlockPos>> openFootprints = new HashMap<>();
-            candidateTillable.removeIf(tile -> bases.hasNear(tile.getX(), tile.getY(), tile.getZ(), 1, 0)
-                    || nearestWaterIsForStack(level, tile, site.water, stackWater, openFootprints));
-        }
-        List<FarmerPlanning.Point> fieldWater = new ArrayList<>();
-        for (BlockPos water : site.water) if (!stackWater.contains(water)) fieldWater.add(point(water));
-        addReachableTiles(reading, fieldWater);
-        // A dry plot needs no way to the water: a crop stood on it.
-        for (BlockPos tile : candidateTillable) {
-            if (!site.hydration.contains(tile)) site.tillable.add(tile);
-        }
-        if (!site.stackBases.isEmpty()) {
-            for (BlockPos feet : site.hydration) {
-                if (site.planted.contains(feet)) continue; // a plant stands there
-                CropDefinition match = matchingStackDefinition(level, feet);
-                if (match != null && !village.keepsClear(feet)) site.stackPlantable.put(feet.immutable(), match);
+            if (!stackRow.isEmpty()) {
+                for (BlockPos feet : found.hydration) {
+                    if (found.planted.contains(feet) || found.plantNotes.staysEmpty(feet.asLong())) continue;
+                    CropDefinition match = matchingStackDefinition(level, feet);
+                    if (match != null && reading.inBorder(feet) && !village.keepsClear(feet)) {
+                        found.stackPlantable.put(feet.immutable(), match);
+                    }
+                }
+                found.tillable.removeAll(found.stackPlantable.keySet());
             }
-            site.tillable.removeAll(site.stackPlantable.keySet());
         }
-        FieldNumbers plots = plotNumbers(reading);
-        // Ground that is gone (dug up, built over, made a path) forgets its crop. Bare dirt does not: the farmer's own
-        // harvest leaves it more often than not, and a plot that forgot was planted with whatever stood around it.
-        site.lastGrown.keySet().removeIf(tile -> {
-            if (site.tilled.contains(tile) || site.planted.contains(tile) || !level.hasChunkAt(tile)) return false;
-            return !FarmerPlanning.keepsItsCrop(false, site.everFarmland.contains(tile), isBareSoil(level, tile));
-        });
-        site.mainCrop = NewGround.mainCrop(countById(site.lastGrown.values()))
-                .map(FarmSiteSurvey::cropById).orElse(null);
-        planField(reading);
-        if (site.mainCrop == null) site.mainCrop = mainStem(reading);
-        for (BlockPos tile : site.tilled) {
-            if (reading.leftEmpty(tile)) continue;
-            // What the plot's note says goes here, then what grew here. The plan of the field only decides for
-            // a plot that has neither.
-            CropDefinition own = reading.ownCrop(tile), crop = own != null ? own : planned(reading, tile);
-            // Ground a farmer hoed apart from the rest, where no pattern reaches: what he hoed it for.
-            if (crop == null && site.notes.hoedByFarmer(tile.asLong()) && !site.heldSoil.contains(tile)
-                    && !(site.plan != null && site.plan.isBlank(tile.asLong()))) {
-                crop = previousInferredCrop.getOrDefault(tile, site.mainCrop);
+
+        private boolean isBesidePlot(BlockPos tile) {
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    BlockPos beside = tile.offset(x, 0, z);
+                    if (found.planted.contains(beside) || found.tilled.contains(beside)) return true;
+                }
             }
-            if (crop != null) site.inferredCrop.put(tile, crop);
+            return false;
         }
-        // Untilled soil bordering a plot is also given an intended crop, so
-        // a pumpkin/melon plot can be laid out as stem/fruit pairs before
-        // any of that soil is tilled. What grew there still counts first.
-        for (BlockPos tile : site.tillable) {
-            if (reading.leftEmpty(tile)) continue;
-            CropDefinition own = reading.ownCrop(tile), crop = own != null ? own : planned(reading, tile);
-            if (crop == null) continue;
-            boolean beside = own != null || plotAt(plots, tile) != 0 || adjacentPlot(tile, plots) != 0;
-            (beside ? site.inferredCrop : site.farCrop).put(tile, crop);
+
+        /**
+         * Whether nothing standing is between {@code tile} and some water it drinks from. A path lies flat, and beds that
+         * touch at a corner only are open to each other: a closed ring of walls is closed at its corners too.
+         */
+        private boolean isOpenToWater(BlockPos tile, Map<BlockPos, Set<BlockPos>> openFootprints) {
+            for (int[] spot : WATER_NEAREST_FIRST) {
+                for (int y = tile.getY() - 1; y <= tile.getY(); y++) {
+                    BlockPos source = new BlockPos(tile.getX() + spot[0], y, tile.getZ() + spot[1]);
+                    if (found.water.contains(source)
+                            && openFootprints.computeIfAbsent(source, key -> openFootprint(level, key, true))
+                                    .contains(new BlockPos(tile.getX(), y, tile.getZ()))) return true;
+                }
+            }
+            return false;
         }
-        waitForPlayer(reading, now);
-        // A tile in an unloaded chunk was not re-read, so it gives no new
-        // evidence. Keep its intent rather than forgetting the plot plan while
-        // part of a farm is still loading (e.g. just after a reload).
-        for (Map.Entry<BlockPos, CropDefinition> entry : previousInferredCrop.entrySet()) {
-            if (!level.hasChunkAt(entry.getKey())) site.inferredCrop.putIfAbsent(entry.getKey(), entry.getValue());
+
+        private void rememberCrops() {
+            plots = plotNumbers(reading);
+            // Ground that is gone (dug up, built over, made a path) forgets its crop. Bare dirt does not: the farmer's own
+            // harvest leaves it more often than not, and a plot that forgot was planted with whatever stood around it.
+            found.lastGrown.keySet().removeIf(tile -> {
+                if (found.tilled.contains(tile) || found.planted.contains(tile) || !level.hasChunkAt(tile)) return false;
+                return !FarmerPlanning.keepsItsCrop(false, found.everFarmland.contains(tile), isBareSoil(level, tile));
+            });
+            found.mainCrop = NewGround.mainCrop(countById(found.lastGrown.values()))
+                    .map(FarmSiteSurvey::cropById).orElse(null);
         }
-        // Fruit space is part of the plot plan, not just a transient planting
-        // job. Plan pairs for empty stem tiles as well as already-planted
-        // stems, and retain valid pairs across validation passes so another
-        // farmer cannot fill a pumpkin/melon fruit slot in the meantime.
-        assignFruitSpaces(level, site, reading.stems, previousFruitSpaces, plots);
-        site.lastValidation = now;
+
+        private void sayWhatGoesWhere(long now) {
+            for (BlockPos tile : found.tilled) {
+                if (reading.leftEmpty(tile)) continue;
+                // What the plot's note says goes here, then what grew here. The plan of the field only decides for
+                // a plot that has neither.
+                CropDefinition own = reading.ownCrop(tile), crop = own != null ? own : planned(reading, tile);
+                // Ground a farmer hoed apart from the rest, where no pattern reaches: what he hoed it for.
+                if (crop == null && found.notes.hoedByFarmer(tile.asLong()) && !found.heldSoil.contains(tile)
+                        && !(found.plan != null && found.plan.isBlank(tile.asLong()))) {
+                    crop = site.inferredCrop.getOrDefault(tile, found.mainCrop);
+                }
+                if (crop != null) found.inferredCrop.put(tile, crop);
+            }
+            // Untilled soil bordering a plot is also given an intended crop, so
+            // a pumpkin/melon plot can be laid out as stem/fruit pairs before
+            // any of that soil is tilled. What grew there still counts first.
+            for (BlockPos tile : found.tillable) {
+                if (reading.leftEmpty(tile)) continue;
+                CropDefinition own = reading.ownCrop(tile), crop = own != null ? own : planned(reading, tile);
+                if (crop == null) continue;
+                boolean beside = own != null || plotAt(plots, tile) != 0 || adjacentPlot(tile, plots) != 0;
+                (beside ? found.inferredCrop : found.farCrop).put(tile, crop);
+            }
+            waitForPlayer(reading, now);
+            // A tile in an unloaded chunk was not re-read, so it gives no new
+            // evidence. Keep its intent rather than forgetting the plot plan while
+            // part of a farm is still loading (e.g. just after a reload).
+            for (Map.Entry<BlockPos, CropDefinition> entry : site.inferredCrop.entrySet()) {
+                if (!level.hasChunkAt(entry.getKey())) found.inferredCrop.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
     }
 
     /**
@@ -538,6 +699,7 @@ final class FarmSiteSurvey {
         site.mature.remove(tile);
         site.blocked.remove(tile);
         site.stackBases.remove(tile);
+        site.stackNoted.remove(tile);
         if (!isAnyFruitBlock(level.getBlockState(tile).getBlock()) || !isAttachedFruit(level, tile)) {
             site.fruits.remove(tile);
         }
@@ -549,7 +711,7 @@ final class FarmSiteSurvey {
         // Reachability from water is a whole-field question; a tile keeps
         // its tillable status only if it had it and is still plain soil.
         if (wasTillable && reading.candidateTillable.contains(tile)) site.tillable.add(tile);
-        if (wasStackPlantable) {
+        if (wasStackPlantable && !site.plantNotes.staysEmpty(tile.asLong())) {
             CropDefinition match = matchingStackDefinition(level, tile);
             if (match != null) site.stackPlantable.put(tile, match);
         }
@@ -655,7 +817,7 @@ final class FarmSiteSurvey {
                 if (!water.contains(source)) continue;
                 boolean forStack = stackWater.contains(source);
                 if ((spot[2] < nearest || forStack)
-                        && openFootprints.computeIfAbsent(source, key -> openFootprint(level, key))
+                        && openFootprints.computeIfAbsent(source, key -> openFootprint(level, key, false))
                                 .contains(new BlockPos(tile.getX(), y, tile.getZ()))) {
                     if (forStack) return true;
                     nearest = spot[2];
@@ -667,19 +829,20 @@ final class FarmSiteSurvey {
 
     /**
      * Columns of {@code water}'s 9x9 hydration footprint reachable from it
-     * without crossing a divider, keyed at the water's own Y. Straight steps
-     * only, so two diagonal blocks still close a corner. An unloaded column
-     * is not read and never blocks.
+     * without crossing a divider, keyed at the water's own Y. Without
+     * {@code corners} straight steps only, so two diagonal blocks still close
+     * a corner. An unloaded column is not read and never blocks.
      */
-    private static Set<BlockPos> openFootprint(ServerLevel level, BlockPos water) {
+    private static Set<BlockPos> openFootprint(ServerLevel level, BlockPos water, boolean corners) {
         Set<BlockPos> reached = new HashSet<>();
         ArrayDeque<BlockPos> queue = new ArrayDeque<>();
         reached.add(water.immutable());
         queue.add(water.immutable());
         while (!queue.isEmpty()) {
             BlockPos current = queue.removeFirst();
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos next = current.relative(direction);
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                if (!corners && dx != 0 && dz != 0) continue;
+                BlockPos next = current.offset(dx, 0, dz);
                 if (Math.abs(next.getX() - water.getX()) > 4 || Math.abs(next.getZ() - water.getZ()) > 4
                         || reached.contains(next)) continue;
                 if (level.hasChunkAt(next) && isDividerColumn(level, next)) continue;
@@ -711,9 +874,13 @@ final class FarmSiteSurvey {
         return block instanceof FenceBlock || block instanceof WallBlock || block instanceof FenceGateBlock;
     }
 
-    /** The tiles a check looks at: every anchor with all 26 spots around it, and what was farmland before. */
+    /**
+     * The tiles a check looks at: every anchor with all 26 spots around it, and what was farmland before. A row kept free
+     * beside a plot is no end of the field: the spots behind it too, or a field on a canal stopped at its free row.
+     */
     private static FieldBox layoutTiles(FarmSite site, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-        FieldBox layout = new FieldBox(minX - 1, minY - 1, minZ - 1, maxX + 1, maxY + 1, maxZ + 1);
+        int ring = site.freeRows.isEmpty() ? 1 : 2;
+        FieldBox layout = new FieldBox(minX - ring, minY - 1, minZ - ring, maxX + ring, maxY + 1, maxZ + ring);
         for (BlockPos pos : site.everFarmland) layout.add(pos.getX(), pos.getY(), pos.getZ());
         for (BlockPos anchor : site.anchors) {
             for (int x = anchor.getX() - 1; x <= anchor.getX() + 1; x++) {
@@ -722,11 +889,20 @@ final class FarmSiteSurvey {
                 }
             }
         }
+        for (BlockPos free : site.freeRows) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (site.everFarmland.contains(free.relative(side))) {
+                    BlockPos behind = free.relative(side.getOpposite());
+                    for (int y = behind.getY() - 1; y <= behind.getY() + 1; y++) layout.add(behind.getX(), y, behind.getZ());
+                }
+            }
+        }
         return layout;
     }
 
     /** Puts one tile into the sets of its field it belongs in, by what lies and stands there now. */
     private static void classifyTile(Reading reading, BlockPos feet) {
+        if (!reading.inBorder(feet)) return;
         ServerLevel level = reading.level;
         FarmSite site = reading.site;
         BlockPos soil = feet.below();
@@ -739,12 +915,14 @@ final class FarmSiteSurvey {
             site.planted.add(feet.immutable());
             if (ground.getBlock() != cropState.getBlock()) {
                 site.stackBases.put(feet.immutable(), stackDefinition);
+                if (stackGround(level, feet) == stackDefinition) site.plantNotes.found(feet.asLong(), stackDefinition.id().toString());
                 if (CropDefinitionRegistry.isMature(level, feet, cropState, stackDefinition)) {
                     site.mature.add(feet.immutable());
                 }
             }
             return;
         }
+        if (cropState.isAir() && keepsStack(level, site.plantNotes, feet)) site.stackNoted.add(feet.immutable());
         if (ground.is(Blocks.FARMLAND)) {
             if (!site.cropField) {
                 site.blocked.add(feet.immutable());
@@ -799,6 +977,14 @@ final class FarmSiteSurvey {
         if (noted != null && !(noted.maturity() instanceof CropMaturity.AttachedFruit)) {
             reading.site.lastGrown.put(feet.immutable(), noted);
         }
+    }
+
+    /** Whether {@code feet} is inside a room of the village and no part of what the building itself grows. */
+    static boolean isFloor(Collection<Building> buildings, BlockPos feet) {
+        for (Building building : buildings) {
+            if (building.isInRoom(feet) && !building.getFunctionalBlocks().contains(feet)) return true;
+        }
+        return false;
     }
 
     private static boolean isProtected(Reading reading, BlockPos feet) {
@@ -1007,13 +1193,14 @@ final class FarmSiteSurvey {
         // in front of stems: by the time a freshly tilled tile looked, its
         // soil neighbours were already farmland. A soil tile that cannot get
         // a partner of its own is held as soil too - tilled, it could only
-        // ever become an unplantable stem tile.
+        // ever become an unplantable stem tile. One the player had there goes
+        // back all the same.
         for (BlockPos stem : plannedStemTiles(site, site.tillable)) {
             if (claimed.contains(stem) || reservedStems.contains(stem)) continue;
             BlockPos chosen = chooseFruitSpace(level, site, stem, knownSide(site, stem, previous),
                     claimed, reservedStems, plotOf);
             if (chosen != null) reserveFruitPair(site, stem, chosen, claimed, reservedStems);
-            else site.heldSoil.add(stem.immutable());
+            else if (!site.stoodHere(stem, site.cropFor(stem))) site.heldSoil.add(stem.immutable());
         }
     }
 
@@ -1102,13 +1289,25 @@ final class FarmSiteSurvey {
                                                FieldNumbers plotOf, boolean planning) {
         if (candidate == null || !isHorizontalNeighbour(stem, candidate)
                 || claimed.contains(candidate) || reservedStems.contains(candidate)
-                || site.notes.roomForFruit(candidate.asLong()) == CropNotes.Room.NONE
+                || !leavesRoom(site, candidate)
                 || !level.getBlockState(candidate).isAir()) return false;
         int stemPlot = plotAt(plotOf, stem), candidatePlot = plotAt(plotOf, candidate);
         if (stemPlot != 0 && candidatePlot != 0 && stemPlot != candidatePlot) return false;
         BlockState below = level.getBlockState(candidate.below());
         if (!below.is(Blocks.DIRT) && !below.is(Blocks.GRASS_BLOCK) && !below.is(Blocks.FARMLAND)) return false;
         return !planning || !bordersUntrackedStem(level, site, stem, candidate);
+    }
+
+    /**
+     * Whether what belongs on {@code tile} lets a fruit lie there: never where a plant of the player's stood. A stem took the
+     * gap of a lost one beside it, or the harvested wheat, and that plant never came back.
+     */
+    private static boolean leavesRoom(FarmSite site, BlockPos tile) {
+        return switch (site.notes.roomForFruit(tile.asLong())) {
+            case FREE -> true;
+            case NONE -> false;
+            case LAST -> !site.notes.stoodHere(tile.asLong());
+        };
     }
 
     /**

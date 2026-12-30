@@ -67,7 +67,7 @@ import java.util.Set;
  *       them to it while it keeps up ({@code AwayFarm.leftToTillers}, the live 4 plots per tiller).</li>
  *   <li>Replant: Planting on and the crop on Replant ({@code FarmerSettings.shouldPlant}); the seed from
  *       the pack, else storage up to 16 ({@code FarmerInventory.PLANTING_RESERVE_PER_CROP}); a plot keeps
- *       its crop, a blank plot takes the default crop the farmer carries ({@code FarmerManager.desiredCrop}).
+ *       its crop, a blank plot takes the default crop the farmer carries (as in {@code FarmerManager.requestJob}).
  *       Leave: never harvested. Harvest only: harvested, never replanted.</li>
  *   <li>Tools: the axe for fruit (a wear each), the shears for cocoa, berries and glow berries (a wear
  *       each, Allow Shears), a spare from storage or a crafted one as live ({@code AwayTools}).</li>

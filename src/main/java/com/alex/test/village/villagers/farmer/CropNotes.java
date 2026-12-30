@@ -220,6 +220,17 @@ final class CropNotes {
         return note != null && note.leavesEmpty() || leftAlone(spot) || onHold.contains(spot) || atWork.isBusy(spot);
     }
 
+    /** Whether this crop stood here by a player's hand, or before the farmers came: not an idea of theirs. */
+    boolean stoodHere(long spot, String crop) {
+        return stoodHere(spot) && crop.equals(notes.get(spot).crop());
+    }
+
+    /** The same for any crop. */
+    boolean stoodHere(long spot) {
+        Note note = notes.get(spot);
+        return note != null && !note.leavesEmpty() && (note.why() == Why.PLANTED || note.why() == Why.FOUND);
+    }
+
     /** How well a spot suits the fruit of a stem beside it: another plant has its place on {@code LAST} and {@code NONE}. */
     enum Room { FREE, LAST, NONE }
 
@@ -237,6 +248,20 @@ final class CropNotes {
 
     void holdToo(long spot) {
         onHold.add(spot);
+    }
+
+    /** The spots a player is busy with now. A copy. */
+    Set<Long> held() {
+        return Set.copyOf(onHold);
+    }
+
+    /** The spots of this chunk that a crop belongs on, standing there or not. */
+    List<Long> cropsIn(int chunkX, int chunkZ) {
+        List<Long> spots = new ArrayList<>();
+        notes.forEach((spot, note) -> {
+            if (!note.leavesEmpty() && FarmSoilMemory.x(spot) >> 4 == chunkX && FarmSoilMemory.z(spot) >> 4 == chunkZ) spots.add(spot);
+        });
+        return spots;
     }
 
     void remember(TakenAway field) {

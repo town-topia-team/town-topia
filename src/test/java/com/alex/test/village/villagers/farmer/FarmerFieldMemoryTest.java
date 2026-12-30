@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What the farmers keep of a field while it changes: its id, and which crop belongs on each plot. */
+/** What the farmers keep of a field while it changes: its id, and which plots still know their crop. */
 class FarmerFieldMemoryTest {
     private static final UUID VILLAGE = new UUID(1, 2);
     private static final long CORNER = 42L;
@@ -65,17 +65,5 @@ class FarmerFieldMemoryTest {
         assertTrue(FarmerPlanning.keepsItsCrop(true, true, false));
         assertFalse(FarmerPlanning.keepsItsCrop(false, true, false), "a path or a wall stands there now");
         assertFalse(FarmerPlanning.keepsItsCrop(false, false, true), "never was a plot of this field");
-    }
-
-    /** One row of carrots between wheat: the vote of the neighbours says wheat. */
-    @Test
-    void whatGrewThereBeatsTheNeighbours() {
-        assertEquals("carrot", FarmerPlanning.cropForPlot("carrot", () -> "wheat", "wheat"));
-    }
-
-    @Test
-    void aPlotThatNeverGrewAnythingFollowsTheNeighbours() {
-        assertEquals("wheat", FarmerPlanning.cropForPlot(null, () -> "wheat", "carrot"));
-        assertEquals("carrot", FarmerPlanning.cropForPlot(null, () -> null, "carrot"));
     }
 }

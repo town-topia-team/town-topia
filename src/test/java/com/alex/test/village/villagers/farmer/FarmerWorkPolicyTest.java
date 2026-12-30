@@ -32,8 +32,8 @@ class FarmerWorkPolicyTest {
     @Test
     void aSealedFieldIsLeftOutAfterItsTries() {
         assertFalse(FarmerWorkPolicy.outOfStandTries(0));
-        assertFalse(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.STAND_TRIES - 1));
-        assertTrue(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.STAND_TRIES));
+        assertFalse(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.FIELD_TRIES - 1));
+        assertTrue(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.FIELD_TRIES));
     }
 
     /** The plot just harvested goes first, whatever else waits. */

@@ -52,6 +52,25 @@ class CropNotesTest {
         assertEquals(note("potato", Why.FOUND), notes.get(unknown));
     }
 
+    /** A stem without room for its fruit is put back only where the player had it. */
+    @Test
+    void whatStoodThereBeforeTheFarmersIsNoGuess() {
+        assertFalse(notes.stoodHere(SPOT, "melon"), "nothing written");
+        assertFalse(notes.stoodHere(SPOT));
+        notes.found(SPOT, "melon");
+        assertTrue(notes.stoodHere(SPOT, "melon"));
+        assertFalse(notes.stoodHere(SPOT, "pumpkin"), "another plant");
+        assertTrue(notes.stoodHere(SPOT));
+        notes.planted(SPOT, "pumpkin");
+        assertTrue(notes.stoodHere(SPOT, "pumpkin"));
+
+        notes.sown(OTHER, "melon");
+        assertFalse(notes.stoodHere(OTHER, "melon"), "a farmer's guess");
+        assertFalse(notes.stoodHere(OTHER));
+        notes.harvested(OTHER, "melon");
+        assertFalse(notes.stoodHere(OTHER, "melon"), "still his own idea");
+    }
+
     @Test
     void aSpotLeftEmptyWaitsForAPlayer() {
         notes.sown(SPOT, "wheat");

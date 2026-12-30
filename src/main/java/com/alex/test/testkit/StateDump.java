@@ -173,6 +173,9 @@ public final class StateDump {
         JsonObject cropNotes = new JsonObject();
         mgr.farmers().noteCounts().forEach(cropNotes::addProperty);
         json.add("cropNotes", cropNotes);
+        JsonObject plantNotes = new JsonObject();
+        mgr.farmers().plantNoteCounts().forEach(plantNotes::addProperty);
+        json.add("plantNotes", plantNotes);
 
         JsonArray villagers = new JsonArray();
         for (VillagerModel model : mgr.getVillagers()) villagers.add(villager(model));

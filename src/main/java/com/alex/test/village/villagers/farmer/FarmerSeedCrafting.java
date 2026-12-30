@@ -56,7 +56,7 @@ public final class FarmerSeedCrafting {
             boolean carriesFruit = count(inventory, recipe.fruit()) > 0;
             StorageBuilding fruitStorage = carriesFruit ? null
                     : nearestStorageWith(level, village, farmer, recipe.fruit());
-            if (!carriesFruit && fruitStorage == null) continue;
+            if (!carriesFruit && (fruitStorage == null || FarmerManager.freeToTake(level, village, recipe.fruit()) <= 0)) continue;
             if (storageTotal(level, village, recipe.seed()) > 0) continue;
             if (village.farmers().plotsNeeding(level, village, settings, recipe.seed()) <= 0) continue;
             return new Plan(recipe.seed(), recipe.fruit(), fruitNeeded(recipe, 0), fruitStorage);

@@ -4,6 +4,7 @@ import com.alex.test.village.villagers.farmer.FarmerPlanning.Point;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Set;
 
 /**
@@ -120,20 +121,46 @@ final class FieldBox {
 
     /** Every spot, by x, then z, then from the bottom up: the order a field was always read in. */
     void forEach(Spot action) {
-        if (bits == null) {
-            scattered.stream().sorted().toList().forEach(cell -> show(cell, action));
-            return;
-        }
-        for (int word = 0; word < bits.length; word++) {
-            for (long left = bits[word]; left != 0; left &= left - 1) {
-                show(((long) word << 6) + Long.numberOfTrailingZeros(left), action);
-            }
-        }
+        for (Walk walk = walk(); walk.next(); ) action.at(walk.x(), walk.y(), walk.z());
     }
 
-    private void show(long cell, Spot action) {
-        long column = cell / sizeY;
-        action.at(minX + (int) (column / sizeZ), minY + (int) (cell % sizeY), minZ + (int) (column % sizeZ));
+    Walk walk() {
+        return new Walk();
+    }
+
+    /** Goes through the spots one by one, in the order of {@link #forEach}; it can stop and go on later. */
+    final class Walk {
+        private final Iterator<Long> list = bits == null ? scattered.stream().sorted().toList().iterator() : null;
+        private int word = -1;
+        private long left;
+        private long cell;
+
+        boolean next() {
+            if (list != null) {
+                if (!list.hasNext()) return false;
+                cell = list.next();
+                return true;
+            }
+            while (left == 0) {
+                if (word + 1 >= bits.length) return false;
+                left = bits[++word];
+            }
+            cell = ((long) word << 6) + Long.numberOfTrailingZeros(left);
+            left &= left - 1;
+            return true;
+        }
+
+        int x() {
+            return minX + (int) (cell / sizeY / sizeZ);
+        }
+
+        int y() {
+            return minY + (int) (cell % sizeY);
+        }
+
+        int z() {
+            return minZ + (int) (cell / sizeY % sizeZ);
+        }
     }
 
     /** The spot's number in the box, or -1 outside it. */

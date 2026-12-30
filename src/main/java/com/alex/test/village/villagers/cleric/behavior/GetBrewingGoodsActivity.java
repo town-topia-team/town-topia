@@ -152,7 +152,7 @@ public final class GetBrewingGoodsActivity extends GetToolActivity {
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc != null && npc.isAlive() && npc.getProfession() == Profession.FARMER
-                    && FarmerSettings.of(npc).shouldPlant(Items.NETHER_WART)) return true;
+                    && FarmerSettings.of(npc).works() && FarmerSettings.of(npc).shouldPlant(Items.NETHER_WART)) return true;
         }
         return false;
     }

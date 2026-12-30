@@ -46,7 +46,7 @@ final class OutsideWatch {
     /** The village's spots, from what its farms and pens saved: nothing is read from the world. */
     static Spots of(VillageManager mgr) {
         LongOpenHashSet fields = new LongOpenHashSet();
-        FarmerManager.AwayField field = mgr.farmers().awayField();
+        FarmerManager.AwayField field = mgr.farmers().awayField(mgr);
         for (BlockPos pos : field.tiles()) fields.add(ChunkPos.asLong(pos));
         for (BlockPos pos : field.fruitSpaces().values()) fields.add(ChunkPos.asLong(pos));
         for (BlockPos pos : field.cane()) fields.add(ChunkPos.asLong(pos));

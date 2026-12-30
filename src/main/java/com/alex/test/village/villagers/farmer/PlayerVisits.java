@@ -81,9 +81,16 @@ final class PlayerVisits {
         Visit visit = visitAt(spot, ground, now);
         notes.found(spot, crop);
         Cut first = visit.cuts.get(spot);
+        String own = null;
         if (first == null) visit.cuts.put(spot, new Cut(crop, ripe, notes.get(spot)));
-        // Their own new plant pulled out again: as if it had never been there.
-        else if (visit.planted.remove(spot) != null) notes.putBack(spot, first.before());
+        else {
+            own = visit.planted.remove(spot);
+            // Their own new plant pulled out again: as if it had never been there.
+            if (own != null) notes.putBack(spot, first.before());
+        }
+        // What they did last counts: pulled out young after the ground was made anew is "not this" again. Only a wrong
+        // seed taken back says nothing about the plant that belongs here.
+        if (!ripe && (own == null || own.equals(first.crop()))) visit.dug.remove(spot);
     }
 
     /** A player takes the ground of this plot away: digs it out, makes it a path or puts something on it. */
@@ -198,7 +205,7 @@ final class PlayerVisits {
             Map<Long, String> crops = new HashMap<>(visit.bed);
             crops.values().removeIf(crop -> crop == null);
             if (!crops.isEmpty()) notes.remember(new CropNotes.TakenAway(now, crops));
-            for (long spot : visit.cuts.keySet()) if (ground.stands(spot) == null) leaveEmpty(spot, changed);
+            for (long spot : visit.cuts.keySet()) if (ground.stands(spot) == null && !hoedAgain(visit, spot, ground)) leaveEmpty(spot, changed);
         } else if (!visit.cuts.isEmpty()) {
             judgeCuts(visit, bed, ground, changed);
         }
@@ -223,7 +230,7 @@ final class PlayerVisits {
         } else if (2 * ripe < cuts) {
             // Mostly young: "not this". A few seedlings of the player's own are only a mistake put right.
             boolean cleared = 4 * cuts >= bed;
-            for (long spot : visit.cuts.keySet()) if (ground.stands(spot) == null) {
+            for (long spot : visit.cuts.keySet()) if (ground.stands(spot) == null && !hoedAgain(visit, spot, ground)) {
                 CropNotes.Note note = notes.get(spot);
                 if (cleared || note == null || note.why() != CropNotes.Why.PLANTED) leaveEmpty(spot, changed);
                 else {
@@ -232,6 +239,11 @@ final class PlayerVisits {
                 }
             }
         }
+    }
+
+    /** Dug out and hoed anew since the last young plant was pulled out: the player wants this bed to grow, not "leave it bare". */
+    private static boolean hoedAgain(Visit visit, long spot, Ground ground) {
+        return visit.dug.contains(spot) && ground.lies(spot) == Lies.PLOT;
     }
 
     private void leaveEmpty(long spot, Set<Long> changed) {

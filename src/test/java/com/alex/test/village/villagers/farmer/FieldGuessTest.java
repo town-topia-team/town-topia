@@ -14,10 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Fields drawn as text, a row of text per row of the field: a letter is a plant that counts as a clue, '.' a bare plot,
  * ',' a bare plot hoed after the rest was planted, '+' soil beside the field, ' ' no field. The answer has a letter on
- * every plot. 'S' is a melon stem and 'F' in an answer the place kept for its fruit.
+ * every plot. 'S' is a melon stem, 'U' a pumpkin stem and 'F' in an answer the place kept for the fruit.
  */
 class FieldGuessTest {
-    private static final String CROPS = " bcpwS";
+    private static final String CROPS = " bcpwSU";
 
     private static String[] guess(String... drawing) {
         List<int[]> spots = new ArrayList<>();
@@ -47,7 +47,7 @@ class FieldGuessTest {
                 char c = drawing[z].charAt(x);
                 if (c == ' ') continue;
                 int crop = Math.max(0, CROPS.indexOf(c));
-                field.add(x, z, crop, c == ',', c == '+', c == 'S');
+                field.add(x, z, crop, c == ',', c == '+', c == 'S' || c == 'U');
                 spots.add(new int[] {x, z});
             }
         }
@@ -192,6 +192,139 @@ class FieldGuessTest {
     @Test
     void stemsWithoutAPatternSayNothingAboutFreePlots() {
         for (String row : guess("S....", ".....", "...S.", ".....")) assertTrue(row.indexOf('F') < 0, row);
+    }
+
+    /** Farmers saw only a hoed row as kept free; beside one of grass they put stems wherever there was a spot. */
+    @Test
+    void aStripOfGrassBetweenStemRowsIsAFreeRowToo() {
+        assertArrayEquals(new String[] {"SSSSS", "FFFFF", "SSSSS", "FFFFF", "SSSSS", "FFFFF", "SSSSS"},
+                guess("+++++", "+++++", "SSSSS", "+++++", "SSSSS", "+++++", "+++++"));
+        assertArrayEquals(new String[] {"SFSFSFS", "SFSFSFS", "SFSFSFS"}, guess("++S+S++", "++S+S++", "++S+S++"));
+    }
+
+    @Test
+    void melonAndPumpkinRowsWithGrassBetweenGoOnTakingTurns() {
+        assertArrayEquals(new String[] {"UUUU", "FFFF", "SSSS", "FFFF", "UUUU", "FFFF", "SSSS", "FFFF", "UUUU"},
+                guess("++++", "++++", "SSSS", "++++", "UUUU", "++++", "++++", "++++", "++++"));
+    }
+
+    /** The rest of a row the player began is finished with its own kind, the strip stays free up to its end. */
+    @Test
+    void stemRowsBegunWithGrassBetweenAreFinished() {
+        assertArrayEquals(new String[] {"SSSSSSSS", "FFFFFFFF", "UUUUUUUU"}, guess("SSSS....", "++++++++", "UUUU...."));
+    }
+
+    @Test
+    void aStripOfGrassWithoutStemsBesideItIsStillNewGround() {
+        assertArrayEquals(new String[] {"wwwww", "wwwww", "wwwww"}, guess("wwwww", "+++++", "wwwww"));
+        for (String row : guess("ccccc", "+++++", "wwwww", "+++++", "SSSSS")) if (row.startsWith("c")) assertEquals("ccccc", row);
+    }
+
+    @Test
+    void aFewStemsApartMakeNoFreeRows() {
+        for (String row : guess("S+S", "+++", "+++")) assertTrue(row.indexOf('F') < 0, row);
+    }
+
+    /** With wheat between, no turn of rows comes back: the strips say nothing, only the spot at the water stays free. */
+    @Test
+    void stripsThatMakeNoPatternChangeOnlyTheSpotAtTheWater() {
+        assertArrayEquals(new String[] {"wwwwwwwww", "SSSS SSSS", "wwwwFwwww", "wwwwwwwww", "UUUU UUUU", "wwwwFwwww", "wwwwwwwww"},
+                guess("wwwwwwwww", "SSSS SSSS", "+++++++++", "wwwwwwwww", "UUUU UUUU", "+++++++++", "wwwwwwwww"));
+        assertArrayEquals(new String[] {"wwwwFwwww", "SSSS SSSS", "FFFFFFFFF", "UUUU UUUU", "wwwwFwwww", "wwwwwwwww"},
+                guess("+++++++++", "SSSS SSSS", "+++++++++", "UUUU UUUU", "+++++++++", "wwwwwwwww"));
+    }
+
+    /** The stem row is broken by water; a stem in the free row below that took the place of its neighbour's fruit. */
+    @Test
+    void theFreeRowIsFreeBesideTheWaterToo() {
+        String[] between = guess("wwwwwwwww", "SSSS SSSS", ".........", "wwwwwwwww", "UUUU UUUU", ".........", "wwwwwwwww");
+        assertEquals("FFFFFFFFF", between[2], "hoed");
+        assertEquals("FFFFFFFFF", between[5]);
+        assertEquals("FFFFFFFF", guess("wwwwwwww", "SSS  SSS", "........", "wwwwwwww", "cccccccc")[2], "a pond two wide");
+        assertEquals('F', guess("wwSwSw", "wwS.Sw", "ww .Sw", "wwS.Sw", "wwSwSw")[2].charAt(3), "the other way");
+    }
+
+    @Test
+    void aBareSpotElsewhereIsStillPlanted() {
+        assertEquals("wwwwwwwww", guess("SSSS SSSS", "wwww.wwww", "wwwwwwwww")[1], "a hole in the wheat");
+        for (String row : guess("wwwwwwwwwww", "SSS     SSS", "...........", "wwwwwwwwwww", "UUU     UUU", "...........", "wwwwwwwwwww")) assertTrue(row.charAt(5) != 'F', "far apart: " + row);
+    }
+
+    @Test
+    void oneRowOfStemsGoesOnWithAFreeRowBesideIt() {
+        assertArrayEquals(new String[] {"SSSSS", "FFFFF", "SSSSS", "FFFFF"}, guess("+++++", "+++++", "SSSSS", "+++++"));
+        assertArrayEquals(new String[] {"SSSSSS", "FFFFFF", "SSSSSS"}, guess("......", "......", ".SSSS."), "hoed ground, a row not full");
+        assertArrayEquals(new String[] {"SFSF", "SFSF", "SFSF"}, guess("S+++", "S+++", "S+++"), "the other way");
+        assertArrayEquals(new String[] {"SSUU", "FFFF", "SSUU"}, guess("++++", "++++", "SSUU"), "both kinds in one row");
+        assertArrayEquals(new String[] {"SSSS", "FFFF", "SSSS", "    ", "SSSS", "FFFF"},
+                guess("++++", "++++", "SSSS", "    ", "++++", "++++"), "a canal beside it");
+    }
+
+    /** The farmers' own first stems count once harvested: the rows must not change halfway. */
+    @Test
+    void aRowHalfAddedChangesNothing() {
+        assertArrayEquals(new String[] {"SSSSSSSS", "FFFFFFFF", "SSSSSSSS", "FFFFFFFF", "SSSSSSSS"},
+                guess("++++++++", "++++++++", "SSSSSSSS", "++++++++", "S++S++++"));
+        assertArrayEquals(new String[] {"SSSS", "FFFF", "SSSS", "    ", "SSSS", "FFFF"},
+                guess("++++", "++++", "SSSS", "    ", "SSSS", "++++"));
+    }
+
+    /** Two or three free rows between his stem rows: theirs stood in the gap, right against his. */
+    @Test
+    void aWideGapBetweenStemRowsIsNotFilledUp() {
+        assertArrayEquals(new String[] {"FFFFF", "SSSSS", "FFFFF", "FFFFF", "SSSSS", "FFFFF", "SSSSS"},
+                guess("+++++", "SSSSS", "+++++", "+++++", "SSSSS", "+++++", "+++++"));
+        assertArrayEquals(new String[] {"SSSSS", "FFFFF", "SSSSS", "FFFFF", "SSSSS", "FFFFF"},
+                guess("SSSSS", "+++++", "+++++", "+++++", "SSSSS", "+++++"), "room for one row more");
+        assertArrayEquals(new String[] {"SFFSFS", "SFFSFS", "SFFSFS"}, guess("S++S++", "S++S++", "S++S++"), "the other way");
+    }
+
+    /** With wheat in the field as well there is no one pattern, but the line beside a stem row is still for its fruit. */
+    @Test
+    void noStemStandsAgainstAStemRowBesideWheat() {
+        assertArrayEquals(new String[] {"wwwwwww", "wwwwwww", "wwwwwww", "FFFFFFF", "SSSSSSS", "FFFFFFF", "SSSSSSS", "FFFFFFF"},
+                guess("wwwwwww", "wwwwwww", "wwwwwww", "+++++++", "SSSSSSS", "+++++++", "+++++++", "+++++++"));
+        assertArrayEquals(new String[] {"wwwwwww", "wwwwwww", "SSSSSSS", "FFFFFFF", "SSSSSSS"},
+                guess("wwwwwww", "wwwwwww", "SSSSSSS", "+++++++", "+++++++"), "wheat on the other side");
+    }
+
+    @Test
+    void aShortRowBrokenByWaterIsARowToo() {
+        assertArrayEquals(new String[] {"FFFFF", "SS SS", "FFFFF", "SSSSS"}, guess("+++++", "SS SS", "+++++", "+++++"));
+    }
+
+    @Test
+    void stemsThatAreNoSingleRowAreReadAsBefore() {
+        for (String[] field : new String[][] {{"++++", "SSSS", "SSSS", "++++"}, {"S+S+S+S", "+++++++"}, {"++", "SS", "++"}}) {
+            for (String row : guess(field)) assertTrue(row.indexOf('F') < 0, row);
+        }
+    }
+
+    @Test
+    void theFieldMayEndRightBehindTheOuterStrip() {
+        assertArrayEquals(new String[] {"FFFF", "SSSS", "FFFF", "UUUU", "FFFF"}, guess("++++", "SSSS", "++++", "UUUU", "++++"));
+    }
+
+    /** Any mess of plants, plots and soil gets an answer, and what is known stays. */
+    @Test
+    void aMessOfStemsAndSoilKeepsWhatIsKnown() {
+        SplittableRandom random = new SplittableRandom(12);
+        for (int round = 0; round < 3000; round++) {
+            int width = 1 + random.nextInt(9), depth = 1 + random.nextInt(9);
+            boolean rows = random.nextBoolean();
+            String[] drawing = new String[depth];
+            for (int z = 0; z < depth; z++) {
+                StringBuilder row = new StringBuilder();
+                char line = "SU+.w ".charAt(random.nextInt(6));
+                for (int x = 0; x < width; x++) row.append(rows && random.nextInt(8) > 0 ? line : "SU+.wc ".charAt(random.nextInt(7)));
+                drawing[z] = row.toString();
+            }
+            String[] answer = guess(drawing);
+            for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) {
+                char was = drawing[z].charAt(x);
+                if (was != '+' && was != '.') assertEquals(was, answer[z].charAt(x), String.join("/", drawing));
+            }
+        }
     }
 
     @Test

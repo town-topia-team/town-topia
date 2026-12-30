@@ -6,23 +6,17 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /** Game-independent farm geometry used by FarmerManager and plain JUnit tests. */
 public final class FarmerPlanning {
 
     public record Point(int x, int y, int z) {}
-
-    /** One valid planted crop observed in the 4x4 sample around a target. */
-    public record CropSample(String cropId, int offsetX, int offsetZ) {}
 
     private FarmerPlanning() {}
 
@@ -55,16 +49,6 @@ public final class FarmerPlanning {
         return farmland || onceFarmland && bareSoil;
     }
 
-    /**
-     * The crop an empty plot is meant for: what grew there before, else what its neighbours say, else
-     * {@code previous}, the last answer (null for none). The neighbours are only asked when needed.
-     */
-    static <C> C cropForPlot(C remembered, Supplier<C> neighbours, C previous) {
-        if (remembered != null) return remembered;
-        C voted = neighbours.get();
-        return voted != null ? voted : previous;
-    }
-
     public static boolean withinVanillaHydration(Point soil, Point water) {
         return Math.abs(soil.x() - water.x()) <= 4
                 && Math.abs(soil.z() - water.z()) <= 4
@@ -88,49 +72,14 @@ public final class FarmerPlanning {
     }
 
     /**
-     * Resolves a deterministic weighted majority from a 4x4 local sample.
-     * Nearer crops carry more weight. A previous choice wins an exact tie;
-     * otherwise the stable crop id order does. No samples means there is no
-     * established crop and the caller may use its normal fallback policy.
+     * What one tick may spend on drawing and reading fields, in units of a bit under a microsecond (about half a
+     * millisecond in all). A field of 2,000 plots took 8 ms in one tick, and drawing them all anew up to 30.
      */
-    public static Optional<String> weightedCropChoice(
-            Collection<CropSample> samples, String previousCropId) {
-        Map<String, Integer> weights = new HashMap<>();
-        for (CropSample sample : samples) {
-            if (sample == null || sample.cropId() == null) continue;
-            if (sample.offsetX() < -2 || sample.offsetX() > 1
-                    || sample.offsetZ() < -2 || sample.offsetZ() > 1) continue;
-            weights.merge(sample.cropId(), voteWeight(sample.offsetX(), sample.offsetZ()), Integer::sum);
-        }
-        if (weights.isEmpty()) return Optional.empty();
+    static final int WORK_PER_TICK = 600;
 
-        int bestWeight = weights.values().stream().mapToInt(Integer::intValue).max().orElse(0);
-        if (previousCropId != null && weights.getOrDefault(previousCropId, 0) == bestWeight) {
-            return Optional.of(previousCropId);
-        }
-        return weights.entrySet().stream()
-                .filter(entry -> entry.getValue() == bestWeight)
-                .map(Map.Entry::getKey)
-                .sorted()
-                .findFirst();
-    }
-
-    /** What a plant this far from an empty tile counts in the vote: more when nearer, nothing outside the 4x4. */
-    static int voteWeight(int offsetX, int offsetZ) {
-        if (offsetX < -2 || offsetX > 1 || offsetZ < -2 || offsetZ > 1) return 0;
-        return Math.max(1, 5 - Math.abs(offsetX) - Math.abs(offsetZ));
-    }
-
-    /**
-     * {@link #weightedCropChoice} for crops given as numbers in the order of their ids: the winner's number, or -1
-     * without any vote. {@code previous} (-1 for none) wins a tie, then the lowest number.
-     */
-    static int strongest(int[] weights, int previous) {
-        int best = -1;
-        for (int crop = 0; crop < weights.length; crop++) {
-            if (weights[crop] > (best < 0 ? 0 : weights[best])) best = crop;
-        }
-        return best >= 0 && previous >= 0 && weights[previous] == weights[best] ? previous : best;
+    /** Whether a piece of work that cannot be cut goes into what is left of this tick; one too big for any tick goes first in one. */
+    static boolean fits(int cost, int left) {
+        return left > 0 && (cost <= left || left >= WORK_PER_TICK);
     }
 
     /**
@@ -142,34 +91,10 @@ public final class FarmerPlanning {
         return groups(positions, 2, 1);
     }
 
-    /**
-     * Tiles at most {@code side} blocks off sideways and {@code height} up or down belong together. The groups and
-     * their tiles come in the order the hash map gives them: which field comes first settles ties elsewhere.
-     */
     private static List<Set<Point>> groups(Collection<Point> positions, int side, int height) {
-        Set<Point> tiles = new HashSet<>();
-        for (Point position : positions) tiles.add(position); // grown one by one: another size is another order
-        FieldBox left = FieldBox.around(tiles);
-        List<Set<Point>> components = new ArrayList<>();
-        ArrayDeque<Point> queue = new ArrayDeque<>();
-        for (Point first : tiles) {
-            if (!left.remove(first.x(), first.y(), first.z())) continue;
-            Set<Point> component = new LinkedHashSet<>();
-            queue.add(first);
-            while (!queue.isEmpty()) {
-                Point current = queue.removeFirst();
-                component.add(current);
-                for (int x = current.x() - side; x <= current.x() + side; x++) {
-                    for (int y = current.y() - height; y <= current.y() + height; y++) {
-                        for (int z = current.z() - side; z <= current.z() + side; z++) {
-                            if (left.remove(x, y, z)) queue.addLast(new Point(x, y, z));
-                        }
-                    }
-                }
-            }
-            components.add(component);
-        }
-        return components;
+        FieldGroups groups = new FieldGroups(positions, side, height);
+        groups.go(Integer.MAX_VALUE);
+        return groups.groups();
     }
 
     /**
@@ -369,6 +294,7 @@ public final class FarmerPlanning {
             List<Set<Point>> components, List<Point> fruits) {
         Map<Long, Set<Integer>> componentsByColumn = new HashMap<>();
         List<Set<Integer>> result = emptyAssociationSets(components.size());
+        if (fruits.isEmpty()) return result; // nearly always
         for (int componentIndex = 0; componentIndex < components.size(); componentIndex++) {
             for (Point point : components.get(componentIndex)) {
                 componentsByColumn.computeIfAbsent(columnKey(point.x(), point.z()), ignored -> new LinkedHashSet<>())

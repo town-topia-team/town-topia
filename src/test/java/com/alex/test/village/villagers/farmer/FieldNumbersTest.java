@@ -1,10 +1,8 @@
 package com.alex.test.village.villagers.farmer;
 
-import com.alex.test.village.villagers.farmer.FarmerPlanning.CropSample;
 import com.alex.test.village.villagers.farmer.FarmerPlanning.Point;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -15,7 +13,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Numbers kept per spot, and the two rules that work on them: which plot a tile is in, and which crop wins the vote. */
+/** Numbers kept per spot, and which plot a tile is in. */
 class FieldNumbersTest {
 
     @Test
@@ -62,26 +60,6 @@ class FieldNumbersTest {
             for (Point tile : tiles) byNumber.computeIfAbsent(plots.get(tile.x(), tile.y(), tile.z()), n -> new HashSet<>()).add(tile);
             assertEquals(new HashSet<>(FarmerPlanning.tightlyConnectedComponents(tiles)), new HashSet<>(byNumber.values()));
             assertEquals(false, byNumber.containsKey(0), "every tile has a plot");
-        }
-    }
-
-    /** The vote by numbers beside the vote by names, ties and the last answer included. */
-    @Test
-    void theVoteByNumbersIsTheVoteByNames() {
-        String[] names = {"beetroot", "carrot", "potato", "wheat"};
-        Random random = new Random(6);
-        for (int round = 0; round < 20_000; round++) {
-            List<CropSample> samples = new ArrayList<>();
-            int[] weights = new int[names.length];
-            for (int i = random.nextInt(random.nextBoolean() ? 4 : 17); i > 0; i--) {
-                int crop = random.nextInt(names.length), dx = random.nextInt(6) - 3, dz = random.nextInt(6) - 3;
-                samples.add(new CropSample(names[crop], dx, dz));
-                weights[crop] += FarmerPlanning.voteWeight(dx, dz);
-            }
-            int previous = random.nextInt(names.length + 1) - 1;
-            int winner = FarmerPlanning.strongest(weights, previous);
-            assertEquals(FarmerPlanning.weightedCropChoice(samples, previous < 0 ? null : names[previous]),
-                    winner < 0 ? Optional.empty() : Optional.of(names[winner]));
         }
     }
 
