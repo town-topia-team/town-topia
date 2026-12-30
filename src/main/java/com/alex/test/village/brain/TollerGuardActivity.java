@@ -88,6 +88,12 @@ public final class TollerGuardActivity extends Activity {
     @Nullable private TollerGuards.Try swingsFor;
     /** Until then (its own ticks) it goes round what is in its way. */
     private int blockedUntil;
+    /** Where it stood when it last got on, and when that was. */
+    @Nullable private Vec3 stood;
+    private int stoodAt;
+    /** Further from him than this (blocks) and on one spot for so long (ticks): it has no way to him. Then it leaves its place to another for a while. */
+    private static final double FAR_OFF = 16;
+    private static final int GIVES_UP = 200, REST_NO_WAY = 600;
     /** Whom it has hold of now. */
     @Nullable private CalledActivity held;
     private boolean fromBehind;
@@ -147,6 +153,10 @@ public final class TollerGuardActivity extends Activity {
             toller.guards().leave(npc, REST_HURT);
             return Status.DONE;
         }
+        if (hasNoWay(npc)) {
+            toller.guards().leave(npc, REST_NO_WAY);
+            return Status.DONE;
+        }
         shield(ctx);
         NpcEntity one = toller.guards().toHold(npc);
         if (one != null && holds(ctx, one)) return Status.RUNNING;
@@ -171,6 +181,14 @@ public final class TollerGuardActivity extends Activity {
     // -------------------------------------------------------------------------
     // Round him
     // -------------------------------------------------------------------------
+
+    private boolean hasNoWay(NpcEntity npc) {
+        if (stood == null || npc.distanceTo(toller) <= FAR_OFF || npc.position().distanceToSqr(stood) > 9) {
+            stood = npc.position();
+            stoodAt = npc.tickCount;
+        }
+        return npc.tickCount - stoodAt > GIVES_UP;
+    }
 
     private void keepsPlace(Context ctx) {
         NpcEntity npc = ctx.npc();

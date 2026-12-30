@@ -42,7 +42,7 @@ public final class OmenRights {
     /** Ticks between two refusal lines for one player (the omen is looked at every 5 seconds). */
     private static final int TELL_EVERY = 1200;
     /** How long a refused omen comes back for, as when the village refuses it for any other reason. */
-    private static final int GIVE_BACK_TICKS = 6000;
+    private static final int GIVE_BACK_TICKS = 120000;
 
     private static final Map<UUID, Integer> lastTold = new HashMap<>();
 

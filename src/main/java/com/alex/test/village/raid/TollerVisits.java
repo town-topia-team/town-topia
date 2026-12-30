@@ -103,7 +103,7 @@ public final class TollerVisits {
         return byOmen;
     }
 
-    int omenLevel() {
+    public int omenLevel() {
         return omenLevel;
     }
 

@@ -40,7 +40,7 @@ public final class TollerMemory {
 
     /** He rises on that side: which fog he brings (0: the one as ever), never the last one again. */
     public int rises(double side, double luck) {
-        this.side = side;
+        this.side = (side % 360 + 360) % 360;
         fog = meetings == 0 ? 0 : (fog + 1 + (int) (luck * (FOGS - 1))) % FOGS;
         return fog;
     }

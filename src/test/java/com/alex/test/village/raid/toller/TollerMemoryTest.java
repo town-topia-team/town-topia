@@ -89,4 +89,12 @@ class TollerMemoryTest {
         again.load(new int[0], "");
         assertEquals("One", again.hand());
     }
+
+    @Test
+    void aSideInTheWestIsKeptToo() {
+        TollerMemory memory = new TollerMemory(), again = new TollerMemory();
+        memory.rises(-90, 0.6);
+        again.load(memory.save(), memory.saveHands());
+        assertEquals(270, again.save()[6], 1);
+    }
 }

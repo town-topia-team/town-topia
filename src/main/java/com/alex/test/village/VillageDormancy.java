@@ -444,7 +444,8 @@ final class VillageDormancy {
             int offset = Math.floorMod(villageId.hashCode(), DORMANCY_CHECK_INTERVAL);
             if (Math.floorMod(gameTime + offset, DORMANCY_CHECK_INTERVAL) != 0) continue;
 
-            boolean playerNearby = isPlayerNearVillage(sl, mgr);
+            // A Bad Omen caught just outside the border wakes it too: asleep it would never let the Toller come.
+            boolean playerNearby = isPlayerNearVillage(sl, mgr) || mgr.raids().tollerVisits().omenLevel() > 0;
 
             if (dormantVillages.contains(villageId)) {
                 // The last check's worth of time: with its owner and every Officer offline it rests

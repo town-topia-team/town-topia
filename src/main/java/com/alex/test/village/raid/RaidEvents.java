@@ -224,7 +224,7 @@ public final class RaidEvents {
         // Refused after Minecraft had already turned it into a Raid Omen: the Bad Omen comes back.
         if (!used && converted) {
             player.removeEffect(MobEffects.RAID_OMEN);
-            player.addEffect(new MobEffectInstance(MobEffects.BAD_OMEN, 6000, omenLevel - 1));
+            player.addEffect(new MobEffectInstance(MobEffects.BAD_OMEN, 120000, omenLevel - 1));
         }
     }
 

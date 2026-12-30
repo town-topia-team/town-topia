@@ -36,8 +36,10 @@ public final class HandBellItem extends Item {
         level.playSound(null, player.getX(), player.getEyeY(), player.getZ(), SoundEvents.BELL_BLOCK, SoundSource.PLAYERS, 1.2F, 1.5F);
         VillageManager village = VillageManagerRegistry.get(ringer.serverLevel().getServer()).all().stream()
                 .filter(one -> one.getLevel() == level && one.contains(player.blockPosition())).findFirst().orElse(null);
+        // Without its Town Hall the village stands still: nobody would come.
+        boolean rests = village != null && (village.isDormantOrReconciling() || VillageManagerRegistry.get(ringer.serverLevel().getServer()).isVillageInactive(village.getVillageId()));
         boolean theirs = village != null && (!village.claim().hasOwner() || MayorBook.belongs(ringer, village));
-        int come = !theirs || village.isDormantOrReconciling() ? 0 : RallyActivity.call(village, ringer);
+        int come = !theirs || rests ? 0 : RallyActivity.call(village, ringer);
         player.displayClientMessage(village == null ? Tr.c("chat.dynamicvillages.hand_bell.nowhere", "Nobody hears it here. Ring it inside a village.")
                 : !theirs ? Tr.c("chat.dynamicvillages.hand_bell.not_yours", "The defenders here only answer their own people.")
                 : come == 0 ? Tr.c("chat.dynamicvillages.hand_bell.nobody", "No defender can come right now.")
