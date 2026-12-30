@@ -42,7 +42,7 @@ public final class RaidCommands {
                 .executes(ctx -> act(ctx, (village, level) -> village.raids().warnNow(level, null), "warning started"));
         for (RaidFaction faction : RaidFaction.values()) {
             // The challenge is Minecraft's own raid: it only comes with Bad Omen.
-            if (faction == RaidFaction.CHALLENGE) continue;
+            if (faction == RaidFaction.CHALLENGE || faction == RaidFaction.TOLLER) continue;
             String name = faction.name().toLowerCase(java.util.Locale.ROOT);
             start.then(Commands.literal(name)
                     .executes(ctx -> act(ctx, (village, level) -> village.raids().startNow(level, faction, -1),

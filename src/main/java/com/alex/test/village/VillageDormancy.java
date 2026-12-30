@@ -476,7 +476,7 @@ final class VillageDormancy {
                 dormancyMissStreak.remove(villageId);
                 continue;
             }
-            if (mgr.raids().inProgress()) {
+            if (mgr.raids().inProgress() || mgr.raids().tollerVisits().isExpected()) {
                 // A raid in progress is treated as an implicit "player is
                 // effectively still relevant here" condition: guard/archer
                 // combat AI only ticks via mgr.tick(), which the DORMANT gate

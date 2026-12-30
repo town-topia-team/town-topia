@@ -33,7 +33,10 @@ public final class RaidTrophyItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("Won by beating the " + faction.label().toLowerCase(java.util.Locale.ROOT) + ".")
+        if (faction == RaidFaction.TOLLER) {
+            tooltip.add(Component.literal("The Toller's bell. It gets one more").withStyle(ChatFormatting.GRAY));
+            tooltip.add(Component.literal("crack each time you beat him, up to five.").withStyle(ChatFormatting.GRAY));
+        } else tooltip.add(Component.literal("Won by beating the " + faction.label().toLowerCase(java.util.Locale.ROOT) + ".")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("Hang it in an item frame inside").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("the Town Hall: +2 fame for each").withStyle(ChatFormatting.GRAY));

@@ -21,7 +21,9 @@ public enum RaidFaction {
     /** A small team that leads one villager away to its camp; only in villages of ten or more. */
     KIDNAPPERS("Kidnappers", "kidnappers", 15),
     /** The Bad Omen raid, brought by a player with Bad Omen: never picked by the schedule. */
-    CHALLENGE("Bad Omen raid", "raid", 0);
+    CHALLENGE("Bad Omen raid", "raid", 0),
+    /** The Toller: comes by his own calendar ({@link TollerVisits}), never picked by the schedule. */
+    TOLLER("Toller", "Toller", 0);
 
     private final String label;
     private final String noun;

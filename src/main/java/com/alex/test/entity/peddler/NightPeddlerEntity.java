@@ -442,12 +442,6 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         NightPeddlerState.get(level.getServer()).visitEnded(village.getVillageId(), day, dealt, memberDealt, chased);
         com.alex.test.village.brain.DiaryNews.onPeddler(village, level, spot != null ? spot : blockPosition(),
                 chased ? "PEDDLER_CHASED" : dealt ? "PEDDLER_TRADED" : "PEDDLER_SEEN");
-        // Sent off by a player from elsewhere: he just goes, so nobody can bring raiders on another village this way.
-        if (!outsiderSentAway && PeddlerWares.tellsRaiders(spent, getRandom()::nextInt)
-                && village.raids().bringNextRaidSooner(level))
-            tellNear(level, Tr.c("chat.dynamicvillages.peddler.tracks",
-                    "Strange tracks lead away from the village... Someone may have told the raiders where you live.")
-                    .withStyle(ChatFormatting.DARK_RED));
     }
 
     @Override

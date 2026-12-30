@@ -77,10 +77,10 @@ final class VillageRulesPage extends MayorPart {
         drawCompactInfoCard(graphics, x, top + RULE_MARKET_Y, width, Items.EMERALD,
                 Tr.s("screen.dynamicvillages.mayor.rule.market", "Dynamic market"), Tr.s("screen.dynamicvillages.mayor.rule.market.desc", "Tokens x%1$s for size, +%2$s%% per one you own", String.format(java.util.Locale.ROOT, "%.2f", Math.min(MayorShop.MAX_PRICE_MULTIPLIER,
                         MayorShop.multiplierAt(menu.snapshot().villageSize()))), Math.round(MayorShop.PRICE_GROWTH_PER_OWNED * 100)));
-        // How often raids come (RaidPayloads asks the server; the line says how things stand).
+        // How things stand with raids (RaidPayloads asks the server). Nothing to set here: the Toller comes to every village.
         RaidFrequency raids = ClientRaidInfo.frequency(menu.mayorId());
         drawRuleRow(graphics, x, top + RULE_RAIDS_Y, width, Items.CROSSBOW, Tr.s("screen.dynamicvillages.mayor.raids", "Raids"),
-                ClientRaidInfo.status(menu.mayorId()), ruleWord(raids.label()),
+                ClientRaidInfo.status(menu.mayorId()), Tr.s("screen.dynamicvillages.mayor.raids.look", "Look"),
                 raids != RaidFrequency.OFF, mouseX, mouseY);
 
         // The watchtower bell's two rules (see VillageRules).
@@ -138,9 +138,9 @@ final class VillageRulesPage extends MayorPart {
             List<FormattedCharSequence> tip = new ArrayList<>(
                     font.split(Component.literal(ClientRaidInfo.status(menu.mayorId())), RAIDS_TIP_STATUS_W));
             tip.addAll(tooltipLines(join(
-                    linesOf(Tr.s("screen.dynamicvillages.mayor.tip.raids", "How often raiders come on their own.\nOff: they never come by themselves.\nRare: about every 9 to 14 days.\nNormal: about every 5 to 8 days.\nOften: about every 3 to 5 days.")),
+                    linesOf(Tr.s("screen.dynamicvillages.mayor.tip.raids", "The Toller comes every 10 to 15 days,\nwhen somebody is in the village at noon.\nListen for a bell, far away.")),
                     new Component[] {Component.literal("")},
-                    linesOf(Tr.s("screen.dynamicvillages.mayor.tip.raids.omen", "Bad Omen always brings a raid,\neven when this is set to Off."), ChatFormatting.GOLD),
+                    linesOf(Tr.s("screen.dynamicvillages.mayor.tip.raids.omen", "A Bad Omen brings him at once,\nand harder than usual."), ChatFormatting.GOLD),
                     linesOf(Tr.s("screen.dynamicvillages.mayor.tip.raids.click", "Click the row for past raids and fame."), ChatFormatting.GRAY))));
             screen.setDeferredTooltip(tip);
         } else if (inside(mouseX, mouseY, x, top + RULE_PLAYER_HURT_Y, width, RULE_ROW_H)) {
@@ -195,14 +195,7 @@ final class VillageRulesPage extends MayorPart {
             return true;
         }
         if (inside(mouseX, mouseY, buttonX, y + RULE_RAIDS_Y + 5, RULE_TOGGLE_W, 18)) {
-            // Not until the server has said the real setting: a click on the
-            // placeholder would overwrite it with the default's neighbour.
-            if (!ClientRaidInfo.isFor(menu.mayorId())) return true;
-            RaidFrequency now = ClientRaidInfo.frequency(menu.mayorId());
-            RaidFrequency next = button == 1 ? now.previous() : now.next();
-            PacketDistributor.sendToServer(new RaidPayloads.SetFrequency(
-                    menu.mayorId(), next.ordinal()));
-            ClientRaidInfo.setFrequencyLocally(menu.mayorId(), next);
+            settings.openRaids();
             return true;
         }
         // The rest of the Raids row opens the Raids page.

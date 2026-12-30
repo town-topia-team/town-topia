@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/bell",
+    "layer1": "towntopia:item/toller_trophy_4"
+  }
+}

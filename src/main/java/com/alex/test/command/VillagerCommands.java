@@ -102,6 +102,7 @@ public class VillagerCommands {
                 .requires(src -> src.hasPermission(2))
                 .then(VillageOwnershipRecoveryCommands.commandTree())
                 .then(ClaimCommands.commandTree())
+                .then(com.alex.test.village.raid.RaidSwitch.commandTree())
                 .then(WalkFeelCommands.commandTree())
                 .then(com.alex.test.village.economy.away.AwayPreview.switchNode())
                 .then(FarAwakeCommands.commandTree())

@@ -6,7 +6,6 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.RanchBuilding;
-import com.alex.test.village.raid.RaidFrequency;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
@@ -71,7 +70,7 @@ final class VillageLook {
             if (job == Profession.CHILD) children++;
             else workers.merge(job.name(), 1, Integer::sum);
         }
-        boolean raidsOff = !Config.raidsEnabled() || village.rules().raidFrequency() == RaidFrequency.OFF
+        boolean raidsOff = !Config.raidsEnabled()
                 || level.getDifficulty() == Difficulty.PEACEFUL;
         return new VillageFacts(buildings, workers, village.getVillagers().size(), children, animals,
                 countFlowers ? flowers(village, level) : 0, village.raids().raidsWon(), raidsOff,

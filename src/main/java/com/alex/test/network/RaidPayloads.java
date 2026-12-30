@@ -56,14 +56,9 @@ public final class RaidPayloads {
         if (village == null) return;
         // Only meeting the Mayor lets raids come, not reading about the village in the book.
         if (MayorBook.reaches(player, mayor, false)) village.raids().markMayorUsed();
-        // Village claims round 7a: refused, the answer below still puts the page back to the real choice.
-        if (set != null && set != village.rules().raidFrequency() && ModPayloads.mayManage(player, village)) {
-            village.rules().setRaidFrequency(set);
-            village.markPersistentDataDirty();
-            if (player.level() instanceof ServerLevel level) village.raids().onFrequencyChanged(level);
-        }
+        if (MayorBook.reaches(player, mayor, false) && MayorBook.belongs(player, village)) village.raids().tollerVisits().givesBell(player);
         PacketDistributor.sendToPlayer(player, new Info(mayorId,
-                village.rules().raidFrequency().ordinal(), village.raids().statusLine(),
+                (com.alex.test.Config.raidsEnabled() ? RaidFrequency.NORMAL : RaidFrequency.OFF).ordinal(), village.raids().statusLine(),
                 village.raids().fame(), village.raids().totalsLine(), village.raids().bestOmenWon(),
                 village.raids().historyLines()));
     }

@@ -125,6 +125,20 @@ public final class TollerRaid {
     /** Somebody has rung a bell because of him: the village is indoors until he is gone. */
     private boolean bellRung, tolledBefore;
 
+    /** Villagers who died while he was here. */
+    private int died;
+
+    static void villagerDied(VillageManager village) {
+        Toller toller = tollerOf(village);
+        if (toller != null) toller.raid().died++;
+    }
+
+    private int cursedNow() {
+        int all = 0;
+        for (var model : village.getVillagers()) if (model.puppet() != null && model.puppet().isCursed()) all++;
+        return all;
+    }
+
     private TollerRaid(ServerLevel level, VillageManager village, double way, int stage) {
         this.village = village;
         this.stage = stage;
@@ -133,7 +147,7 @@ public final class TollerRaid {
         this.begun = level.getGameTime();
         this.thief = stage >= TollerThief.FROM_STAGE ? new TollerThief(level, village) : null;
         int marching = Math.min(CurseRules.MARCH_MOST, village.raids().tollerHeld().next().size());
-        this.risen = new RisenBand(level, village, stage < RISEN_FROM_STAGE ? 0 : RisenBand.count(village, false, marching));
+        this.risen = new RisenBand(level, village, stage < RISEN_FROM_STAGE ? 0 : RisenBand.count(village, village.raids().tollerVisits().isByOmen(), marching));
         bar.setProgress(0);
     }
 
@@ -144,6 +158,7 @@ public final class TollerRaid {
         this.secondFor = was.getInt("secondFor");
         this.thirdFor = was.getInt("thirdFor");
         this.kneltFor = was.getInt("kneltFor");
+        this.died = was.getInt("died");
         if (was.contains("secondStep")) this.secondStep = was.getDouble("secondStep");
         this.way = was.getDouble("way");
         this.toWin = TollerRules.toWin(way);
@@ -239,6 +254,7 @@ public final class TollerRaid {
 
     static void clearAll() {
         NOW.clear();
+        TollerVisits.COMING.clear();
         WAITS.clear();
         com.alex.test.village.raid.toller.TollerTaken.clearAll();
     }
@@ -250,12 +266,12 @@ public final class TollerRaid {
 
     /** He is in the world: his village goes on, with nobody on the server too. */
     public static boolean goesOnAlone(VillageManager village) {
-        return !NOW.isEmpty() && NOW.containsKey(village.getVillageId());
+        return NOW.containsKey(village.getVillageId()) || TollerVisits.COMING.containsKey(village.getVillageId());
     }
 
     public static boolean goesOnAlone(ServerLevel level) {
         for (Toller toller : NOW.values()) if (toller.level() == level) return true;
-        return false;
+        return TollerVisits.COMING.containsValue(level.dimension());
     }
 
     // -------------------------------------------------------------------------
@@ -284,6 +300,7 @@ public final class TollerRaid {
         tag.putInt("secondFor", secondFor);
         tag.putInt("thirdFor", thirdFor);
         tag.putInt("kneltFor", kneltFor);
+        tag.putInt("died", died);
         tag.putDouble("secondStep", secondStep);
         tag.putBoolean("bellRung", bellRung);
         tag.putBoolean("tolledBefore", tolledBefore);
@@ -706,6 +723,7 @@ public final class TollerRaid {
         if (over) return;
         over = true;
         village.raids().tollerRaidDecided();
+        village.raids().tollerDecided(level, true, stage, cursedNow(), died, goesFurther());
         // Whoever walked with him is the village's again, dazed until somebody cures it.
         village.raids().tollerHeld().won();
         usesUpSafety(level);
@@ -726,6 +744,7 @@ public final class TollerRaid {
         over = true;
         lost = true;
         village.raids().tollerTakes = 2;
+        village.raids().tollerDecided(level, false, stage, cursedNow(), died, false);
         // Also who was cursed in an earlier raid and never cured: they go with him too.
         for (var model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
@@ -886,6 +905,7 @@ public final class TollerRaid {
         over = true;
         if (thief != null) thief.calledOff();
         risen.collapse();
+        village.raids().tollerCalledOff(level);
         village.raids().tollerTakes = 1;
         Toller toller = NOW.get(village.getVillageId());
         BlockPos at = toller != null ? toller.blockPosition() : village.getBellPos();

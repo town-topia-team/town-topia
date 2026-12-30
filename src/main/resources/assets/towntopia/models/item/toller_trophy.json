@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/bell",
+    "layer1": "towntopia:item/toller_trophy_1"
+  },
+  "overrides": [
+    {"predicate": {"custom_model_data": 2}, "model": "towntopia:item/toller_trophy_2"},
+    {"predicate": {"custom_model_data": 3}, "model": "towntopia:item/toller_trophy_3"},
+    {"predicate": {"custom_model_data": 4}, "model": "towntopia:item/toller_trophy_4"},
+    {"predicate": {"custom_model_data": 5}, "model": "towntopia:item/toller_trophy_5"}
+  ]
+}

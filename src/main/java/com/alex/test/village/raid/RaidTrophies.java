@@ -34,6 +34,7 @@ final class RaidTrophies {
             case RIDERS -> ModItems.RIDER_TROPHY.get();
             case KIDNAPPERS -> ModItems.RESCUE_TROPHY.get();
             case CHALLENGE -> ModItems.OMEN_TROPHY.get();
+            case TOLLER -> ModItems.TOLLER_TROPHY.get();
         };
     }
 
@@ -126,6 +127,27 @@ final class RaidTrophies {
             if (frame.getItem().getItem() instanceof RaidTrophyItem trophy) hung.add(trophy.faction());
         }
         return hung;
+    }
+
+    /** The Toller's bell as it looks after so many wins. */
+    static ItemStack tollerBell(int cracks) {
+        ItemStack bell = new ItemStack(ModItems.TOLLER_TROPHY.get());
+        bell.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(cracks));
+        return bell;
+    }
+
+    /** His bell in a frame of the Town Hall gets the cracks it still lacks. Only asked when the hall and its frames are loaded. */
+    static void crackHanging(VillageManager village, ServerLevel level, int cracks) {
+        TownHallBuilding hall = townHall(village);
+        if (hall == null) return;
+        for (ItemFrame frame : level.getEntitiesOfClass(ItemFrame.class, hall.roomBox().inflate(1.5, 1.0, 1.5))) {
+            if (!frame.getItem().is(ModItems.TOLLER_TROPHY.get())) continue;
+            var shown = frame.getItem().get(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA);
+            if (shown != null && shown.value() >= cracks) continue;
+            ItemStack bell = frame.getItem().copy();
+            bell.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(cracks));
+            frame.setItem(bell, false);
+        }
     }
 
     /** Whether every chunk the box touches is loaded with its entities (item frames are entities). */

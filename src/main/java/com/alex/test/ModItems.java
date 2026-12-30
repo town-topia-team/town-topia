@@ -213,6 +213,13 @@ public final class ModItems {
     public static final DeferredHolder<Item, Item> OMEN_TROPHY =
             ITEMS.register("omen_trophy", () -> new com.alex.test.village.raid.RaidTrophyItem(
                     com.alex.test.village.raid.RaidFaction.CHALLENGE, new Item.Properties().stacksTo(1)));
+    /** The Toller's bell, with a crack for each time this village has beaten him. */
+    public static final DeferredHolder<Item, Item> TOLLER_TROPHY =
+            ITEMS.register("toller_trophy", () -> new com.alex.test.village.raid.RaidTrophyItem(
+                    com.alex.test.village.raid.RaidFaction.TOLLER, new Item.Properties().stacksTo(1)));
+    /** Once for each village that has silenced him for good that night: rung in the village, its defenders come running. */
+    public static final DeferredHolder<Item, Item> HAND_BELL =
+            ITEMS.register("hand_bell", () -> new com.alex.test.village.raid.toller.HandBellItem(new Item.Properties().stacksTo(1)));
     /** Left where the Illager Warlord falls; it survives lava. */
     public static final DeferredHolder<Item, Item> WARLORD_HELM =
             ITEMS.register("warlord_helm", () -> new com.alex.test.village.raid.warlord.WarlordHelmItem(

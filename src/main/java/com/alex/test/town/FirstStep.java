@@ -61,7 +61,6 @@ public enum FirstStep {
     /** The steps that cannot be done here as things are set now: no raid comes with raids off or on Peaceful. */
     public static int offIn(VillageManager village) {
         boolean raids = com.alex.test.Config.raidsEnabled()
-                && village.rules().raidFrequency() != com.alex.test.village.raid.RaidFrequency.OFF
                 && (village.getLevel() == null
                         || village.getLevel().getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL);
         return raids ? 0 : RAID.bit();

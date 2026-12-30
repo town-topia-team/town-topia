@@ -39,9 +39,9 @@ public final class Config {
     private static final ModConfigSpec.BooleanValue RAIDS_ENABLED =
             BUILDER
                     .comment(
-                            "Raids come to villages by themselves (illager warbands, night hordes).",
-                            "Turned off, no raid starts on its own in any village, whatever each",
-                            "village's Mayor says. Raids already going on finish normally.")
+                            "The Toller comes to villages by himself, every 10 to 15 days.",
+                            "Turned off, he comes to no village, not for a Bad Omen either. A raid",
+                            "already going on finishes normally. In the game: /villager raids on or off.")
                     .define("raidsEnabled", true);
 
     private static final ModConfigSpec.BooleanValue BAD_OMEN_NEEDS_RIGHT =
@@ -305,6 +305,12 @@ public final class Config {
     /** Seconds before the same village welcomes a player again. */
     public static int villageWelcomeRepeatSeconds() {
         return SPEC.isLoaded() ? Math.clamp(VILLAGE_WELCOME_REPEAT_SECONDS.getAsInt(), 0, 600) : 30;
+    }
+
+    /** Written to the config file at once. */
+    public static void setRaidsEnabled(boolean on) {
+        RAIDS_ENABLED.set(on);
+        RAIDS_ENABLED.save();
     }
 
     /** Whether raids may start by themselves anywhere on this server. */
