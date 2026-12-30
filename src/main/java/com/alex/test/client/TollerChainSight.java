@@ -41,7 +41,7 @@ final class TollerChainSight {
             chain.drop();
             return;
         }
-        GeoBone hold = model.getBone(what.clip().isTear() ? "chain_end" : "staff").orElse(null), bell = model.getBone("bell2").orElse(null);
+        GeoBone hold = model.getBone(what.clip().isTear() || what.clip().isKnelt() ? "chain_end" : "staff").orElse(null), bell = model.getBone("bell2").orElse(null);
         if (hold == null || bell == null) return;
         Matrix4f turned = new Matrix4f().rotateY((180 - Mth.rotLerp(partialTick, toller.yBodyRotO, toller.yBodyRot)) * Mth.DEG_TO_RAD);
         double[] hand = at(turned, hold, feet), top = at(turned, bell, feet);

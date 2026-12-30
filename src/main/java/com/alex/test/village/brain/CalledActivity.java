@@ -47,6 +47,8 @@ public final class CalledActivity extends Activity {
     private static final int STANDS_MOST = 40;
     /** It stands bowed before him so long; then the curse has it. A cursed one goes after him when he is this far on (blocks). */
     private static final int CURSED_AFTER = 40;
+    /** Blocks from him where the Cursed stand while he tolls the village's bell: behind the ring of his dead (HisDeadRules). */
+    private static final int AT_BELL = 7;
     private static final double FOLLOWS_FROM = 5;
     /** Its feet turn to him this late in the snap: the head goes first. */
     private static final int BODY_TURNS = 16;
@@ -433,7 +435,11 @@ public final class CalledActivity extends Activity {
         if (toller != null) com.alex.test.village.raid.toller.CursedBlows.strikeBack(ctx.mgr(), ctx.level(), npc);
         if (fetchesGoods(ctx, toller, raid, now)) return Status.RUNNING;
         double far = toller == null ? 0 : npc.distanceTo(toller);
-        boolean after = toller != null && far > (follows ? BEFORE_HIM + 0.5 : FOLLOWS_FROM);
+        // At the village's bell they keep off: whoever wants to hit him or ring it must get there.
+        boolean keepsOff = toller != null && toller.act() == com.alex.test.village.raid.toller.TollerAct.THREE;
+        double wide = keepsOff ? AT_BELL - BEFORE_HIM : 0;
+        boolean near = keepsOff && far < (follows ? AT_BELL - 1 : AT_BELL - 2);
+        boolean after = toller != null && (near || far > (follows ? BEFORE_HIM + 0.5 : FOLLOWS_FROM) + wide);
         if (after != follows) {
             follows = after;
             aim = null;
@@ -447,8 +453,8 @@ public final class CalledActivity extends Activity {
             NavGraph graph = ctx.mgr().getGraph();
             askedAt = ctx.model().isMoving() || aim == null ? now : now + 3 * ASK_TICKS;
             aim = toller.blockPosition();
-            place = graph == null ? null : placeBefore(ctx, graph, aim);
-            if (graph != null) ctx.model().requestMoveTo(graph, place == null ? aim : place, SPEED);
+            place = graph == null ? null : placeBefore(ctx, graph, aim, keepsOff ? AT_BELL : 2);
+            if (graph != null && (place != null || !keepsOff)) ctx.model().requestMoveTo(graph, place == null ? aim : place, SPEED);
         }
         if (VillagerAnimations.playing(npc) != clip()) show(ctx, clip());
         return Status.RUNNING;
@@ -494,13 +500,13 @@ public final class CalledActivity extends Activity {
         askedAt = now;
         aim = he;
         if (graph == null) return;
-        place = fails > 1 ? null : placeBefore(ctx, graph, he);
+        place = fails > 1 ? null : placeBefore(ctx, graph, he, 2);
         ctx.model().requestMoveTo(graph, place == null ? he : place, SPEED);
     }
 
-    /** The free cell two blocks round him that is nearest to it, so that several do not stand in one another. */
+    /** The free cell so many blocks round him that is nearest to it, so that several do not stand in one another. */
     @Nullable
-    private BlockPos placeBefore(Context ctx, NavGraph graph, BlockPos he) {
+    private BlockPos placeBefore(Context ctx, NavGraph graph, BlockPos he, int round) {
         Set<BlockPos> taken = new HashSet<>();
         for (VillagerModel other : ctx.mgr().getVillagers()) {
             CalledActivity called = other == ctx.model() || other.brain() == null ? null : other.brain().called();
@@ -508,9 +514,9 @@ public final class CalledActivity extends Activity {
         }
         BlockPos best = null;
         double near = Double.MAX_VALUE;
-        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -round; dx <= round; dx++) for (int dz = -round; dz <= round; dz++) for (int dy = -1; dy <= 1; dy++) {
             int off = dx * dx + dz * dz;
-            if (off < 4 || off > 5) continue;
+            if (off < round * round || off > round * round + round - 1) continue;
             BlockPos cell = he.offset(dx, dy, dz);
             double far = ctx.npc().distanceToSqr(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
             if (far >= near || taken.contains(cell) || graph.nodeAt(cell.getX(), cell.getY(), cell.getZ()) == null) continue;

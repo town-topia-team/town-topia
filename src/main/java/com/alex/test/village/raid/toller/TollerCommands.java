@@ -73,7 +73,7 @@ public final class TollerCommands {
                         .then(Commands.literal("how").executes(TollerCommands::how)))
                 .then(Commands.literal("call").executes(ctx -> call(ctx, null))
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(ctx -> call(ctx, StringArgumentType.getString(ctx, "name")))))
-                .then(Commands.literal("act").then(Commands.argument("act", IntegerArgumentType.integer(1, 2)).executes(ctx -> act(ctx, IntegerArgumentType.getInteger(ctx, "act")))))
+                .then(Commands.literal("act").then(Commands.argument("act", IntegerArgumentType.integer(1, 3)).executes(ctx -> act(ctx, IntegerArgumentType.getInteger(ctx, "act")))))
                 .then(Commands.literal("tear").executes(ctx -> tear(ctx, false)).then(Commands.literal("own").executes(ctx -> tear(ctx, true))))
                 .then(Commands.literal("gone").executes(TollerCommands::gone))
                 .then(Commands.literal("delay").then(Commands.argument("ms", IntegerArgumentType.integer(0, 1000))
@@ -141,14 +141,21 @@ public final class TollerCommands {
     private static int act(CommandContext<CommandSourceStack> ctx, int act) {
         Toller toller = nearest(ctx);
         if (toller == null) return 0;
-        toller.into(act == 2 ? TollerAct.TWO : TollerAct.ONE);
-        return say(ctx, act == 2 ? "Act two: the bell is off his staff" : "Act one: the bell hangs from his staff");
+        if (act == 3 && toller.raid() != null) {
+            if (toller.clip().isInGround()) return fail(ctx, "he is in the ground");
+            if (toller.act() == TollerAct.ONE) toller.into(TollerAct.TWO);
+            toller.goesToBell(true);
+            toller.sinksNow();
+            return say(ctx, "Act three: he goes to the village's bell");
+        }
+        toller.into(act == 3 ? TollerAct.THREE : act == 2 ? TollerAct.TWO : TollerAct.ONE);
+        return say(ctx, act == 3 ? "Act three, where he stands" : act == 2 ? "Act two: the bell is off his staff" : "Act one: the bell hangs from his staff");
     }
 
     private static int tear(CommandContext<CommandSourceStack> ctx, boolean own) {
         Toller toller = nearest(ctx);
         if (toller == null) return 0;
-        if (toller.act() == TollerAct.TWO) return fail(ctx, "his bell is off already: /vtest toller act 1");
+        if (toller.act().isChained()) return fail(ctx, "his bell is off already: /vtest toller act 1");
         toller.tearsOff(own);
         return say(ctx, "His bell tears off");
     }

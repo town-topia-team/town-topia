@@ -1415,7 +1415,7 @@ public final class VillagerBrain {
         // Whatever it was at, and in a world loaded again: the curse has it.
         if (ctx.npc().isCursed()) return CalledActivity.cursed();
         // Round the Toller it stays until it leaves by itself: a monster of its own, too badly hurt, or he is gone.
-        if ((current instanceof TollerGuardActivity || current instanceof WakeCalledActivity) && !ctx.model().isEscapingWater()) return null;
+        if ((current instanceof TollerGuardActivity || current instanceof WakeCalledActivity || current instanceof RingOutActivity) && !ctx.model().isEscapingWater()) return null;
         // Called up, but not getting up any more (a held night put it back to sleep): asked anew.
         if (afterBed != null && !midBedMove()) dropAfterBed(ctx);
         if (afterBed != null) afterBed.waitsToBegin(ctx);
@@ -5331,7 +5331,7 @@ public final class VillagerBrain {
     private boolean mayHoldForCare(NpcEntity npc) {
         if (current instanceof FleeActivity || current instanceof ShelterActivity
                 || current instanceof ConverseActivity || current instanceof EatActivity
-                || current instanceof CalledActivity || current instanceof TollerGuardActivity || current instanceof WakeCalledActivity
+                || current instanceof CalledActivity || current instanceof TollerGuardActivity || current instanceof WakeCalledActivity || current instanceof RingOutActivity
                 || current instanceof com.alex.test.village.golem.waking.GolemWakingActivity
                 || current instanceof com.alex.test.village.golem.GolemHelpActivity
                 || current instanceof com.alex.test.village.golem.upgrade.GolemFittingActivity

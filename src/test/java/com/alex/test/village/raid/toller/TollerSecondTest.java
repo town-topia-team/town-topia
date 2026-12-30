@@ -15,7 +15,7 @@ class TollerSecondTest {
     @Test
     void everyMoveOfActTwoStandsForOneOfActOneAndIsWrittenInItsBeats() {
         for (TollerClip clip : TollerClip.values()) {
-            assertEquals(TollerAct.ONE, clip.kin() == clip && !clip.isTear() && !isOwn(clip) ? clip.act() : TollerAct.ONE);
+            assertEquals(TollerAct.ONE, clip.kin() == clip && !clip.isTear() && !isOwn(clip) && !clip.isKnelt() ? clip.act() : TollerAct.ONE);
             if (clip.act() != TollerAct.TWO) continue;
             assertEquals(0, clip.ticks() % TollerAct.TWO.beat(), clip.id());
             assertSame(clip, clip.as(TollerAct.TWO), clip.id());
@@ -27,6 +27,41 @@ class TollerSecondTest {
             assertEquals(clip.kin().loops(), clip.loops(), clip.id());
             assertEquals(clip.kin().isStruck(), clip.isStruck(), clip.id());
             assertEquals(clip.kin().isInGround(), clip.isInGround(), clip.id());
+        }
+    }
+
+    /** Act three: each of its moves stands for one of act two, or is one of the three he ends with. */
+    @Test
+    void everyMoveOfActThreeStandsForOneOfActTwo() {
+        for (TollerClip clip : TollerClip.values()) {
+            if (clip.act() != TollerAct.THREE) {
+                assertSame(clip, clip.second(), clip.id());
+                continue;
+            }
+            assertEquals(0, clip.ticks() % TollerAct.THREE.beat(), clip.id());
+            assertSame(clip, clip.as(TollerAct.THREE), clip.id());
+            if (clip.isKnelt()) continue;
+            assertEquals(TollerAct.TWO, clip.second().act(), clip.id());
+            assertSame(clip, clip.second().as(TollerAct.THREE), clip.id());
+            assertSame(clip.second().kin(), clip.kin(), clip.id());
+            assertEquals(clip.second().loops(), clip.loops(), clip.id());
+            assertEquals(clip.second().ticks() / TollerAct.TWO.beat(), clip.ticks() / TollerAct.THREE.beat(), clip.second() == TollerClip.CHAIN_WON ? 1 : 0, clip.id());
+        }
+    }
+
+    /** His move goes over the line in six bits (Toller.DATA_MOVE). */
+    @Test
+    void allMovesFitIntoTheWordForThem() {
+        assertTrue(TollerClip.values().length <= 64);
+    }
+
+    @Test
+    void theBarOfActThreeSaysBoth() {
+        for (int tolls = 0; tolls <= ThirdRules.TOLLS_TO_WIN; tolls++) for (double health = 0; health <= 1; health += 0.1) {
+            float bar = TollerRules.barOfTolls(tolls, health);
+            assertTrue(bar >= 0 && bar <= 1);
+            assertEquals(tolls, TollerRules.tollsIn(bar));
+            assertEquals(health, TollerRules.thirdHealthIn(bar), 0.03);
         }
     }
 
@@ -107,5 +142,15 @@ class TollerSecondTest {
         }
         chain.drop();
         assertFalse(chain.isLaid());
+    }
+
+    /** A name without a bell path of its own falls back to act one's standing still: the bell would be hit where it is not. */
+    @Test
+    void everyActHasAShoveOfItsOwn() {
+        for (TollerClip clip : TollerClip.values()) {
+            if (!clip.isToll()) continue;
+            assertNotSame(TollerBellPath.of("no such move"), TollerBellPath.of(clip.mixed(TollerClip.SHOVE)), clip.id());
+            assertNotSame(TollerBellPath.of("no such move"), TollerBellPath.of(clip.id()), clip.id());
+        }
     }
 }

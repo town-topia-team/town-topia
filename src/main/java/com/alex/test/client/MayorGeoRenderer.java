@@ -16,6 +16,8 @@ public final class MayorGeoRenderer extends GeoEntityRenderer<MayorEntity> {
     public MayorGeoRenderer(EntityRendererProvider.Context context) {
         super(context, new VillagerGeoModel<>());
         this.renderLayers.addLayer(new VillageAlertOutlineLayer<>(this));
+        // Only ever the hand bell while the Toller is here (MayorBellDuty).
+        this.renderLayers.addLayer(new HeldItemGeoLayer<>(this));
     }
 
     @Override

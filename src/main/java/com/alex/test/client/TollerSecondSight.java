@@ -18,6 +18,10 @@ final class TollerSecondSight {
     private TollerSecondSight() {}
 
     static void tick(Toller toller, TollerClip clip, double before, double time) {
+        if (clip.act() == TollerAct.THREE) {
+            TollerThirdSight.tick(toller, clip, before, time);
+            return;
+        }
         if (clip == TollerClip.CHAIN_FALL) toller.show().heard.stuck = time >= com.alex.test.village.raid.toller.TollerFall.FALLS ? toller.fallsAt() : null;
         else if (clip != TollerClip.CHAIN_BEATEN) toller.show().heard.stuck = null;
         switch (clip) {
@@ -59,7 +63,7 @@ final class TollerSecondSight {
     }
 
     /** The bell comes down: iron on the ground, and the ground shakes. */
-    private static void lands(Toller toller, TollerClip clip, double time, float hard) {
+    static void lands(Toller toller, TollerClip clip, double time, float hard) {
         TollerSight.sound(toller, ModSounds.TOLLER_CRASH.get(), 1.4F * hard, hard < 0.9F ? 1.25F : 1.0F);
         TollerSight.dust(toller, bell(toller, clip, time).multiply(1, 0, 1).add(0, toller.getY(), 0), (int) (18 * hard), 0.16);
         CameraKick.shake(TollerSight.near(toller) * 0.55F * hard, 10);
@@ -355,6 +359,7 @@ final class TollerSecondSight {
 
     /** Once round over his head and down before him: that toll nobody stops. Then he laughs. */
     private static void won(Toller toller, double before, double time) {
+        if (passed(before, time, TollerClip.CHAIN_WON.wonRings() + 8) && time < TollerClip.CHAIN_WON.wonRings() + 16) TollerArrival.leaves(toller, time - TollerClip.CHAIN_WON.wonRings() - 8);
         if (passed(before, time, 7)) TollerSight.sound(toller, ModSounds.TOLLER_WHIRL.get(), 1.5F, 0.85F);
         if (passed(before, time, 12) || passed(before, time, 20)) TollerSight.sound(toller, ModSounds.TOLLER_WHIRL.get(), 1.3F, 0.75F);
         if (passed(before, time, TollerClip.CHAIN_WON.wonRings())) {

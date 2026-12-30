@@ -96,6 +96,22 @@ public final class MayorEntity extends NpcEntity {
     }
 
     @Override
+    public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) {
+        // Who would ring the bell? The Toller and his dead leave the Mayor alone.
+        return !com.alex.test.village.raid.toller.Toller.isBlowOfHis(source) && super.hurt(source, amount);
+    }
+
+    /** Stands at the Town Hall's door with a bell, or is on the way there. */
+    public boolean hasBellDuty() {
+        return mayorAi != null && mayorAi.hasBellDuty();
+    }
+
+    /** Rings the hand bell when standing at the door with it; {@code by}: the player who asked. False: not there. */
+    public boolean ringsHandBell(ServerLevel level, @Nullable net.minecraft.server.level.ServerPlayer by) {
+        return mayorAi != null && mayorAi.ringsHandBell(level, by);
+    }
+
+    @Override
     public void tick() {
         super.tick();
         if (!(level() instanceof ServerLevel serverLevel)) return;
@@ -111,6 +127,12 @@ public final class MayorEntity extends NpcEntity {
         if (!level().isClientSide) {
             if (tryNameTag(player, hand)) return InteractionResult.SUCCESS;
             if (mayorAi == null && townHallLink != null) mayorAi = new MayorAi(this);
+            // With the bell in hand the Mayor rings it. Sneaking opens the window as ever.
+            if (mayorAi != null && mayorAi.hasBellDuty() && !player.isSecondaryUseActive()
+                    && player instanceof net.minecraft.server.level.ServerPlayer asks) {
+                mayorAi.ringsHandBell((ServerLevel) level(), asks);
+                return InteractionResult.SUCCESS;
+            }
             if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
                     && mayorAi != null) {
                 mayorAi.onPlayerInteract(serverPlayer);

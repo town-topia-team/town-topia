@@ -37,6 +37,19 @@ public final class TollerRules {
         return (float) ((notes + 0.9 * Math.max(0, Math.min(1, health))) / (TollerMath.CLANGS + 1));
     }
 
+    /** The bar of act three: tolls that rang and his health. */
+    public static float barOfTolls(int tolls, double health) {
+        return (float) ((tolls + 0.9 * Math.max(0, Math.min(1, health))) / (ThirdRules.TOLLS_TO_WIN + 1));
+    }
+
+    public static int tollsIn(float bar) {
+        return Math.min(ThirdRules.TOLLS_TO_WIN, (int) (bar * (ThirdRules.TOLLS_TO_WIN + 1) + 0.02));
+    }
+
+    public static double thirdHealthIn(float bar) {
+        return Math.max(0, Math.min(1, (bar * (ThirdRules.TOLLS_TO_WIN + 1) - tollsIn(bar)) / 0.9));
+    }
+
     public static int notesIn(float bar) {
         return Math.min(TollerMath.CLANGS, (int) (bar * (TollerMath.CLANGS + 1) + 0.02));
     }
@@ -76,7 +89,8 @@ public final class TollerRules {
     }
 
     /** What is left of his health after such a blow: act one cannot take him under two thirds, act two not under one third. That is for act three. */
-    static float left(float health, float most, float hurt, TollerAct act) {
+    static float left(float health, float most, float hurt, TollerAct act, double sinceClang) {
+        if (act == TollerAct.THREE) return ThirdRules.left(health, hurt, sinceClang);
         float least = most * (act == TollerAct.TWO ? 1 : 2) / 3;
         return Math.min(health, Math.max(least, health - Math.max(0, hurt)));
     }

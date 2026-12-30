@@ -37,13 +37,14 @@ public final class TollerSight {
     public static void tick(Toller toller) {
         TollerMarch.tick(toller);
         if (toller.bringsFog()) TollerFog.comesFrom(toller);
+        HisDead.follow(toller);
         TollerShow show = toller.show();
         TollerShow.Heard heard = show.heard;
         double now = toller.tickCount;
         TollerShow.CutOff cut = show.takeCutOff(now);
         if (cut != null) {
             // The toll had gone on behind a CLANG that was none: what it did meanwhile is made up for.
-            if (cut.toll().act() == com.alex.test.village.raid.toller.TollerAct.TWO) TollerSecondSight.tick(toller, cut.toll(), cut.from(), cut.to());
+            if (cut.toll().act().isChained()) TollerSecondSight.tick(toller, cut.toll(), cut.from(), cut.to());
             else if (cut.toll() == TollerClip.WAVE) wave(toller, cut.from(), cut.to());
             else if (cut.toll() != TollerClip.TOLL) TollerTollSight.tick(toller, cut.toll(), cut.from(), cut.to());
             else toll(toller, cut.from(), cut.to());
@@ -269,6 +270,7 @@ private static void climb(Toller toller, double before, double time) {
 
     /** The staff goes up in both hands and down on the ground; everybody hears that toll. Then he laughs. */
     private static void won(Toller toller, double before, double time) {
+        if (passed(before, time, TollerClip.WON.wonRings() + 8) && time < TollerClip.WON.wonRings() + 16) TollerArrival.leaves(toller, time - TollerClip.WON.wonRings() - 8);
         if (passed(before, time, 8)) sound(toller, ModSounds.TOLLER_CREAK.get(), 1.0F, 0.8F);
         if (passed(before, time, 24)) sound(toller, ModSounds.TOLLER_BREATH.get(), 1.2F, 0.75F);
         if (passed(before, time, TollerClip.WON.wonRings())) {

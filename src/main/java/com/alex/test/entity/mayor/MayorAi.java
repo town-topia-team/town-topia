@@ -74,6 +74,8 @@ public final class MayorAi {
     @Nullable
     private GoHomeActivity sleepActivity;
 
+    private final MayorBellDuty bell;
+
     private int playerScanTimer;
     private int decisionTimer;
     private int lookTicks;
@@ -90,6 +92,7 @@ public final class MayorAi {
         this.mayor = mayor;
         this.movement = new VillagerModel(mayor.getNpcId());
         this.movement.bind(mayor);
+        this.bell = new MayorBellDuty(mayor, movement);
     }
 
     public void staggerWakeAfterPlayerSleep(ServerLevel level) {
@@ -113,6 +116,11 @@ public final class MayorAi {
 
         TownHallBuilding townHall = resolveTownHall(level, link);
         if (townHall == null) {
+            // The hall went in the middle of the Toller's visit: no bell in hand once he is gone, a click opens the window again.
+            if (manager == null || !com.alex.test.village.raid.TollerRaid.isOn(manager)) {
+                if (bell.isOn()) bell.end();
+                else bell.rests();
+            }
             VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
             // Paused, or counting down to the pause while its Town Hall token is
             // out: the Mayor waits for the token, and sells a new one once paused.
@@ -147,6 +155,24 @@ public final class MayorAi {
         if (!mayor.isSleeping()) {
             movement.tick(manager.getGraph());
         }
+
+        // The Toller is here and nobody has hung up a bell: before everything else, sleep too.
+        if (bell.isNeeded(level, manager)) {
+            if (!bell.isOn()) {
+                getUp(level);
+                morningTicks = 0;
+                if (conversation != null) conversation.stop(context(level));
+                conversation = null;
+                conversationTarget = null;
+                lookTarget = null;
+                lookTicks = 0;
+                bell.begin(level, manager);
+            }
+            bell.tick(level, manager, townHall);
+            return;
+        }
+        if (bell.isOn()) bell.end();
+        else bell.rests();
 
         // Sleep overrides all daytime theater. GoHomeActivity supplies the
         // existing bed path, sleep pose, seated fallback, and morning wake-up.
@@ -520,6 +546,14 @@ public final class MayorAi {
 
     private Activity.Context context(ServerLevel level) {
         return new Activity.Context(movement.brain(), movement, manager, level, mayor);
+    }
+
+    boolean hasBellDuty() {
+        return bell.isOn();
+    }
+
+    boolean ringsHandBell(ServerLevel level, @Nullable ServerPlayer by) {
+        return (by != null || bell.isAtPost()) && bell.rings(level, by);
     }
 
     /** In its night now: on the way to a bed or a hall spot, waiting for one, or asleep. */

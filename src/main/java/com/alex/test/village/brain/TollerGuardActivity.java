@@ -4,6 +4,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.api.VillagerAnimations;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.raid.TollerRaid;
+import com.alex.test.village.villagers.guard.GuardSwordUtils;
 import com.alex.test.village.raid.toller.CalledClips;
 import com.alex.test.village.raid.toller.CursedBlows;
 import com.alex.test.village.raid.toller.Toller;
@@ -43,8 +44,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A defender against the Toller. Swords and arrows do nothing to him, so nobody hacks at him: they stand round him, walk with
- * him, and at a toll one of them goes for the open bell ({@link TollerGuards}). A monster of its own comes first, always.
+ * A defender against the Toller. They stand round him, walk with him, and at a toll one of
+ * them goes for the open bell ({@link TollerGuards}). Only while he reels from a CLANG do they set about him: else swords do next to nothing. A monster of its own comes first, always.
  */
 public final class TollerGuardActivity extends Activity {
 
@@ -72,6 +73,11 @@ public final class TollerGuardActivity extends Activity {
     private static final int SWING = 15, SWING_BEFORE = 9, AFTER = 8;
     private static final int DRAWS = 24, CASTS = 18;
     private static final double ARROW = 2.4;
+    /** Setting about him while he reels: from so far off it still runs in, and it strikes from so near his middle. An arrow costs him this. */
+    private static final double COMES_IN = 12, HITS_FROM = 1.7;
+    private static final float ARROW_HURTS = 6;
+    /** Game time at which its next blow or arrow is there; 0: none is on its way. */
+    private long blowAt;
 
     private final Toller toller;
     @Nullable private MoveActivity move;
@@ -145,6 +151,7 @@ public final class TollerGuardActivity extends Activity {
         TollerGuards.Try mine = toller.guards().tryOf(npc);
         if (npc.getProfession() == Profession.MAGE && wards(ctx)) return Status.RUNNING;
         if (mine == null || !tries(ctx, mine)) {
+            if (mine == null && setsAbout(ctx)) return Status.RUNNING;
             keepsPlace(ctx);
             if (mine == null && !toller.clip().isToll() && !CursedBlows.strikeCursed(ctx.mgr(), ctx.level(), npc)) com.alex.test.village.raid.toller.RisenBand.strikesBack(ctx.level(), npc);
         }
@@ -392,6 +399,63 @@ public final class TollerGuardActivity extends Activity {
     // Its try at the bell
     // -------------------------------------------------------------------------
 
+    /** He reels: in, and blow after blow until he has himself in hand again. False: he does not, or this one has no weapon for it. */
+    private boolean setsAbout(Context ctx) {
+        int left = toller.reelsFor();
+        NpcEntity npc = ctx.npc();
+        if (left <= 0 || npc.getProfession() == Profession.MAGE || Math.abs(toller.getY() - npc.getY()) > 2.5) {
+            if (blowAt != 0) {
+                blowAt = 0;
+                dropArrow();
+                lowerBow(npc);
+            }
+            return false;
+        }
+        long now = ctx.level().getGameTime();
+        if (npc.getProfession() == Profession.ARCHER) return shootsHim(ctx, now, left);
+        Vec3 him = toller.position(), from = npc.position().subtract(him).multiply(1, 0, 1);
+        double off = from.length();
+        if (off > COMES_IN) return false;
+        stopMove(ctx);
+        if (npc.isShieldRaised()) npc.setShieldRaised(false);
+        Vec3 spot = off < 0.1 ? npc.position() : new Vec3(him.x + from.x / off * HITS_FROM, npc.getY(), him.z + from.z / off * HITS_FROM);
+        if (off > HITS_FROM + 0.2 && npc.hurtTime == 0 && ClericActivity.hasFloor(ctx.level(), npc, spot)) glides(npc, spot, GOES_FOR);
+        faces(npc);
+        if (blowAt == 0 && off < HITS_FROM + 1.5) {
+            blowAt = now + SWING_BEFORE;
+            npc.startAttackAnimation(SWING);
+        } else if (blowAt != 0 && now >= blowAt) {
+            if (off <= HITS_FROM + 0.8) toller.hurt(npc.damageSources().mobAttack(npc), GuardSwordUtils.attackDamage(npc.getMainHandItem()));
+            blowAt = 0;
+        }
+        return true;
+    }
+
+    /** One arrow at him, not at his bell. */
+    private boolean shootsHim(Context ctx, long now, int left) {
+        NpcEntity npc = ctx.npc();
+        Vec3 him = toller.position().add(0, toller.getBbHeight() * 0.6, 0);
+        int flies = Math.max(3, (int) Math.round(him.distanceTo(npc.getEyePosition()) / ARROW));
+        if (blowAt == 0) {
+            if (left < DRAWS + flies || !npc.hasLineOfSight(toller)) return false;
+            blowAt = now + DRAWS + flies;
+            npc.startWorkAnimation(VillagerAnimationState.AIM, ArcherActivity.drawAnimationSpeed(DRAWS));
+        }
+        stopMove(ctx);
+        npc.getNavigation().stop();
+        faces(npc);
+        int until = (int) (blowAt - now);
+        if (arrow == null && until <= flies && until > 0) looses(ctx, him, until);
+        if (until > 0) return true;
+        if (arrow != null) {
+            dropArrow();
+            toller.hurt(npc.damageSources().mobAttack(npc), ARROW_HURTS);
+        }
+        lowerBow(npc);
+        blowAt = 0;
+        return true;
+    }
+
     /** False: it is not time yet, it keeps its place. */
     private boolean tries(Context ctx, TollerGuards.Try mine) {
         int left = (int) (mine.at() - ctx.level().getGameTime());
@@ -436,25 +500,28 @@ public final class TollerGuardActivity extends Activity {
             swung = true;
             npc.startWorkAnimation(VillagerAnimationState.AIM, ArcherActivity.drawAnimationSpeed(DRAWS));
         }
-        if (arrow == null && left <= flies && left > 0) {
-            int slot = ArcherBowUtils.findPlainArrowSlot(npc.getInventory());
-            if (slot >= 0) {
-                ItemStack one = npc.getInventory().getSlot(slot).copyWithCount(1);
-                arrow = ArcherBowUtils.fullDrawArrow(npc, one, npc.getMainHandItem(), (float) ARROW);
-                arrow.setNoGravity(true);
-                arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
-                Vec3 way = bell.subtract(arrow.position());
-                arrow.shoot(way.x, way.y, way.z, (float) (way.length() / left), 0);
-                ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1, 1);
-                ctx.level().addFreshEntity(arrow);
-                npc.getInventory().reduceSlot(slot, 1);
-            }
-        }
+        if (arrow == null && left <= flies && left > 0) looses(ctx, bell, left);
         if (left == 0 && arrow != null) {
             dropArrow();
             toller.struckBy(npc, mine.isTrue());
         }
         return true;
+    }
+
+    /** An arrow off, to be at that place in so many ticks. Without one in the bag nothing flies. */
+    private void looses(Context ctx, Vec3 aim, int ticks) {
+        NpcEntity npc = ctx.npc();
+        int slot = ArcherBowUtils.findPlainArrowSlot(npc.getInventory());
+        if (slot < 0) return;
+        ItemStack one = npc.getInventory().getSlot(slot).copyWithCount(1);
+        arrow = ArcherBowUtils.fullDrawArrow(npc, one, npc.getMainHandItem(), (float) ARROW);
+        arrow.setNoGravity(true);
+        arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+        Vec3 way = aim.subtract(arrow.position());
+        arrow.shoot(way.x, way.y, way.z, (float) (way.length() / ticks), 0);
+        ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1, 1);
+        ctx.level().addFreshEntity(arrow);
+        npc.getInventory().reduceSlot(slot, 1);
     }
 
     /** It has no weight and hits nobody: left alone it would hang in the air for good. */

@@ -106,6 +106,11 @@ public final class TollerRaid {
     private final int stage;
     /** Act two: ticks since he set off with the bell on its chain, and how fast he goes (blocks a beat). */
     private int secondFor;
+    /** Act three: ticks he has stood at the village's bell; and those since he went down on his knees. */
+    private int cursedOnBar;
+    private int thirdFor, kneltFor;
+    /** Who was sent to the bell while he kneels, each only once. Not saved: a world loaded again asks them anew. */
+    private final Set<UUID> sentToRing = new HashSet<>();
     private double secondStep = TollerRules.secondStep(0);
     private boolean over, lost;
     /** His servant, from the second step on. */
@@ -137,6 +142,8 @@ public final class TollerRaid {
         this.village = village;
         this.stage = Math.max(1, was.getInt("stage"));
         this.secondFor = was.getInt("secondFor");
+        this.thirdFor = was.getInt("thirdFor");
+        this.kneltFor = was.getInt("kneltFor");
         if (was.contains("secondStep")) this.secondStep = was.getDouble("secondStep");
         this.way = was.getDouble("way");
         this.toWin = TollerRules.toWin(way);
@@ -275,6 +282,8 @@ public final class TollerRaid {
         tag.putDouble("walked", walked);
         tag.putInt("stage", stage);
         tag.putInt("secondFor", secondFor);
+        tag.putInt("thirdFor", thirdFor);
+        tag.putInt("kneltFor", kneltFor);
         tag.putDouble("secondStep", secondStep);
         tag.putBoolean("bellRung", bellRung);
         tag.putBoolean("tolledBefore", tolledBefore);
@@ -448,6 +457,47 @@ public final class TollerRaid {
         }
     }
 
+    /** One of the last three tolls has rung: the villager nearest a player calls out how many are left. */
+    public void despairs(ServerLevel level, int left) {
+        List<NpcEntity> near = left <= 0 || over ? List.of() : whoDespairs(level, 1);
+        if (near.isEmpty()) return;
+        NpcEntity best = near.get(0);
+        best.showBubble(ThoughtIcon.EMOTE_WARNING, true, 60);
+        level.playSound(null, best.getX(), best.getY(), best.getZ(), SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 2.0F, 1.3F);
+        RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.RED, left == 1
+                ? Tr.c("chat.dynamicvillages.toller.last_toll", "%s shouts: One more toll and we are lost!", best.getName())
+                : Tr.c("chat.dynamicvillages.toller.tolls_left", "%1$s shouts: %2$s more tolls and we are lost!", best.getName(), left), null);
+    }
+
+    /** And they bang on whatever they have, to drown his bell. */
+    private void bangsPots(ServerLevel level) {
+        for (NpcEntity npc : whoDespairs(level, POTS)) {
+            var random = npc.getRandom();
+            if (random.nextInt(4) == 0) continue;
+            npc.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+            level.playSound(null, npc.getX(), npc.getY() + 1, npc.getZ(), random.nextBoolean() ? SoundEvents.COPPER_HIT : SoundEvents.LANTERN_HIT, SoundSource.NEUTRAL, 1.6F, 0.7F + 0.5F * random.nextFloat());
+        }
+    }
+
+    private static final int POTS = 5;
+
+    /** Villagers who hide and watch, nearest to a player first: no defender, nobody called, cursed, struck down or asleep. */
+    private List<NpcEntity> whoDespairs(ServerLevel level, int most) {
+        List<NpcEntity> all = new java.util.ArrayList<>();
+        java.util.Map<NpcEntity, Double> far = new java.util.IdentityHashMap<>();
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (npc == null || !npc.isAlive() || npc.level() != level || npc.getProfession().isDefender() || npc.isSleeping() || npc.called() != NpcEntity.NOT_CALLED
+                    || npc.isCursed() || npc.knockedDown() != null || npc.isHushed() || npc.isOnTrip()) continue;
+            var player = level.getNearestPlayer(npc, SHOUTED_FROM);
+            if (player == null) continue;
+            all.add(npc);
+            far.put(npc, player.distanceToSqr(npc));
+        }
+        all.sort(Comparator.comparingDouble(far::get));
+        return all.size() > most ? all.subList(0, most) : all;
+    }
+
     /** With no defender on duty to run to the village's bell, his own is the alarm; from the second toll on in any case. Nobody sleeps through that. */
     private void wakesDefenders(ServerLevel level) {
         if (bellRung) return;
@@ -469,7 +519,7 @@ public final class TollerRaid {
 
     /** The same for the act he is in, in blocks a second: a beat is shorter in the second. */
     public double pace(TollerAct act) {
-        return act == TollerAct.TWO ? secondStep * TollerAct.ONE.beat() / act.beat() : step();
+        return act.isChained() ? secondStep * TollerAct.ONE.beat() / act.beat() : step();
     }
 
     /** He sets off with the bell on its chain, so many blocks from the village's bell. */
@@ -487,8 +537,9 @@ public final class TollerRaid {
         return stage >= 2;
     }
 
-    /** That act is his: half the way walked, or the time of the second one up. */
+    /** That act is his: half the way walked, or the time of the second or third one up. */
     public boolean isDue(TollerAct act) {
+        if (act == TollerAct.THREE) return thirdFor >= com.alex.test.village.raid.toller.ThirdRules.LASTS;
         return act == TollerAct.TWO ? secondFor >= TollerRules.SECOND_LASTS : isHalfway();
     }
 
@@ -500,18 +551,36 @@ public final class TollerRaid {
             if (thief.goodsMoved() && toller.level() instanceof ServerLevel land) village.raids().tollerLoot().writeSoon(village, land);
         }
         if (!over) risen.tick(toller);
-        if (goesFurther()) {
+        if (toller.act() == TollerAct.THREE) {
+            bar.setOverlay(BossEvent.BossBarOverlay.NOTCHED_20);
+            bar.setProgress(TollerRules.barOfTolls(toller.tolls(), toller.clip().isKnelt() ? 0 : toller.getHealth() / toller.getMaxHealth()));
+        } else if (goesFurther()) {
             bar.setOverlay(toller.act() == TollerAct.TWO ? BossEvent.BossBarOverlay.NOTCHED_12 : BossEvent.BossBarOverlay.NOTCHED_10);
             bar.setProgress(TollerRules.barOf(toller.notes(), toller.getHealth() / toller.getMaxHealth()));
         } else bar.setProgress((float) toller.cracks() / TollerMath.CLANGS);
         if (!over && toller.act() == TollerAct.TWO && !toller.clip().isTear()) secondFor++;
+        if (!over && toller.act() == TollerAct.THREE && !toller.clip().isInGround()) {
+            if (toller.clip().isKnelt()) {
+                kneltFor++;
+                if (kneltFor >= com.alex.test.village.raid.toller.ThirdRules.HELP_AFTER && kneltFor % 20 == 0 && toller.clip() == com.alex.test.village.raid.toller.TollerClip.THIRD_KNELT) helpRings(level, toller);
+            }
+            else thirdFor++;
+        }
+        if (!over && toller.act() == TollerAct.THREE && !toller.clip().isKnelt() && !toller.clip().isInGround()
+                && com.alex.test.village.raid.toller.ThirdRules.isLate(toller.tolls()) && level.getGameTime() % (2 * TollerAct.THREE.beat()) == 0) bangsPots(level);
         // Without a player Minecraft lets every creature stand still after a while.
         level.resetEmptyTime();
         if (toller.tickCount % AWAKE_EVERY == 1) keepAwake(level, toller.chunkPosition());
         if (!calledThen.isEmpty()) callsAgain(level);
         if (level.getGameTime() % LOOK_FOR_PLAYERS != 0) return;
         watch(level);
-        if (!over && !toller.clip().isInGround()) bringsPeople(level, toller);
+        int cursed = 0;
+        for (var model : village.getVillagers()) if (model.puppet() != null && model.puppet().isAlive() && model.puppet().isCursed()) cursed++;
+        if (cursed != cursedOnBar) {
+            cursedOnBar = cursed;
+            bar.setName(Component.translatable(BAR_KEY, cursed));
+        }
+        if (!over && !toller.clip().isInGround() && !toller.clip().isKnelt()) bringsPeople(level, toller);
         // Nobody on duty remembers the bell in a world loaded again, and the last bodies come in late.
         if (bellRung && !over && level.getGameTime() - backAt <= 200) GuardAlertSystem.soundAlarm(village, level);
         if (over) return;
@@ -585,7 +654,54 @@ public final class TollerRaid {
         if (!over) taken.remove(npc.getUUID());
     }
 
-    /** The fourth wrong note. */
+    /** At no health he is down on his knees: the dead fall, and one true note of the village's bell ends him. Not decided yet, so it is saved. */
+    public void kneels(ServerLevel level) {
+        if (over) return;
+        kneltFor = 0;
+        sentToRing.clear();
+        risen.collapse();
+        RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.GOLD,
+                TollerWalk.bellOf(level, village) == null
+                        ? Tr.c("chat.dynamicvillages.toller.kneels.mayor", "The Toller is on his knees. Right-click the Mayor to ring the bell and break his!")
+                        : Tr.c("chat.dynamicvillages.toller.kneels", "The Toller is on his knees. Ring the village bell and break his!"), null);
+        DynamicVillages.LOGGER.info("[Toller] kneels after {} s of act three", thirdFor / 20);
+    }
+
+    /** No player has rung: a villager runs there and does it, without a bell the Mayor. Can nobody, his bell bursts by itself. */
+    private void helpRings(ServerLevel level, Toller toller) {
+        BlockPos bell = TollerWalk.bellOf(level, village);
+        if (bell == null) {
+            com.alex.test.entity.mayor.MayorEntity mayor = com.alex.test.ui.HouseRoomMenu.mayorOf(level, village);
+            // On the way to the door still: asked again in a second.
+            if (mayor != null && (mayor.ringsHandBell(level, null) || mayor.hasBellDuty())) return;
+            DynamicVillages.LOGGER.info("[Toller] no bell and no Mayor: his bursts by itself");
+            toller.hearsBell();
+            return;
+        }
+        if (!level.isLoaded(bell) || com.alex.test.village.brain.RingOutActivity.isSomebodyGoing(village)) return;
+        NpcEntity goes = com.alex.test.village.brain.RingOutActivity.send(level, village, bell, sentToRing);
+        if (goes == null) return;
+        sentToRing.add(goes.getUUID());
+        DynamicVillages.LOGGER.info("[Toller] {} runs to ring the village bell", goes.getName().getString());
+    }
+
+    /** He is here and the village has no bell: the Mayor has to be it. */
+    public static boolean needsHandBell(ServerLevel level, VillageManager village) {
+        Toller toller = tollerOf(village);
+        return toller != null && toller.raid() != null && !toller.raid().isOver() && TollerWalk.bellOf(level, village) == null;
+    }
+
+    public static void tellsOfHandBell(ServerLevel level, VillageManager village) {
+        RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.GOLD,
+                Tr.c("chat.dynamicvillages.toller.mayor_bell", "The village has no bell. The Mayor waits at the Town Hall door with one. Right-click the Mayor to ring it."), null);
+    }
+
+    /** Nobody has rung for so long that his bell bursts by itself. */
+    public boolean hasKneltLong() {
+        return kneltFor >= com.alex.test.village.raid.toller.ThirdRules.BURSTS_AFTER;
+    }
+
+    /** The fourth wrong note, or the end of act three. */
     public void beaten(ServerLevel level) {
         if (over) return;
         over = true;
@@ -598,7 +714,8 @@ public final class TollerRaid {
         Toller toller = NOW.get(village.getVillageId());
         if (!village.raids().tollerLoot().isEmpty() && toller != null) village.raids().tollerGives(toller.blockPosition());
         RaidMessages.result(village, level, RaidMessages.MARK_WIN, ChatFormatting.GREEN,
-                Tr.c("chat.dynamicvillages.toller.beaten", "The Toller is beaten. His bell is cracked and the ground takes him back."));
+                goesFurther() ? Tr.c("chat.dynamicvillages.toller.bell_broken", "The Toller is beaten. His bell is broken and the ground takes him back.")
+                : Tr.c("chat.dynamicvillages.toller.beaten", "The Toller is beaten. His bell is cracked and the ground takes him back."));
         village.raids().tollerLoot().carriedSettled();
         log(level, "beaten");
     }
@@ -804,7 +921,7 @@ public final class TollerRaid {
 
     /** For the test command. */
     public String tell(ServerLevel level) {
-        return (level.getGameTime() - begun) / 20 + " s, " + number(walked) + " of " + number(toWin) + " blocks walked (his way: " + number(way) + "), " + (stage > 1 ? "step " + stage + ", " : "") + (secondFor > 0 ? "act two for " + secondFor / 20 + " s, " : "")
+        return (level.getGameTime() - begun) / 20 + " s, " + number(walked) + " of " + number(toWin) + " blocks walked (his way: " + number(way) + "), " + (stage > 1 ? "step " + stage + ", " : "") + (secondFor > 0 ? "act two for " + secondFor / 20 + " s, " : "") + (thirdFor > 0 ? "act three for " + thirdFor / 20 + " s, " : "") + (kneltFor > 0 ? "on his knees for " + kneltFor / 20 + " s, " : "")
                 + (taken.isEmpty() ? "nobody with him" : "with him: " + String.join(", ", taken.values())) + (over ? ", over" : "");
     }
 

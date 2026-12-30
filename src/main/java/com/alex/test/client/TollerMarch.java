@@ -171,7 +171,7 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         int cracks = Math.min(TollerMath.CLANGS, toller.cracks());
         float wood = cracks >= 1 ? 1 : 0, strings = cracks >= 2 ? 1 : 0, dread = cracks >= 3 ? 0.4F : 0;
         // In act two all of it plays from the start; only the dread waits until two more wrong notes are left.
-        if (act == TollerAct.TWO) dread = toller.notes() >= 2 ? 0.4F : 0;
+        if (act.isChained()) dread = act == TollerAct.THREE ? 0.25F + 0.05F * toller.tolls() : toller.notes() >= 2 ? 0.4F : 0;
         float[] next = switch (clip.kin()) {
             case WALK -> new float[] {1, strings, Mth.clamp(toller.paceShare(1), 0, 1) > 0.4F ? wood : 0, dread};
             // Before the Hush all falls quiet but the dread.
@@ -184,6 +184,9 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
             // The march is over and an ending of its own follows (TollerSight): at his last toll, or with the last crack.
             case WON -> toller.tickCount - toller.show().startedAt() < clip.wonRings() ? new float[] {1, 0.35F * strings, 0, 1} : new float[4];
             case BEATEN -> new float[4];
+            case THIRD_KNEEL, THIRD_KNELT, THIRD_SHATTER -> new float[4];
+            // Act three: he stands at the bell, and the march goes on without a step.
+            case IDLE, STRIKE, BOLT -> act == TollerAct.THREE ? new float[] {1, strings, wood, dread} : new float[] {0.9F, 0.8F * strings, 0, dread};
             default -> new float[] {0.9F, 0.8F * strings, 0, dread};
         };
         if (age % 10 == 1) cursed = cursedNear();
@@ -239,8 +242,8 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
     public CompletableFuture<AudioStream> getStream(SoundBufferLibrary buffers, Sound sound, boolean looping) {
         CompletableFuture<?>[] opening = new CompletableFuture<?>[PARTS.length + CHOIR];
         short[][] parts = new short[opening.length][];
-        // Act two has the same four, faster.
-        String two = act == TollerAct.TWO ? "2_" : "_";
+        // Acts two and three have the same four, faster.
+        String two = act == TollerAct.THREE ? "3_" : act == TollerAct.TWO ? "2_" : "_";
         for (int i = 0; i < opening.length; i++) {
             int part = i;
             String name = "sounds/toller/" + (i < PARTS.length ? "march" + two + PARTS[i] : "choir" + two + (i - PARTS.length + 1));

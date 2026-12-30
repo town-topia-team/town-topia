@@ -28,7 +28,7 @@ final class TollerTollSight {
 
     /** The breath he draws while the bell hangs open, as in every toll. */
     private static void opens(Toller toller, TollerClip clip, double before, double time) {
-        boolean two = clip.act() == TollerAct.TWO;
+        boolean two = clip.act().isChained();
         if (passed(before, time, clip.act().opens())) TollerSight.sound(toller, ModSounds.TOLLER_BREATH.get(), 1.0F, (two ? 1.33F : 1) * (toller.show().isFirst() ? 0.5F : 1));
     }
 

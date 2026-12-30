@@ -9,12 +9,19 @@ public enum TollerAct implements TollerWindow {
     /** The bell hangs from his staff: 60 beats a minute. */
     ONE(20),
     /** It has torn off and he swings it by its chain: 80 beats a minute. */
-    TWO(15);
+    TWO(15),
+    /** He stands at the village's own bell and tolls that one: 100 beats a minute. */
+    THREE(12);
 
     private final int beat;
 
     TollerAct(int beat) {
         this.beat = beat;
+    }
+
+    /** The bell is off his staff and swings on its chain: every act but the first. */
+    public boolean isChained() {
+        return this != ONE;
     }
 
     /** Ticks a beat. */

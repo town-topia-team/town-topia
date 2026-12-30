@@ -57,7 +57,28 @@ public enum TollerClip {
     GRAVE("grave", TollerAct.ONE, TollerAct.ONE.length(), false),
     CHAIN_HUSH("chain_hush", HUSH, TollerAct.TWO.length(), false),
     /** Without a staff it is the bell itself that he presses into the ground. */
-    CHAIN_GRAVE("chain_grave", GRAVE, TollerAct.TWO.length(), false);
+    CHAIN_GRAVE("chain_grave", GRAVE, TollerAct.TWO.length(), false),
+
+    /** Act three, at the village's bell: he tolls that one with his own. Each stands for one of act two ({@link #second}). */
+    THIRD_IDLE("third_idle", 4, true, CHAIN_IDLE),
+    THIRD_WALK("third_walk", 2, true, CHAIN_WALK),
+    THIRD_TOLL("third_toll", 4, false, CHAIN_TOLL),
+    THIRD_CLANG("third_clang", 3, false, CHAIN_CLANG),
+    THIRD_CLANG_PERFECT("third_clang_perfect", 5, false, CHAIN_CLANG_PERFECT),
+    THIRD_SWEEP("third_sweep", 3, false, CHAIN_SWEEP),
+    THIRD_SLAM("third_slam", 3, false, CHAIN_SLAM),
+    THIRD_BOLT("third_bolt", 3, false, CHAIN_BOLT),
+    THIRD_SINK("third_sink", 3, false, CHAIN_SINK),
+    THIRD_RISE("third_rise", 3, false, CHAIN_RISE),
+    /** The tenth toll that rang. */
+    THIRD_WON("third_won", 7, false, CHAIN_WON),
+    /** Brought to no health: down on his knees, and there he stays until the village's bell rings; then his own bursts ({@link #BURSTS}). */
+    THIRD_KNEEL("third_kneel", TollerAct.THREE, TollerAct.THREE.beats(5), false),
+    THIRD_KNELT("third_knelt", TollerAct.THREE, TollerAct.THREE.beats(8), true),
+    THIRD_SHATTER("third_shatter", TollerAct.THREE, TollerAct.THREE.beats(10), false);
+
+    /** So far into {@link #THIRD_SHATTER} his bell bursts. */
+    public static final int BURSTS = 48;
 
     /** So far into either tearing off his staff stands by itself. */
     public static final int STAFF_LEFT = 17;
@@ -70,12 +91,12 @@ public enum TollerClip {
     /** The walk is mixed out of these by how fast he goes and whether something hangs low over him. */
     static final String TREAD = "tread", DUCK = "duck", DUCK_TREAD = "duck_tread";
     /** Act two's own ones are called so. */
-    private static final String SECOND = "chain_";
+    private static final String SECOND = "chain_", THIRD = "third_";
 
     private static final TollerClip[] ALL = values();
 
     private final String id;
-    private final TollerClip kin;
+    private final TollerClip kin, second;
     private final TollerAct act;
     private final int ticks;
     private final boolean loop;
@@ -83,6 +104,7 @@ public enum TollerClip {
     TollerClip(String id, TollerAct act, int ticks, boolean loop) {
         this.id = id;
         this.kin = this;
+        this.second = this;
         this.act = act;
         this.ticks = ticks;
         this.loop = loop;
@@ -92,9 +114,30 @@ public enum TollerClip {
     TollerClip(String id, TollerClip kin, int ticks, boolean loop) {
         this.id = id;
         this.kin = kin;
+        this.second = this;
         this.act = TollerAct.TWO;
         this.ticks = ticks;
         this.loop = loop;
+    }
+
+    /** What act three has in place of {@code second}, so many beats long. */
+    TollerClip(String id, int beats, boolean loop, TollerClip second) {
+        this.id = id;
+        this.kin = second.kin;
+        this.second = second;
+        this.act = TollerAct.THREE;
+        this.ticks = TollerAct.THREE.beats(beats);
+        this.loop = loop;
+    }
+
+    /** At the end, on his knees: the bell is out of his hand, and nothing he does can hurt any more. */
+    public boolean isKnelt() {
+        return this == THIRD_KNEEL || this == THIRD_KNELT || this == THIRD_SHATTER;
+    }
+
+    /** The move of act two this one of act three stands for; else itself. For blows, which are two moves with one {@link #kin}. */
+    public TollerClip second() {
+        return second;
     }
 
     /** The move of act one this one stands for; itself when it is one, or has none. The rules are the same for both: ask by this. */
@@ -105,13 +148,14 @@ public enum TollerClip {
     /** The same move as he does it in that act; itself when that act has none of its own. */
     TollerClip as(TollerAct act) {
         if (this.act == act) return this;
+        for (TollerClip clip : ALL) if (clip.act == act && clip.second == this) return clip;
         for (TollerClip clip : ALL) if (clip.kin == kin && clip.act == act) return clip;
         return this;
     }
 
     /** One of the walk's three others, by its name in act one. */
     String mixed(String name) {
-        return act == TollerAct.TWO ? SECOND + name : name;
+        return act == TollerAct.ONE ? name : (act == TollerAct.TWO ? SECOND : THIRD) + name;
     }
 
     public String id() {
@@ -148,16 +192,16 @@ public enum TollerClip {
 
     /** That toll nobody can stop sounds so far into {@link #WON}. */
     public int wonRings() {
-        return act.beats(2);
+        return act.beats(act == TollerAct.THREE ? 3 : 2);
     }
 
     /** Beaten, he looks up at who struck it from here on, and until {@link #lastLookEnds}. */
     int lastLook() {
-        return act == TollerAct.TWO ? 53 : 42;
+        return act.isChained() ? 53 : 42;
     }
 
     int lastLookEnds() {
-        return act == TollerAct.TWO ? 73 : 62;
+        return act.isChained() ? 73 : 62;
     }
 
     /** The bell is open to a blow for a while of it, and one then stops him: one of his tolls, or the Falling Bell. */

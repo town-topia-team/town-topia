@@ -8,6 +8,16 @@ public final class TollerChainBlows {
 
     /** Two beats after they begin they fall: the slam hits the ground, the ring flies off, and the sweep begins its round. */
     public static final int FALLS = TollerAct.TWO.beats(2);
+    /** The same in that act: two beats in. */
+    public static int falls(TollerAct act) {
+        return act == TollerAct.THREE ? act.beats(2) : FALLS;
+    }
+
+    /** Until then he still turns after the one he means, in that act. */
+    static int aimed(TollerAct act) {
+        return falls(act) - (FALLS - AIMED);
+    }
+
     /** So long each of them takes him. */
     static final int BEATS = 3;
     /** Until then he still turns after the one he means. */
@@ -36,7 +46,11 @@ public final class TollerChainBlows {
 
     /** How far into the clip (ticks) the sweeping bell comes by somebody {@code left} degrees to the left of straight ahead of him. */
     static double passes(double left) {
-        return FALLS + turned(left - SWEEP_FROM) / SWEEP_TURNS;
+        return passes(TollerAct.TWO, left);
+    }
+
+    static double passes(TollerAct act, double left) {
+        return falls(act) + turned(left - SWEEP_FROM) / SWEEP_TURNS;
     }
 
     private static double turned(double degrees) {

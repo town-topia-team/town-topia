@@ -121,6 +121,21 @@ public final class TollerWalk {
                 .sorted(Comparator.comparingDouble(at -> at.distSqr(middle))).limit(BELLS).toList();
     }
 
+    /** The village's bell nearest the Town Hall, wherever in the village; null: it has none. */
+    @Nullable
+    static BlockPos bellOf(ServerLevel level, VillageManager village) {
+        // Near the hall first, as in goal: the wide look reads every chunk of it from the disk once.
+        BlockPos near = bellOf(level, village, BELL_NEAR);
+        return near != null ? near : bellOf(level, village, BELL_REACH);
+    }
+
+    @Nullable
+    private static BlockPos bellOf(ServerLevel level, VillageManager village, int reach) {
+        BlockPos hall = village.getBellPos();
+        return level.getPoiManager().findAll(kind -> kind.is(PoiTypes.MEETING), village::contains, hall, reach, PoiManager.Occupancy.ANY)
+                .filter(at -> isBell(level, at)).map(BlockPos::immutable).min(Comparator.comparingDouble(at -> at.distSqr(hall))).orElse(null);
+    }
+
     /** Where nothing is loaded the village's list is believed: looking would load it. */
     private static boolean isBell(ServerLevel level, BlockPos at) {
         return !level.isLoaded(at) || level.getBlockState(at).getBlock() instanceof BellBlock;
@@ -174,6 +189,66 @@ public final class TollerWalk {
         if (graph == null || rules == null) return near;
         NavNode node = graph.nearestRoutable(near, BELL_SNAP, BELL_SNAP, n -> !n.portal && rules.mayEnter(n) && level.canSeeSky(n.feetPos()));
         return node == null ? null : node.feetPos();
+    }
+
+    /** Where he stands in act three, which way he looks there, and the bell he tolls (null: there is none, he tolls his own). */
+    public record Stand(Vec3 at, float yaw, @Nullable BlockPos bell) {}
+
+    /** The village's bell is this far ahead of him and to his left when he tolls it (blocks; tools/toller TollerThird.VZ, VX). */
+    private static final double BELL_AHEAD = 18.0 / 16, BELL_LEFT = 6.0 / 16;
+
+    /** No bell: the Mayor holds one at the Town Hall's door. He stands a few steps before them, or nobody could get at his bell past the Mayor. */
+    private BlockPos beforeTheMayor(ServerLevel level, BlockPos near) {
+        for (Building building : village.getBuildings()) {
+            if (!(building instanceof TownHallBuilding) || !building.isValid()) continue;
+            net.minecraft.core.Direction out = building.getInteriorDirection().getOpposite();
+            BlockPos door = building.getDoorPos();
+            for (int far = MAYOR_FAR; far >= MAYOR_FAR - 1; far--) {
+                BlockPos want = door.relative(out, far), found = open(level, want, near);
+                if (found != null && found.distSqr(want) <= 5) return found;
+            }
+            break;
+        }
+        return near;
+    }
+
+    private static final int MAYOR_FAR = 5;
+
+    /** Beside the village's bell, on the side with the most even ground and the shortest way to it; without a bell before the Town Hall's door. Null: nowhere. */
+    @Nullable
+    public Stand stand(ServerLevel level) {
+        BlockPos to = goal(level);
+        if (to == null) return null;
+        if (bell == null) to = beforeTheMayor(level, to);
+        Vec3 open = Vec3.atBottomCenterOf(to);
+        if (bell != null && level.isLoaded(bell)) {
+            com.alex.test.village.raid.toller.TollerGround ground = new com.alex.test.village.raid.toller.TollerGround(level);
+            Vec3 middle = Vec3.atBottomCenterOf(bell);
+            Stand best = null;
+            double least = Double.MAX_VALUE;
+            for (int turn = 0; turn < 4; turn++) {
+                float yaw = turn * 90;
+                double rad = Math.toRadians(yaw), sin = Math.sin(rad), cos = Math.cos(rad);
+                double x = middle.x + sin * BELL_AHEAD - cos * BELL_LEFT, z = middle.z - cos * BELL_AHEAD - sin * BELL_LEFT;
+                double y = ground.floor(x, z, bell.getY(), 3);
+                if (Double.isNaN(y) || !level.noBlockCollision(null, toller.getDimensions(toller.getPose()).makeBoundingBox(x, y, z).setMaxY(y + RISE_ROOM).deflate(0.01))) continue;
+                Vec3 at = new Vec3(x, y, z);
+                double worth = 6 * Math.abs(y - bell.getY()) + at.distanceTo(open);
+                if (worth >= least) continue;
+                least = worth;
+                best = new Stand(at, yaw, bell);
+            }
+            if (best != null) return best;
+        }
+        // No room right beside it: from the open ground he walks to he turns to it, or with none stands with his back to the hall.
+        Vec3 look = Vec3.atBottomCenterOf(bell != null ? bell : village.getBellPos() != null ? village.getBellPos() : to).subtract(open);
+        float yaw = look.horizontalDistanceSqr() < 0.01 ? toller.getYRot() : (float) Math.toDegrees(Math.atan2(look.z, look.x)) - 90;
+        return new Stand(open, yaw, bell);
+    }
+
+    /** Whether that bell still hangs there. */
+    public static boolean isThere(ServerLevel level, BlockPos bell) {
+        return isBell(level, bell);
     }
 
     public boolean isThere() {

@@ -2,6 +2,7 @@ package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.TollerRaid;
+import com.alex.test.village.raid.toller.ThirdRules;
 import com.alex.test.village.raid.toller.TollerMath;
 import com.alex.test.village.raid.toller.TollerRules;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -49,6 +50,10 @@ public final class TollerBar {
     private static long newAt, drawnAt, slidAt;
     private static float slid;
     private static double health = -1;
+    /** Act three: ten small bells, one lit for each of his tolls that rang. */
+    private static boolean act3;
+    private static final int TOLL = 11, TOLL_HIGH = 8, TOLL_GAP = 3;
+    private static final int[][] TOLL_BELL = {{3, 0, 5, 1}, {2, 1, 6, 3}, {1, 3, 7, 5}, {0, 5, 8, 7}, {3, 7, 5, 8}};
     private static final int LIFE = 146, LIFE_HIGH = 3, LIFE_FULL = 0xFFB9473A, LIFE_LIGHT = 0xFFD8705C, LIFE_GONE = 0xFF2B1614;
     private static final long NEW = 900;
 
@@ -59,11 +64,14 @@ public final class TollerBar {
         Component name = event.getBossEvent().getName();
         if (!(name.getContents() instanceof TranslatableContents contents) || !TollerRaid.BAR_KEY.equals(contents.getKey())) return;
         event.setCanceled(true);
-        event.setIncrement(HEIGHT + 4 + (event.getBossEvent().getOverlay() != BossEvent.BossBarOverlay.NOTCHED_6 ? LIFE_HIGH + 4 : 0));
+        int cursed = contents.getArgs().length > 0 && contents.getArgs()[0] instanceof Number number ? number.intValue() : 0;
+        boolean plain = event.getBossEvent().getOverlay() == BossEvent.BossBarOverlay.NOTCHED_6;
+        if (cursed > 0) cursed(event.getGuiGraphics(), cursed, event.getGuiGraphics().guiWidth() / 2, event.getY() - 9 + HEIGHT + (plain ? 1 : LIFE_HIGH + 4));
+        event.setIncrement(HEIGHT + 4 + (plain ? 0 : LIFE_HIGH + 4) + (cursed > 0 ? 10 : 0));
         float progress = event.getBossEvent().getProgress();
         var overlay = event.getBossEvent().getOverlay();
         // A raid of more than one act says his health too (TollerRaid.tick, TollerRules.barOf).
-        boolean more = overlay != BossEvent.BossBarOverlay.NOTCHED_6, second = overlay == BossEvent.BossBarOverlay.NOTCHED_12;
+        boolean more = overlay != BossEvent.BossBarOverlay.NOTCHED_6, second = overlay == BossEvent.BossBarOverlay.NOTCHED_12, third = overlay == BossEvent.BossBarOverlay.NOTCHED_20;
         // Minecraft slides that number to a new one; notes and health in one, what lies between says nothing true.
         if (progress != slid) {
             slid = progress;
@@ -74,13 +82,14 @@ public final class TollerBar {
             draw(event.getGuiGraphics(), name, event.getGuiGraphics().guiWidth() / 2, event.getY() - 9);
             return;
         }
-        int now = more ? TollerRules.notesIn(progress) : Math.round(progress * TollerMath.CLANGS);
-        double wanted = more ? TollerRules.healthIn(progress) : -1;
-        if (!event.getBossEvent().getId().equals(known) || second != act2) {
-            if (second && event.getBossEvent().getId().equals(known)) newAt = Util.getMillis();
+        int now = third ? TollerRules.tollsIn(progress) : more ? TollerRules.notesIn(progress) : Math.round(progress * TollerMath.CLANGS);
+        double wanted = third ? TollerRules.thirdHealthIn(progress) : more ? TollerRules.healthIn(progress) : -1;
+        if (!event.getBossEvent().getId().equals(known) || second != act2 || third != act3) {
+            if ((second || third) && event.getBossEvent().getId().equals(known)) newAt = Util.getMillis();
             else health = wanted;
             known = event.getBossEvent().getId();
             act2 = second;
+            act3 = third;
             cracks = now;
         } else if (now != cracks) {
             if (now > cracks) struckAt = Util.getMillis();
@@ -97,7 +106,8 @@ public final class TollerBar {
         Font font = Minecraft.getInstance().font;
         graphics.drawString(font, name, middle - font.width(name) / 2, top, NAME, true);
         int plates = top + 10 + BELL / 2 - PLATE_HIGH / 2;
-        for (int i = 0; i < TollerMath.CLANGS; i++) {
+        if (act3) tolls(graphics, middle, top + 10 + BELL - TOLL_HIGH - 4);
+        else for (int i = 0; i < TollerMath.CLANGS; i++) {
             // Two on either side of the bell, filled from the left.
             int x = i < 2 ? middle - BELL / 2 - GAP - (2 - i) * (PLATE + GAP) + GAP : middle + BELL / 2 + GAP + (i - 2) * (PLATE + GAP);
             // The new ones of act two come up one after the other.
@@ -111,6 +121,26 @@ public final class TollerBar {
         graphics.fill(x, y, x + LIFE, y + LIFE_HIGH, LIFE_GONE);
         graphics.fill(x, y, x + full, y + LIFE_HIGH, LIFE_FULL);
         graphics.fill(x, y, x + full, y + 1, LIFE_LIGHT);
+    }
+
+    /** Five on either side of the bell, filled from the left; white for a moment when it is new. The last three beat, so that nobody misses how late it is. */
+    private static void tolls(GuiGraphics graphics, int middle, int y) {
+        for (int i = 0; i < ThirdRules.TOLLS_TO_WIN; i++) {
+            int half = ThirdRules.TOLLS_TO_WIN / 2, x = i < half ? middle - BELL / 2 - (half - i) * (TOLL + TOLL_GAP) : middle + BELL / 2 + TOLL_GAP + (i - half) * (TOLL + TOLL_GAP);
+            if (Util.getMillis() - newAt < NEW * (i + 1) / ThirdRules.TOLLS_TO_WIN) continue;
+            boolean rang = i < cracks;
+            int colour = !rang ? WHOLE : i == cracks - 1 && sinceStruck() < 0.25 ? 0xFFFFFFFF : GLOW;
+            if (rang && cracks >= ThirdRules.TOLLS_TO_WIN - 3 && Util.getMillis() / 300 % 2 == 0) colour = 0xFFD8F5A2;
+            for (int[] row : TOLL_BELL) graphics.fill(x + row[0], y + row[1], x + row[2] + 2, y + row[3] + 2, EDGE);
+            for (int[] row : TOLL_BELL) graphics.fill(x + row[0] + 1, y + row[1] + 1, x + row[2] + 1, y + row[3] + 1, colour);
+        }
+    }
+
+    /** How many of the village walk with his curse on them now, in the green of their eyes. */
+    private static void cursed(GuiGraphics graphics, int many, int middle, int y) {
+        Component line = com.alex.test.Tr.c("bar.dynamicvillages.toller.cursed", "%s Cursed", many);
+        Font font = Minecraft.getInstance().font;
+        graphics.drawString(font, line, middle - font.width(line) / 2, y, GLOW, true);
     }
 
     private static double sinceStruck() {
@@ -143,10 +173,10 @@ public final class TollerBar {
         pose.translate(-8, 0, 0);
         graphics.renderFakeItem(ICON, 0, 0);
         pose.translate(0, 0, 200);
-        for (int i = 0; i < (act2 ? CRACKS.length : Math.min(cracks, CRACKS.length)); i++) {
+        for (int i = 0; i < (act2 || act3 ? CRACKS.length : Math.min(cracks, CRACKS.length)); i++) {
             for (int k = 0; k < CRACKS[i].length; k += 2) graphics.fill(CRACKS[i][k], CRACKS[i][k + 1], CRACKS[i][k] + 1, CRACKS[i][k + 1] + 1, CRACK);
         }
-        for (int i = 0; act2 && i < Math.min(cracks, HOLES.length); i++) {
+        for (int i = 0; (act2 || act3) && i < Math.min(act3 ? HOLES.length : cracks, HOLES.length); i++) {
             for (int k = 0; k < HOLES[i].length; k += 2) graphics.fill(HOLES[i][k], HOLES[i][k + 1], HOLES[i][k] + 1, HOLES[i][k + 1] + 1, EDGE);
         }
         pose.popPose();

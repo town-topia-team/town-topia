@@ -32,7 +32,7 @@ public final class TollerDefence {
     }
 
     static double ring(TollerAct act) {
-        return act == TollerAct.TWO ? RING_SECOND : (RING_NEAR + RING_FAR) / 2;
+        return act.isChained() ? RING_SECOND : (RING_NEAR + RING_FAR) / 2;
     }
 
     public static boolean isFit(float health, float most) {

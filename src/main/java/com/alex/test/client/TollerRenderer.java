@@ -45,7 +45,8 @@ public final class TollerRenderer extends GeoEntityRenderer<Toller> {
         double time = toller.show().clipTime(toller.tickCount);
         return SHADOW * (float) switch (toller.show().clip().kin()) {
             case BEATEN -> 1 - Mth.clamp((time - (toller.show().clip() == TollerClip.CHAIN_BEATEN ? 80 : 70)) / 14, 0, 1);
-            case SINK -> 1 - Mth.clamp((time - 20) / 25, 0, 1);
+            case SINK -> toller.show().clip() == TollerClip.THIRD_SINK ? 1 - Mth.clamp((time - 12) / 18, 0, 1) : 1 - Mth.clamp((time - 20) / 25, 0, 1);
+            case THIRD_SHATTER -> 1 - Mth.clamp((time - 92) / 16, 0, 1);
             case RISE -> Mth.clamp((time - 10) / 30, 0, 1);
             case CLIMB -> Mth.clamp((time - 60) / 40, 0, 1);
             case CHAIN_BELOW -> 0;

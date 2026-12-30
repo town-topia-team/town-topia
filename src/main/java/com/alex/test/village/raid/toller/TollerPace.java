@@ -121,7 +121,7 @@ final class TollerPace {
 
     /** He stops for a blow; in act one his walk goes on after it where it was, in act two the round runs on under it. */
     void struck() {
-        if (act == TollerAct.TWO) beats += TollerChainBlows.BEATS;
+        if (act.isChained()) beats += TollerChainBlows.BEATS;
         sinceBlow = 0;
     }
 

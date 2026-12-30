@@ -37,7 +37,7 @@ public final class TollerModel extends GeoModel<Toller> {
     @Override
     public ResourceLocation getTextureResource(Toller toller) {
         // The player's own CLANG cracks it at once, before the server's word.
-        return SKINS[Math.min(2 * TollerMath.CLANGS, toller.cracks() + (toller.show().isForetold() ? 1 : 0))];
+        return SKINS[Math.min(2 * TollerMath.CLANGS, toller.cracks() + (toller.show().isForetold() && toller.act() != com.alex.test.village.raid.toller.TollerAct.THREE ? 1 : 0))];
     }
 
     /** Without the bones under it: each of them is said on its own. */

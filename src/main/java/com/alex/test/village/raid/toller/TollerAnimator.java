@@ -90,7 +90,7 @@ final class TollerAnimator extends AnimationController<Toller> {
     }
 
     private static boolean isWalk(String name) {
-        return TollerClip.WALK.id().equals(name) || TollerClip.CHAIN_WALK.id().equals(name);
+        return TollerClip.WALK.id().equals(name) || TollerClip.CHAIN_WALK.id().equals(name) || TollerClip.THIRD_WALK.id().equals(name);
     }
 
     /** "walk" is in {@link #wanted}: as much of treading on the spot goes in as he is slower, and as much of ducking as it is low. */
