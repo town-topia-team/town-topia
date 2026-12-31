@@ -709,6 +709,11 @@ public final class MinerActivity extends WorkActivity {
         return trappedSince < 0 && allowsRoutineInterruption();
     }
 
+    @Override
+    public boolean isBringingToStorage() {
+        return sub instanceof DepositActivity;
+    }
+
     /** Partway through breaking (or plugging) a block: it finishes that, then it turns to the player. */
     @Override
     public boolean carriesOnWithScreenOpen() {

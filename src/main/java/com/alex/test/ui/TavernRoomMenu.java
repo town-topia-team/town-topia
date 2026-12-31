@@ -31,7 +31,7 @@ import java.util.UUID;
  * <p>The snapshot is sent when the window opens and again when the server sees it change while the window is open: who is
  * there every second, the room itself every {@link #ROOM_REFRESH_TICKS}, as counting it reads its blocks.
  */
-public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     private static final int PEOPLE_REFRESH_TICKS = 20;
     private static final int ROOM_REFRESH_TICKS = 100;
@@ -182,6 +182,7 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
 
     private static void writeGuests(FriendlyByteBuf buffer, List<TavernRoomReport.Guest> guests) {
         buffer.writeCollection(guests, (buf, guest) -> {
+            buf.writeInt(guest.entityId());
             buf.writeUtf(guest.name());
             buf.writeVarInt(guest.job() == null ? 0 : guest.job().ordinal() + 1);
             buf.writeBoolean(guest.here());
@@ -191,9 +192,10 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
 
     private static List<TavernRoomReport.Guest> readGuests(FriendlyByteBuf buffer) {
         return buffer.readList(buf -> {
+            int entityId = buf.readInt();
             String name = buf.readUtf();
             int job = buf.readVarInt();
-            return new TavernRoomReport.Guest(name, job == 0 ? null : Profession.fromNetworkId(job - 1), buf.readBoolean(),
+            return new TavernRoomReport.Guest(entityId, name, job == 0 ? null : Profession.fromNetworkId(job - 1), buf.readBoolean(),
                     buf.readEnum(TavernRoomReport.Instead.class));
         });
     }

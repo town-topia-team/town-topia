@@ -18,7 +18,7 @@ public final class StepRules {
     public static final double STEP_UP = 0.6;
     /** The highest rise a jump is planned for; matches {@code NavGraph.MAX_STEP_UP}. */
     public static final double JUMP_UP = 1.125;
-    /** The deepest drop walked off on purpose: {@code NpcEntity.getMaxFallDistance} with no target. */
+    /** The deepest drop walked off on purpose: Minecraft's own for a mob with no target. */
     public static final double MAX_DROP = 3.0;
 
     private static final double EPS = 1.0E-4;

@@ -4,6 +4,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.DiaryMoments;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.StandClaims;
 import com.alex.test.village.brain.VillagerDiary;
@@ -106,7 +107,10 @@ public final class GolemHelpActivity extends Activity {
         show(level);
         if (ticks < WORKS) return Status.RUNNING;
         done = GolemBook.get(level.getServer()).helped(statue, helper);
-        if (done) ctx.brain().diary().log(VillagerDiary.ts(level) + " GOLEM lent a hand with the statue at " + base.toShortString());
+        if (done) {
+            ctx.brain().diary().log(VillagerDiary.ts(level) + " GOLEM lent a hand with the statue at " + base.toShortString());
+            DiaryMoments.did(npc, DiaryMoments.What.GOLEM_HELP, null);
+        }
         return Status.DONE;
     }
 

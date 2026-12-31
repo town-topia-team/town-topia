@@ -28,7 +28,8 @@ public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRend
      */
     @Nullable
     static OutlineBufferSource buffers(NpcEntity villager) {
-        if (!VillageAlertOutline.isActive(villager)) return null;
+        // Somebody drawn in a window (VillagerPreview counts their ids down from zero) shines in no world.
+        if (villager.getId() < 0 || !VillageAlertOutline.isActive(villager)) return null;
         // Iris shaders draw each mob once from the sun too; that copy would glow off to one side.
         if (IrisShadowPass.active()) return null;
         Minecraft minecraft = Minecraft.getInstance();

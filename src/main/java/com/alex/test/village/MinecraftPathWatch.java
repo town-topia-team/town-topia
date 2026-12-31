@@ -56,7 +56,7 @@ public final class MinecraftPathWatch {
 
     private static String where() {
         return STACK.walk(frames -> frames.filter(f -> f.getClassName().startsWith(OURS) && !f.getClassName().contains("PathWatch"))
-                .filter(f -> !f.getClassName().endsWith("RaidLegs") && !f.getClassName().endsWith("Navigation")).findFirst()
+                .filter(f -> !f.getClassName().endsWith("Navigation")).findFirst()
                 .map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName() + ":" + f.getLineNumber())
                 .orElse("a goal of Minecraft"));
     }

@@ -76,7 +76,7 @@ final class SpongeSchemFormat {
         try {
             values = VarInts.decode(data, raw.cells.length);
         } catch (IllegalArgumentException e) {
-            throw new BlueprintException("This file is damaged, so it can't be read.", e);
+            throw new BlueprintException(BlueprintException.damaged(), e);
         }
         for (int i = 0; i < values.length; i++) {
             if (values[i] >= paletteSize) {

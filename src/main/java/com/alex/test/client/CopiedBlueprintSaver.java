@@ -1,22 +1,30 @@
 package com.alex.test.client;
 
+import com.alex.test.village.villagers.builder.blueprint.BlueprintException;
+import com.alex.test.village.villagers.builder.blueprint.BlueprintWriter;
 import net.minecraft.Util;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Saves a copied building on the player's computer, in
  * {@code towntopia/blueprints/copied/<name>.nbt}, where the desk's Copied tab
- * lists it. Never overwrites: a taken name gets " (2)", " (3)" and so on. The write
- * runs off the render thread.
+ * lists it, and renames and deletes the files there. Never overwrites: a taken name gets
+ * " (2)", " (3)" and so on. Everything runs off the render thread.
  */
 public final class CopiedBlueprintSaver {
     private CopiedBlueprintSaver() {}
@@ -50,16 +58,85 @@ public final class CopiedBlueprintSaver {
 
     /** Writes the file; the future gives where it went, or fails with the reason. */
     public static CompletableFuture<Path> save(Path gameDir, String name, byte[] bytes) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return write(BlueprintFiles.copiedFolder(gameDir), cleanName(name), bytes);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, Util.backgroundExecutor());
+    }
+
+    /**
+     * An ordered building's own file ({@code file}, as the server keeps it) as one of the player's copies. The future gives
+     * the copy made of it before, if it is still there, else the new one; or it fails with the reason.
+     */
+    public static CompletableFuture<Path> keep(Path gameDir, String name, byte[] file) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                byte[] bytes = BlueprintWriter.asCopy(file);
+                Path folder = BlueprintFiles.copiedFolder(gameDir), same = same(folder, bytes);
+                return same != null ? same : write(folder, cleanName(name), bytes);
+            } catch (IOException | BlueprintException e) {
+                throw new CompletionException(e);
+            }
+        }, Util.backgroundExecutor());
+    }
+
+    /** A copy in this folder that holds just these bytes, or null. */
+    @Nullable
+    private static Path same(Path folder, byte[] bytes) {
+        if (!Files.isDirectory(folder)) return null;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "*.nbt")) {
+            for (Path file : files) {
+                if (Files.isRegularFile(file) && Files.size(file) == bytes.length && Arrays.equals(Files.readAllBytes(file), bytes)) return file;
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            // Can't be told: then it is saved once more.
+        }
+        return null;
+    }
+
+    private static Path write(Path folder, String clean, byte[] bytes) throws IOException {
+        Files.createDirectories(folder);
+        for (int n = 1; n < 1000; n++) {
+            Path file = folder.resolve(n == 1 ? clean + ".nbt" : clean + " (" + n + ").nbt");
+            try {
+                Files.write(file, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                return file;
+            } catch (FileAlreadyExistsException taken) {
+                // Try the next number.
+            }
+        }
+        throw new IOException("Every name like this one is taken.");
+    }
+
+    /** Gives a copy another name, in the folder it lies in; the future gives where it is now, or fails with the reason. */
+    public static CompletableFuture<Path> rename(Path gameDir, Path file, String name) {
         String clean = cleanName(name);
         return CompletableFuture.supplyAsync(() -> {
-            Path folder = BlueprintFiles.copiedFolder(gameDir);
             try {
-                Files.createDirectories(folder);
+                checkCopy(gameDir, file);
+                String old = file.getFileName().toString();
+                String end = old.substring(Math.max(0, old.lastIndexOf('.')));
                 for (int n = 1; n < 1000; n++) {
-                    Path file = folder.resolve(n == 1 ? clean + ".nbt" : clean + " (" + n + ").nbt");
+                    Path target = file.resolveSibling(n == 1 ? clean + end : clean + " (" + n + ")" + end);
+                    if (target.getFileName().toString().equals(old)) return file;
+                    if (Files.exists(target)) {
+                        // Taken, unless it is this very file: Windows takes "tower" and "Tower" for one name.
+                        if (!Files.isSameFile(file, target)) continue;
+                        Path between = Files.createTempFile(file.getParent(), "renaming", ".tmp");
+                        Files.delete(between);
+                        Files.move(file, between);
+                        try {
+                            return Files.move(between, target);
+                        } catch (IOException e) {
+                            Files.move(between, file);
+                            throw e;
+                        }
+                    }
                     try {
-                        Files.write(file, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                        return file;
+                        return Files.move(file, target);
                     } catch (FileAlreadyExistsException taken) {
                         // Try the next number.
                     }
@@ -69,5 +146,30 @@ public final class CopiedBlueprintSaver {
                 throw new UncheckedIOException(e);
             }
         }, Util.backgroundExecutor());
+    }
+
+    /** Deletes a copy for good; one that is gone already counts as deleted. The future fails with the reason. */
+    public static CompletableFuture<Void> delete(Path gameDir, Path file) {
+        return CompletableFuture.runAsync(() -> {
+            try {
+                if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return;
+                checkCopy(gameDir, file);
+                Files.delete(file);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }, Util.backgroundExecutor());
+    }
+
+    /** Nothing but a building file inside the folders the Copied tab lists is ever renamed or deleted. */
+    private static void checkCopy(Path gameDir, Path file) throws IOException {
+        if (!Files.isRegularFile(file) || !BlueprintFiles.hasBlueprintExtension(file)) {
+            throw new IOException("Not a building file: " + file);
+        }
+        Path folder = file.toAbsolutePath().normalize().getParent().toRealPath();
+        for (Path copies : new Path[] {BlueprintFiles.copiedFolder(gameDir), BlueprintFiles.oldCopiedFolder(gameDir)}) {
+            if (Files.isDirectory(copies) && folder.startsWith(copies.toRealPath())) return;
+        }
+        throw new IOException("Not one of the player's copies: " + file);
     }
 }

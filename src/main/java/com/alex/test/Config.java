@@ -164,7 +164,7 @@ public final class Config {
             BUILDER
                     .comment(
                             "Some nights a hooded Night Peddler sits at the edge of a village selling odd goods.",
-                            "Dealing with him can bring the next raid sooner.")
+                            "After somebody of the village dealt with him, the next merchant pays a tenth less.")
                     .define("nightPeddler", true);
 
     private static final ModConfigSpec.IntValue VILLAGE_WELCOME_REPEAT_SECONDS =

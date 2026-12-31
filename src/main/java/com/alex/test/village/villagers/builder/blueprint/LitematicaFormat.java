@@ -68,7 +68,7 @@ final class LitematicaFormat {
             maxZ = Math.max(maxZ, r.minZ + r.sizeZ - 1);
         }
         if (regions.isEmpty()) {
-            throw new BlueprintException("This blueprint has no blocks in it.");
+            throw new BlueprintException(BlueprintException.noBlocks());
         }
         long boxX = (long) maxX - minX + 1, boxY = (long) maxY - minY + 1, boxZ = (long) maxZ - minZ + 1;
         BlueprintLimits.checkSize((int) Math.min(Integer.MAX_VALUE, boxX),
@@ -107,7 +107,7 @@ final class LitematicaFormat {
                 values = PackedLongs.unpack(r.tag.getLongArray("BlockStates"),
                         PackedLongs.bitsFor(paletteTag.size()), count);
             } catch (IllegalArgumentException e) {
-                throw new BlueprintException("This file is damaged, so it can't be read.", e);
+                throw new BlueprintException(BlueprintException.damaged(), e);
             }
             int ox = r.minX - minX, oy = r.minY - minY, oz = r.minZ - minZ;
             int i = 0;

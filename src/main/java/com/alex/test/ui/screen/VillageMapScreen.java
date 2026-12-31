@@ -41,16 +41,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The village's map: flat, seen from above, as its Cartographer last drew it, with what is there right now on top.
+ * The village's map: flat, seen from above, as its Cartographer last drew it, with what is there right now on top. It has the
+ * header, wall, tabs and card of a {@link WorkRoomScreen} (12-29), but a map where that shows a room.
  * Scroll zooms toward the mouse, the right button moves the map. The left button belongs to the tool in hand
  * ({@link MapTools}); with the Look tool it moves the map too.
  */
 public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMenu> {
 
-    static final int PAD = 8, HEADER_H = 28, TOOLS_H = 20, SIDE_W = 142, FOOTER_H = 14, GAP = 6;
-    private static final int CARD_H = 40, ROW_H = 13;
-    /** A window narrower than this has no room for the words on the buttons at the top. */
-    private static final int SMALL = 500;
+    private static final int PAD = WorkRoomScreen.PAD, TAB_H = WorkRoomScreen.TAB_H, FOOTER_H = 14;
+    private static final int ROW_H = 20, FOOT_H = 28, BUTTON_H = WorkRoomScreen.BIG_BUTTON_H, BAR_W = 4, SCROLL_STEP = 14;
+    /** In a window narrower than this the side gives way, or nothing is left for the map and its old days. */
+    private static final int TINY = 400, TINY_SIDE = 146;
     private static final int LAND_EDGE = 0xFFE6D49A;
     private static final int BUILDING_FILL = 0x409A7A4C, BUILDING_EDGE = 0xFF5B4327, BUILDING_LIT = 0xFFF3E3B0;
 
@@ -108,6 +109,34 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         }
     }
 
+    /** The tabs. PATROLS and TRIPS are for those who may use the village, DRAW for those who may change its map. */
+    private enum Page {
+        LOOK(Items.COMPASS), DRAW(Items.PAPER), PATROLS(Items.IRON_SWORD), TRIPS(Items.SPYGLASS);
+
+        final Item icon;
+
+        Page(Item icon) { this.icon = icon; }
+
+        String label() {
+            return switch (this) {
+                case LOOK -> Tr.s("screen.dynamicvillages.village_map.tool.look", "Look");
+                case DRAW -> Tr.s("screen.dynamicvillages.village_map.tab.draw", "Draw");
+                case PATROLS -> Tr.s("screen.dynamicvillages.village_map.layer.patrols", "Patrols");
+                case TRIPS -> Tr.s("screen.dynamicvillages.village_map.tab.trips", "Trips");
+            };
+        }
+
+        List<Component> tip() {
+            return switch (this) {
+                case LOOK -> MapTools.Tool.LOOK.tip();
+                case DRAW -> Tr.lines("screen.dynamicvillages.village_map.tab.draw.tip", "Areas, roads and the border");
+                case PATROLS -> Tr.lines("screen.dynamicvillages.village_map.tab.patrols.tip", "The ways your guards walk");
+                case TRIPS -> Tr.lines("screen.dynamicvillages.village_map.trip.to_world.tip",
+                        "What lies outside the village.\nSend the Cartographer on a trip from there.");
+            };
+        }
+    }
+
     /** A clickable or hoverable area of the last frame. */
     private record Hit(int x, int y, int width, int height, @Nullable Runnable action, List<Component> tooltip) {}
 
@@ -115,7 +144,8 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     private final MapTools tools;
     private final MapSlider slider;
     private final MapWorldPage worldPage;
-    /** The World page is open instead of the village's map. */
+    private Page page = Page.LOOK;
+    /** The World page is open instead of the village's map: with the tab Trips. */
     private boolean world;
     /** The old map the ground picture shows now, or null for today's. */
     @Nullable private MapPage painted;
@@ -127,7 +157,9 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     @Nullable private int[] fieldSpot;
     /** The clicked patrol or road the side shows, or 0. */
     private int pickedPatrol, pickedRoad;
-    private int listScroll, listMaxScroll;
+    /** The side's page: how far it is scrolled, how high it is, and the part of it that is in sight. */
+    private int scroll, contentHeight, hitTop = Integer.MIN_VALUE, hitBottom = Integer.MAX_VALUE;
+    private boolean draggingBar;
     /** How far the mouse went since the button went down: a click hardly moves. */
     private double wentX, wentY;
     /** The mouse button that moves the map now, or -1. */
@@ -141,8 +173,8 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     @Override protected void init() {
-        imageWidth = Math.min(640, width - 16);
-        imageHeight = Math.min(380, height - 16);
+        imageWidth = Math.min(600, width - 16);
+        imageHeight = Math.min(350, height - 16);
         super.init();
     }
 
@@ -157,16 +189,25 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     // Where things are
     // =========================================================================
 
-    private int mapLeft() { return leftPos + PAD + 1; }
-    private int mapTop() { return sideTop() + 1; }
-    private int mapRight() { return sideLeft() - GAP - 1; }
-    private int mapBottom() { return topPos + imageHeight - PAD - FOOTER_H - 1 - (showsSlider() ? MapSlider.HEIGHT : 0); }
+    /** The opening in the wall: the map, under it the slider with the old maps and a line of words. */
+    private int frameLeft() { return leftPos + PAD + 2; }
+    private int frameTop() { return tabY() + 1; }
+    private int frameBottom() { return topPos + imageHeight - PAD - 2; }
+    private int mapLeft() { return frameLeft(); }
+    private int mapTop() { return frameTop(); }
+    private int mapRight() { return sideLeft() - 10; }
+    private int mapBottom() { return frameBottom() - FOOTER_H - (showsSlider() ? MapSlider.HEIGHT : 0); }
     private boolean showsSlider() { return !world && slider.isThere(); }
-    private int sideLeft() { return leftPos + imageWidth - PAD - SIDE_W; }
-    /** The row of tools stands over both the map and the side, for whoever may draw. */
-    private int sideTop() { return topPos + HEADER_H + (showsTools() ? TOOLS_H : 0); }
-    private boolean showsTools() { return mayDraw() && !world; }
+    private int side() { return imageWidth < TINY ? TINY_SIDE : WorkRoomScreen.SIDE_W; }
+    private int sideLeft() { return leftPos + imageWidth - PAD - side(); }
+    private int tabY() { return topPos + WorkRoomScreen.HEAD_H + 5; }
+    private int sideTop() { return topPos + WorkRoomScreen.HEAD_H + WorkRoomScreen.RAIL_H - 1; }
     private int sideBottom() { return topPos + imageHeight - PAD; }
+    private int contentX() { return sideLeft() + 5; }
+    private int bandTop() { return sideTop() + WorkRoomScreen.STATUS_H; }
+    private int bandBottom() { return sideBottom() - 3 - (page == Page.LOOK ? FOOT_H : 0); }
+    private int scrollMax() { return Math.max(0, contentHeight - (bandBottom() - bandTop())); }
+    private int barX() { return contentX() + side() - 10 - BAR_W; }
     private boolean fromMayor() { return menu.mayorId() >= 0; }
     private MapStatus status() { return menu.status(); }
     private boolean mayDraw() { return status().draws(); }
@@ -178,7 +219,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         hits.clear();
         // What lies out there is for those who may use the village.
-        if (world && !status().friend()) world = false;
+        if (!pages().contains(page)) open(Page.LOOK);
         if (!mayDraw() && tools.tool() != MapTools.Tool.LOOK) tools.take(MapTools.Tool.LOOK);
         slider.update();
         MapPage past = slider.shown();
@@ -216,7 +257,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         }
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
-        if (movingWith >= 0 || tools.isDragging() || slider.isSliding()) return;
+        if (draggingBar || movingWith >= 0 || tools.isDragging() || slider.isSliding()) return;
         Hit hit = hitAt(mouseX, mouseY);
         List<Component> lines = hit != null ? hit.tooltip() : world ? findTip(mouseX, mouseY)
                 : canvas.holds(mouseX, mouseY) ? whatIsAt(mouseX, mouseY) : List.of();
@@ -228,13 +269,9 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int x = leftPos, y = topPos;
-        graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
-        graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
+        RoomWalls.chart(graphics, leftPos, topPos, imageWidth, imageHeight, WorkRoomScreen.HEAD_H);
         renderHeader(graphics, mouseX, mouseY);
-        if (showsTools()) renderTools(graphics, mouseX, mouseY);
-        graphics.fill(mapLeft() - 1, mapTop() - 1, mapRight() + 1, mapBottom() + 1, StorageUi.PANEL_BORDER);
-        graphics.fill(mapLeft(), mapTop(), mapRight(), mapBottom(), StorageUi.VIEW);
+        graphics.fill(mapLeft(), mapTop(), mapRight(), frameBottom(), StorageUi.VIEW);
         graphics.enableScissor(mapLeft(), mapTop(), mapRight(), mapBottom());
         try {
             if (world) worldPage.render(graphics, font, mapLeft(), mapTop(), mapRight(), mapBottom(), mouseX, mouseY);
@@ -243,101 +280,80 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             graphics.flush();
             graphics.disableScissor();
         }
+        graphics.fill(mapLeft(), mapBottom(), mapRight(), mapBottom() + 1, StorageUi.PANEL_BORDER);
         renderFooter(graphics, mouseX, mouseY);
-        graphics.fill(sideLeft(), sideTop(), sideLeft() + SIDE_W, sideBottom(), StorageUi.PANEL_DARK);
-        if (world) renderWorldSide(graphics, mouseX, mouseY);
-        else renderSide(graphics, mouseX, mouseY);
+        WorkRoomLook.frame(graphics, mapLeft(), mapTop(), mapRight(), frameBottom());
+        renderPanel(graphics, mouseX, mouseY);
     }
 
     private void renderHeader(GuiGraphics graphics, int mouseX, int mouseY) {
         int right = leftPos + imageWidth - PAD;
+        if (!world) {
+            right = headerButton(graphics, right, Items.COMPASS, Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"),
+                    Tr.lines("screen.dynamicvillages.village_map.reset.tip", "Shows the whole map"), mouseX, mouseY, canvas::fit);
+        }
         if (fromMayor()) {
             right = headerButton(graphics, right, Items.WRITABLE_BOOK, Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"),
                     List.of(), mouseX, mouseY, this::backToMayor);
         }
-        if (world) {
-            right = headerButton(graphics, right, ModItems.MAP_ROOM.get(), Tr.s("screen.dynamicvillages.village_map.trip.to_village", "The village"),
-                    Tr.lines("screen.dynamicvillages.village_map.trip.to_village.tip", "Back to the map of the village."), mouseX, mouseY, () -> world = false);
-        } else {
-            if (status().friend()) {
-                right = headerButton(graphics, right, Items.SPYGLASS, Tr.s("screen.dynamicvillages.village_map.trip.to_world", "World"),
-                        Tr.lines("screen.dynamicvillages.village_map.trip.to_world.tip",
-                                "What lies outside the village.\nSend the Cartographer on a trip from there."),
-                        mouseX, mouseY, this::openWorld);
-            }
-            right = headerButton(graphics, right, Items.COMPASS, Tr.s("screen.dynamicvillages.village_map.find_me", "Find me"),
-                    Tr.lines("screen.dynamicvillages.village_map.find_me.tip", "Shows the map around you."), mouseX, mouseY, this::findMe);
-        }
-        if (!world && status().friend() && status().drawn() > 0) {
-            right = headerButton(graphics, right, Items.MAP, Tr.s("screen.dynamicvillages.village_map.copy", "Copy"),
-                    Tr.lines("screen.dynamicvillages.village_map.copy.tip",
-                            "A map of the village to hold or hang up.\nTakes one empty map: yours, or one from storage."),
-                    mouseX, mouseY, () -> PacketDistributor.sendToServer(new VillageMapPayloads.Copy(menu.villageId())));
-        }
-        if (!world) {
-            right = headerButton(graphics, right, null, Tr.s("screen.dynamicvillages.village_map.whole", "Whole map"), List.of(),
-                    mouseX, mouseY, canvas::fit);
-        }
-        graphics.renderFakeItem(new ItemStack(ModItems.MAP_ROOM.get()), leftPos + PAD, topPos + 6);
-        int titleX = leftPos + PAD + 20;
-        graphics.drawString(font, StorageUi.trim(font, title.getString(), right - titleX), titleX, topPos + 10, StorageUi.TEXT, false);
+        graphics.renderFakeItem(new ItemStack(ModItems.MAP_ROOM.get()), leftPos + PAD, topPos + 4);
+        int titleX = leftPos + PAD + 21;
+        graphics.drawString(font, StorageUi.trim(font, title.getString(), right - titleX), titleX, topPos + 8, StorageUi.TEXT, false);
     }
 
-    /** Every tool in one row; each is as wide as its word, the space left over goes to all of them alike. */
-    private void renderTools(GuiGraphics graphics, int mouseX, int mouseY) {
-        MapTools.Tool[] all = MapTools.Tool.values();
-        int gap = 3, room = imageWidth - PAD * 2 - gap * (all.length - 1), words = 0;
-        for (MapTools.Tool tool : all) words += font.width(tool.label());
-        int spare = Mth.clamp((room - words) / all.length, 4, 20);
-        // Long words in a small window: every button gives up the same part of its width.
-        double squeeze = Math.min(1, room / (double) (words + spare * all.length));
-        int x = leftPos + PAD, y = topPos + HEADER_H - 1;
-        for (MapTools.Tool tool : all) {
-            int width = (int) ((font.width(tool.label()) + spare) * squeeze);
-            boolean held = tool == tools.tool(), hover = StorageUi.inside(mouseX, mouseY, x, y, width, 16);
-            // An order that runs can be looked at and called off, whoever draws the map by then.
-            boolean open = status().level() >= tool.level()
-                    || tool == MapTools.Tool.BORDER && menu.border().stage() != BorderOrder.Stage.NONE;
-            StorageUi.button(graphics, font, x, y, width, 16, StorageUi.trim(font, tool.label(), width - 2), hover, open);
-            if (held) graphics.fill(x + 1, y + 13, x + width - 1, y + 15, tool.colour());
-            List<Component> tip = new ArrayList<>(tool.tip());
-            // No room for the whole word: the mouse still gets to read it.
-            if (font.width(tool.label()) > width - 2) tip.add(0, Component.literal(tool.label()));
+    /** One tool as a button of the side; the one in the hand is green, and a click on it puts it away. */
+    private void toolButton(GuiGraphics graphics, MapTools.Tool tool, Item icon, int x, int y, int width, int mouseX, int mouseY) {
+        boolean held = tool == tools.tool(), hover = StorageUi.inside(mouseX, mouseY, x, y, width, ROW_H - 2);
+        // An order that runs can be looked at and called off, whoever draws the map by then.
+        boolean open = status().level() >= tool.level()
+                || tool == MapTools.Tool.BORDER && menu.border().stage() != BorderOrder.Stage.NONE;
+        StorageUi.row(graphics, x, y, width, ROW_H - 2, held, hover && open);
+        graphics.renderFakeItem(new ItemStack(icon), x + 2, y + 1);
+        if (!open) WorkRoomLook.fade(graphics, x + 1, y, WorkRoomLook.SLOT, WorkRoomLook.SLOT, false);
+        String label = StorageUi.trim(font, tool.label(), width - 24);
+        graphics.drawString(font, label, x + 21, y + 5, open ? StorageUi.TEXT : StorageUi.MUTED, false);
+        if (held) graphics.fill(x + 1, y + ROW_H - 4, x + width - 1, y + ROW_H - 2, tool.colour());
+        List<Component> tip = new ArrayList<>(tool.tip());
+        // No room for the whole word: the mouse still gets to read it.
+        if (!label.equals(tool.label())) tip.add(0, Component.literal(tool.label()));
+        if (!open) tip.add(MapDrawing.needsLevel(tool.level()).copy().withColor(StorageUi.DENIED));
+        hit(x, y, width, ROW_H - 2, () -> {
             if (!open) {
-                tip.add(MapDrawing.needsLevel(tool.level()).copy().withColor(StorageUi.DENIED));
+                menu.applyAnswer(false, MapDrawing.needsLevel(tool.level()));
+                return;
             }
-            hit(x, y, width, 16, () -> {
-                if (!open) {
-                    menu.applyAnswer(false, MapDrawing.needsLevel(tool.level()));
-                    return;
-                }
-                tools.take(tool);
-                // What was picked with the Look tool makes room for what the tool shows at the side.
-                pickedPatrol = pickedRoad = 0;
-                fieldSpot = null;
-                if (tool.area() != null || tool == MapTools.Tool.ERASE) Layer.AREAS.on = true;
-                if (tool == MapTools.Tool.PATROL || tool == MapTools.Tool.ERASE) Layer.PATROLS.on = true;
-                if (tool == MapTools.Tool.ROAD || tool == MapTools.Tool.ERASE) Layer.ROADS.on = true;
-            }, tip);
-            x += width + gap;
-        }
+            tools.take(held ? MapTools.Tool.LOOK : tool);
+            pickedPatrol = pickedRoad = 0;
+            fieldSpot = null;
+            if (held) return;
+            if (tool.area() != null || tool == MapTools.Tool.ERASE) Layer.AREAS.on = true;
+            if (tool == MapTools.Tool.PATROL || tool == MapTools.Tool.ERASE) Layer.PATROLS.on = true;
+            if (tool == MapTools.Tool.ROAD || tool == MapTools.Tool.ERASE) Layer.ROADS.on = true;
+        }, tip);
+    }
+
+    /** Whether the village's name and the words of the buttons at the top fit beside each other. */
+    private boolean hasWords() {
+        int need = PAD * 2 + 21 + font.width(title) + 12 + font.width(Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view")) + 26;
+        if (fromMayor()) need += font.width(Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor")) + 30;
+        return need <= imageWidth;
     }
 
     /** A button ending at {@code right}; answers where the next one to its left has to end. */
-    private int headerButton(GuiGraphics graphics, int right, @Nullable Item icon, String label, List<Component> tip,
+    private int headerButton(GuiGraphics graphics, int right, Item icon, String label, List<Component> tip,
                              int mouseX, int mouseY, Runnable action) {
         // In a small window the pictures do without their words, which the mouse still gets to read.
-        boolean small = icon != null && imageWidth < SMALL;
+        boolean small = !hasWords();
         if (small) {
             tip = new ArrayList<>(tip);
             tip.add(0, Component.literal(label));
         }
-        int width = small ? 24 : font.width(label) + (icon == null ? 12 : 28);
-        int x = right - width, y = topPos + 4;
-        StorageUi.button(graphics, font, x, y, width, 20, "", StorageUi.inside(mouseX, mouseY, x, y, width, 20), true);
-        if (icon != null) graphics.renderFakeItem(new ItemStack(icon), x + 4, y + 2);
-        if (!small) graphics.drawString(font, label, x + (icon == null ? 6 : 23), y + 6, StorageUi.TEXT, false);
-        hit(x, y, width, 20, action, tip);
+        int width = small ? 24 : font.width(label) + 26;
+        int x = right - width, y = topPos + 3;
+        StorageUi.row(graphics, x, y, width, 18, false, StorageUi.inside(mouseX, mouseY, x, y, width, 18));
+        graphics.renderFakeItem(new ItemStack(icon), x + (small ? 4 : 3), y + 1);
+        if (!small) graphics.drawString(font, label, x + 21, y + 5, StorageUi.TEXT, false);
+        hit(x, y, width, 18, action, tip);
         return x - 4;
     }
 
@@ -459,11 +475,11 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     private void renderFooter(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (showsSlider()) slider.render(graphics, font, mapLeft(), mapBottom() + 3, mapRight() - mapLeft(), mouseX, mouseY);
-        int y = mapBottom() + 5 + (showsSlider() ? MapSlider.HEIGHT : 0);
+        if (showsSlider()) slider.render(graphics, font, mapLeft() + 4, mapBottom() + 3, mapRight() - mapLeft() - 8, mouseX, mouseY);
+        int y = mapBottom() + 4 + (showsSlider() ? MapSlider.HEIGHT : 0);
         Component answer = tools.isDragging() ? null : menu.answer();
         int colour = tools.isDragging() ? StorageUi.TEXT : answer == null ? StorageUi.MUTED : menu.answerGood() ? StorageUi.ACCENT : StorageUi.DENIED;
-        int width = mapRight() - mapLeft();
+        int left = mapLeft() + 4, width = mapRight() - left - 4;
         // A long answer goes over the map's bottom in as many lines as it takes: its end says what to do.
         if (answer != null && font.width(answer) > width) {
             renderLongAnswer(graphics, answer, colour);
@@ -476,10 +492,10 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                     (int) Math.floor(canvas.blockX(mouseX)), (int) Math.floor(canvas.blockZ(mouseY)));
         }
         int placeW = place.isEmpty() ? 0 : font.width(place) + 8;
-        if (placeW > 0) graphics.drawString(font, place, mapRight() - placeW + 8, y, StorageUi.MUTED, false);
+        if (placeW > 0) graphics.drawString(font, place, left + width - placeW + 8, y, StorageUi.MUTED, false);
         String say = answer != null ? answer.getString() : world ? worldHint() : slider.isPast() ? slider.say() : tools.say();
-        graphics.drawString(font, StorageUi.trim(font, say, width - placeW), mapLeft(), y, colour, false);
-        if (font.width(say) > width - placeW) hit(mapLeft(), y - 1, width, 10, null, List.of(Component.literal(say)));
+        graphics.drawString(font, StorageUi.trim(font, say, width - placeW), left, y, colour, false);
+        if (font.width(say) > width - placeW) hit(left, y - 1, width, 10, null, List.of(Component.literal(say)));
     }
 
     /** Over the pictures on the map and the dots, under a tooltip. */
@@ -498,65 +514,183 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     // The side
     // =========================================================================
 
-    private void renderSide(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = sideLeft() + 6, y = sideTop() + 6, width = SIDE_W - 12;
-        y = renderCard(graphics, x, y, width) + 8;
-        for (MapPatrols.Drawn drawn : menu.patrols().patrols()) {
-            if (drawn.route().id() != pickedPatrol) continue;
-            renderPatrol(graphics, drawn, x, y, width, mouseX, mouseY);
-            return;
+    /** The tabs this player has. */
+    private List<Page> pages() {
+        return mayDraw() ? List.of(Page.values()) : status().friend() ? List.of(Page.LOOK, Page.PATROLS, Page.TRIPS) : List.of(Page.LOOK);
+    }
+
+    /** Opens a tab, with nothing in the hand and nothing picked. */
+    private void open(Page next) {
+        page = next;
+        world = next == Page.TRIPS;
+        tools.take(MapTools.Tool.LOOK);
+        if (world) slider.toToday();
+        pickedPatrol = pickedRoad = 0;
+        fieldSpot = null;
+        scroll = 0;
+    }
+
+    private void renderPanel(GuiGraphics graphics, int mouseX, int mouseY) {
+        VillagerScreen.drawPanel(graphics, sideLeft(), sideTop(), side(), sideBottom() - sideTop(), StorageUi.PANEL);
+        renderTabs(graphics, mouseX, mouseY);
+        int x = contentX(), full = side() - 10, top = bandTop(), bottom = bandBottom();
+        renderCard(graphics, x, sideTop() + 5, full);
+        if (page == Page.LOOK) renderFoot(graphics, x, bottom + 4, full, mouseX, mouseY);
+        scroll = Mth.clamp(scroll, 0, scrollMax());
+        int width = full - (scrollMax() > 0 ? BAR_W + 4 : 0), hoverY = mouseY >= top && mouseY < bottom ? mouseY : Integer.MIN_VALUE / 2;
+        hitTop = top;
+        hitBottom = bottom;
+        graphics.enableScissor(sideLeft(), top, sideLeft() + side(), bottom);
+        int end;
+        try {
+            int y = top + 2 - scroll;
+            end = switch (page) {
+                case LOOK -> renderLook(graphics, x, y, width, mouseX, hoverY);
+                case DRAW -> renderDraw(graphics, x, y, width, mouseX, hoverY);
+                case PATROLS -> renderPatrols(graphics, x, y, width, mouseX, hoverY);
+                case TRIPS -> renderWorldSide(graphics, x, y, width, mouseX, hoverY);
+            };
+        } finally {
+            graphics.disableScissor();
+            hitTop = Integer.MIN_VALUE;
+            hitBottom = Integer.MAX_VALUE;
         }
-        pickedPatrol = 0;
-        if (tools.tool() == MapTools.Tool.ROAD) {
-            renderRoadChoice(graphics, x, y, width, mouseX, mouseY);
-            return;
+        contentHeight = end + scroll - top;
+        if (scrollMax() > 0) StorageUi.scrollbar(graphics, barX(), top, bottom - top, Math.min(scroll, scrollMax()), scrollMax(), bottom - top);
+    }
+
+    private void renderTabs(GuiGraphics graphics, int mouseX, int mouseY) {
+        List<Page> pages = pages();
+        List<WorkRoomScreen.Tab> tabs = pages.stream().map(one -> new WorkRoomScreen.Tab(one.icon, one.label(), null)).toList();
+        int[] widths = WorkRoomScreen.tabWidths(font, tabs, pages.indexOf(page), side());
+        boolean steady = tabs.size() <= WorkRoomScreen.STEADY_TABS;
+        for (int i = 0, x = sideLeft(); i < widths.length; i++) {
+            Page one = pages.get(i);
+            boolean open = one == page, hover = !open && StorageUi.inside(mouseX, mouseY, x, tabY(), widths[i], TAB_H);
+            String label = StorageUi.trim(font, one.label(), widths[i] - (steady ? WorkRoomLook.TAB_TEXT + 4 : 29));
+            if (steady) WorkRoomLook.steadyTab(graphics, font, x, tabY(), widths[i], TAB_H, new ItemStack(one.icon), label, null, open, hover);
+            else WorkRoomLook.tab(graphics, font, x, tabY(), widths[i], TAB_H, new ItemStack(one.icon), label, null, open, hover);
+            List<Component> tip = new ArrayList<>(List.of(Component.literal(one.label())));
+            for (Component line : one.tip()) tip.add(line.copy().withColor(StorageUi.MUTED));
+            hit(x, tabY(), widths[i], TAB_H, () -> {
+                if (page != one) open(one);
+            }, tip);
+            x += widths[i] + WorkRoomScreen.TAB_GAP;
         }
-        if (tools.tool() == MapTools.Tool.BORDER) {
-            renderBorder(graphics, x, y, width, mouseX, mouseY);
-            return;
-        }
+    }
+
+    /** Under the first tab: to the player's own place on the map, and a copy of the map to carry. */
+    private void renderFoot(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        boolean copies = status().friend() && status().drawn() > 0;
+        int half = copies ? (width - 4) / 2 : width;
+        WorkRoomLook.bigButton(graphics, font, new ItemStack(Items.COMPASS), Tr.s("screen.dynamicvillages.village_map.find_me", "Find me"), true,
+                StorageUi.inside(mouseX, mouseY, x, y, half, BUTTON_H), x, y, half, BUTTON_H);
+        hit(x, y, half, BUTTON_H, this::findMe, Tr.lines("screen.dynamicvillages.village_map.find_me.tip", "Shows the map around you."));
+        if (!copies) return;
+        int right = x + width - half;
+        WorkRoomLook.plainButton(graphics, font, Tr.s("screen.dynamicvillages.village_map.copy_map", "Copy the map"), true, StorageUi.inside(mouseX, mouseY, right, y, half, BUTTON_H), right, y, half, BUTTON_H);
+        hit(right, y, half, BUTTON_H, () -> PacketDistributor.sendToServer(new VillageMapPayloads.Copy(menu.villageId())),
+                Tr.lines("screen.dynamicvillages.village_map.copy.tip", "A map of the village to hold or hang up.\nTakes one empty map: yours, or one from storage."));
+    }
+
+    /** What was clicked, else what the map shows. */
+    private int renderLook(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
         for (MapRoadView.Drawn road : menu.roads().roads()) {
-            if (road.id() != pickedRoad) continue;
-            renderAbout(graphics, MapRoadMarks.about(menu.roads(), road), x, y, width, mouseX, mouseY, () -> pickedRoad = 0);
-            return;
+            if (road.id() == pickedRoad) return renderAbout(graphics, MapRoadMarks.about(menu.roads(), road), x, y + 4, width, mouseX, mouseY, () -> pickedRoad = 0);
         }
         pickedRoad = 0;
         MapLayers.Field field = fieldSpot == null ? null : fieldAt(fieldSpot[0], fieldSpot[1]);
-        if (field != null) {
-            renderField(graphics, field, x, y, width, mouseX, mouseY);
-            return;
-        }
+        if (field != null) return renderField(graphics, field, x, y + 4, width, mouseX, mouseY);
         fieldSpot = null;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.layers", "Show"), x, y, StorageUi.GOLD, false);
-        y += 11;
-        // In a small window the rows move together, so the last ones don't fall off the side.
-        int rowH = Mth.clamp((sideBottom() - 4 - y) / Layer.values().length, 10, ROW_H);
+        return renderLayers(graphics, x, y, width, mouseX, mouseY);
+    }
+
+    /** What can be shown or left out; also under the tools, so nobody has to put one away for it. */
+    private int renderLayers(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.show_on_map", "Show on the map"), x + 2, y, StorageUi.GOLD, false);
+        y += 12;
+        int columns = width < 150 ? 1 : 2, half = columns == 1 ? width : (width - 4) / 2, nth = 0;
         for (Layer layer : Layer.values()) {
             if (!status().friend() && layer.friendsOnly()) continue;
-            boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, rowH);
-            StorageUi.tickBox(graphics, font, x, y + 1, layer.label(), layer.on, hover);
-            graphics.fill(x + width - 8, y + 2, x + width, y + 10, StorageUi.PANEL_BORDER);
-            graphics.fill(x + width - 7, y + 3, x + width - 1, y + 9, layer.colour);
-            hit(x, y, width, rowH, () -> {
+            int at = x + nth % columns * (width - half), rowY = y + nth / columns * ROW_H;
+            StorageUi.row(graphics, at, rowY, half, ROW_H - 2, layer.on, StorageUi.inside(mouseX, mouseY, at, rowY, half, ROW_H - 2));
+            graphics.fill(at + 5, rowY + 4, at + 15, rowY + 14, StorageUi.OUTER);
+            graphics.fill(at + 6, rowY + 5, at + 14, rowY + 13, layer.on ? layer.colour : 0xFF101010);
+            graphics.drawString(font, StorageUi.trim(font, layer.label(), half - 22), at + 19, rowY + 5, layer.on ? StorageUi.TEXT : StorageUi.MUTED, false);
+            hit(at, rowY, half, ROW_H - 2, () -> {
                 layer.on = !layer.on;
                 coverStale = true;
             }, layer.tip());
-            y += rowH;
+            nth++;
         }
+        return y + (nth + columns - 1) / columns * ROW_H;
+    }
+
+    /** The tools, and under them what the one in the hand needs to know. */
+    private int renderDraw(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        int half = (width - 4) / 2, right = x + width - half;
+        toolButton(graphics, MapTools.Tool.CUT, Items.IRON_AXE, x, y, half, mouseX, mouseY);
+        toolButton(graphics, MapTools.Tool.NEVER, Items.OAK_SAPLING, right, y, half, mouseX, mouseY);
+        toolButton(graphics, MapTools.Tool.CLEAR, Items.GRASS_BLOCK, x, y + ROW_H, half, mouseX, mouseY);
+        toolButton(graphics, MapTools.Tool.ROAD, Items.GRAVEL, right, y + ROW_H, half, mouseX, mouseY);
+        toolButton(graphics, MapTools.Tool.BORDER, Items.OAK_FENCE, x, y + 2 * ROW_H, half, mouseX, mouseY);
+        toolButton(graphics, MapTools.Tool.ERASE, Items.SPONGE, right, y + 2 * ROW_H, half, mouseX, mouseY);
+        y += 3 * ROW_H + 5;
+        return switch (tools.tool()) {
+            case ROAD -> renderRoadChoice(graphics, x, y, width, mouseX, mouseY);
+            case BORDER -> renderBorder(graphics, x, y, width, mouseX, mouseY);
+            case LOOK -> renderLayers(graphics, x, 7 + lines(graphics, Tr.s("screen.dynamicvillages.village_map.draw.pick", "Pick what to draw. Then drag over the map with the left button. The right button always moves the map."), x + 2, y, width - 4, StorageUi.MUTED), width, mouseX, mouseY);
+            default -> renderLayers(graphics, x, toolNote(graphics, x, y, width) + 7, width, mouseX, mouseY);
+        };
+    }
+
+    private int toolNote(GuiGraphics graphics, int x, int y, int width) {
+        for (Component line : tools.tool().tip()) y = lines(graphics, line.getString(), x + 2, y, width - 4, StorageUi.MUTED);
+        return y;
+    }
+
+    /** The patrols of the village, or the one that was clicked with its guards. */
+    private int renderPatrols(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        for (MapPatrols.Drawn drawn : menu.patrols().patrols()) {
+            if (drawn.route().id() == pickedPatrol) return renderPatrol(graphics, drawn, x, y + 4, width, mouseX, mouseY);
+        }
+        pickedPatrol = 0;
+        if (mayDraw()) {
+            int half = (width - 4) / 2;
+            toolButton(graphics, MapTools.Tool.PATROL, Items.FEATHER, x, y, half, mouseX, mouseY);
+            toolButton(graphics, MapTools.Tool.ERASE, Items.SPONGE, x + width - half, y, half, mouseX, mouseY);
+            y += ROW_H + 5;
+            if (tools.tool() != MapTools.Tool.LOOK) y = toolNote(graphics, x, y, width) + 6;
+        }
+        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.layer.patrols", "Patrols"), x + 2, y, StorageUi.GOLD, false);
+        y += 12;
+        if (menu.patrols().patrols().isEmpty()) return lines(graphics, Tr.s("screen.dynamicvillages.village_map.patrol.none", "No patrol is drawn yet."), x + 2, y, width - 4, StorageUi.MUTED);
+        for (MapPatrols.Drawn drawn : menu.patrols().patrols()) {
+            int id = drawn.route().id(), walkers = (int) menu.patrols().guards().stream().filter(guard -> guard.patrol() == id).count();
+            List<Component> about = MapPatrolMarks.about(drawn);
+            StorageUi.row(graphics, x, y, width, ROW_H - 2, false, StorageUi.inside(mouseX, mouseY, x, y, width, ROW_H - 2));
+            String many = walkers == 1 ? Tr.s("screen.dynamicvillages.village_map.patrol.walker", "1 guard") : Tr.s("screen.dynamicvillages.village_map.patrol.walkers", "%s guards", walkers);
+            graphics.drawString(font, StorageUi.trim(font, MapPatrolMarks.name(id), width - 14 - font.width(many)), x + 5, y + 5,
+                    about.get(0).getStyle().getColor() == null ? StorageUi.TEXT : 0xFF000000 | about.get(0).getStyle().getColor().getValue(), false);
+            graphics.drawString(font, many, x + width - 5 - font.width(many), y + 5, drawn.unreached() > 0 ? StorageUi.DENIED : StorageUi.MUTED, false);
+            about.add(Tr.c("screen.dynamicvillages.village_map.patrol.open", "Click: its guards").withColor(StorageUi.MUTED));
+            hit(x, y, width, ROW_H - 2, () -> {
+                tools.take(MapTools.Tool.LOOK);
+                Layer.PATROLS.on = true;
+                pickedPatrol = id;
+                scroll = 0;
+            }, about);
+            y += ROW_H;
+        }
+        return y;
     }
 
     // =========================================================================
     // The World page
     // =========================================================================
 
-    private void openWorld() {
-        world = true;
-        tools.take(MapTools.Tool.LOOK);
-        slider.toToday();
-    }
-
     private String worldHint() {
-        return menu.world().finds().isEmpty() ? Tr.s("screen.dynamicvillages.village_map.trip.hint_empty", "Every place a trip finds is marked here for good.")
+        return menu.world().finds().isEmpty() ? Tr.s("screen.dynamicvillages.village_map.trip.hint_empty", "Places trips find stay marked here.")
                 : Tr.s("screen.dynamicvillages.village_map.trip.hint", "Click a place to read about it.");
     }
 
@@ -565,9 +699,8 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         return find == null ? List.of() : worldPage.about(find, daysAgo(find.day()));
     }
 
-    private void renderWorldSide(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = sideLeft() + 6, width = SIDE_W - 12;
-        int y = renderCard(graphics, x, sideTop() + 6, width) + 8;
+    private int renderWorldSide(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        y += 4;
         WorldView view = menu.world();
         MapTrip.Find find = view.find(worldPage.picked);
         if (find != null) {
@@ -581,17 +714,17 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                             "A map with this place marked on it.\nTakes one empty map: yours, or one from storage.")
                     : Tr.lines("screen.dynamicvillages.village_map.trip.take_map.tip",
                             "A map with this place marked on it.\nThe first one is free: it was drawn on the way."));
-            return;
+            return y + 22;
         }
         worldPage.picked = 0;
-        switch (view.stage()) {
+        return switch (view.stage()) {
             case AWAY -> renderAway(graphics, view, x, y, width);
             case ORDERED -> renderPacking(graphics, view, x, y, width, mouseX, mouseY);
             case HOME -> renderTripChoice(graphics, view, x, y, width, mouseX, mouseY);
-        }
+        };
     }
 
-    private void renderAway(GuiGraphics graphics, WorldView view, int x, int y, int width) {
+    private int renderAway(GuiGraphics graphics, WorldView view, int x, int y, int width) {
         graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.away", "%s is away",
                 view.who().isBlank() ? Profession.CARTOGRAPHER.shownName() : view.who()), width), x, y, StorageUi.GOLD, false);
         y = lookingFor(graphics, view, x, y + 13, width);
@@ -599,7 +732,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                 : view.days() == 1 ? Tr.s("screen.dynamicvillages.village_map.trip.back_tomorrow", "Back tomorrow")
                 : Tr.s("screen.dynamicvillages.village_map.trip.back_days", "Back in %s days", view.days());
         y = lines(graphics, back, x, y, width, StorageUi.ACCENT) + 5;
-        lines(graphics, Tr.s("screen.dynamicvillages.village_map.trip.away_note",
+        return lines(graphics, Tr.s("screen.dynamicvillages.village_map.trip.away_note",
                 "Nothing can happen to the Cartographer out there. Days while the village rests don't count."), x, y, width, StorageUi.MUTED);
     }
 
@@ -610,7 +743,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         return y + 21;
     }
 
-    private void renderPacking(GuiGraphics graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderPacking(GuiGraphics graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
         graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.packing", "Leaves soon"), width), x, y, StorageUi.GOLD, false);
         y = lookingFor(graphics, view, x, y + 13, width);
         String waits = switch (view.waits()) {
@@ -626,20 +759,21 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         y = lines(graphics, waits, x, y, width, view.waits() == WorldView.Waits.NOTHING || view.waits() == WorldView.Waits.MORNING
                 ? StorageUi.MUTED : StorageUi.DENIED) + 4;
         if (view.waits() == WorldView.Waits.SUPPLIES && mayDraw()) y = renderSupplies(graphics, view, x, y, width) + 4;
-        if (!mayDraw() || view.goal() == null) return;
+        if (!mayDraw() || view.goal() == null) return y;
         boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 16);
         StorageUi.button(graphics, font, x, y, width, 16, Tr.s("screen.dynamicvillages.village_map.border.cancel", "Call it off"), hover, true);
         hit(x, y, width, 16, () -> PacketDistributor.sendToServer(new VillageMapPayloads.OrderTrip(menu.villageId(), view.goal(), false)),
                 Tr.lines("screen.dynamicvillages.village_map.trip.cancel.tip", "The Cartographer stays home."));
+        return y + 18;
     }
 
     /** What a trip can look for: a click sends the Cartographer off. */
-    private void renderTripChoice(GuiGraphics graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderTripChoice(GuiGraphics graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
         graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.trip.send", "Send on a trip"), x, y, StorageUi.GOLD, false);
         hit(x, y - 1, width, 10, null, Tr.lines("screen.dynamicvillages.village_map.trip.send.tip",
                 "The Cartographer is gone for 2 to 3 days\nand comes back with one place of the kind you pick.\nNothing can happen to anyone on a trip."));
         y += 12;
-        int rowH = Mth.clamp((sideBottom() - 24 - y) / MapTrip.Goal.values().length, 11, 18);
+        int rowH = 18;
         for (MapTrip.Goal goal : MapTrip.Goal.values()) {
             int needs = VillageTrips.levelFor(goal);
             boolean open = status().level() >= needs, ready = open && mayDraw() && view.has(goal);
@@ -668,9 +802,9 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         }
         y += 3;
         if (mayDraw()) y = renderSupplies(graphics, view, x, y, width) + 4;
-        if (view.last() == null) return;
+        if (view.last() == null) return y;
         String kind = TripWords.name(view.last().goal()).getString();
-        lines(graphics, view.last().find() == 0 ? Tr.s("screen.dynamicvillages.village_map.trip.last_nothing", "Last trip: %s, nothing found", kind)
+        return lines(graphics, view.last().find() == 0 ? Tr.s("screen.dynamicvillages.village_map.trip.last_nothing", "Last trip: %s, nothing found", kind)
                 : Tr.s("screen.dynamicvillages.village_map.trip.last_found", "Last trip: %s, found", kind), x, y, width, StorageUi.MUTED);
     }
 
@@ -683,7 +817,6 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
 
     /** What a trip takes from storage; red where there is too little. */
     private int renderSupplies(GuiGraphics graphics, WorldView view, int x, int y, int width) {
-        if (y + 16 > sideBottom()) return y;
         int each = width / VillageTrips.SUPPLIES.size();
         for (int i = 0; i < VillageTrips.SUPPLIES.size(); i++) {
             VillageTrips.Supply supply = VillageTrips.SUPPLIES.get(i);
@@ -698,9 +831,9 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** The clicked field: how it does, and which farmer works it first. */
-    private void renderField(GuiGraphics graphics, MapLayers.Field field, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderField(GuiGraphics graphics, MapLayers.Field field, int x, int y, int width, int mouseX, int mouseY) {
         y = renderAbout(graphics, fieldTip(field), x, y, width, mouseX, mouseY, () -> fieldSpot = null);
-        if (!status().friend()) return;
+        if (!status().friend()) return y;
         y += 5;
         graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.main_farmer", "Works it first"), x, y, StorageUi.GOLD, false);
         hit(x, y - 1, width, 10, null, Tr.lines("screen.dynamicvillages.village_map.main_farmer.tip",
@@ -709,7 +842,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         List<MapLayers.Worker> farmers = menu.layers().farmers();
         if (farmers.isEmpty()) {
             graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.no_farmers", "No farmers here"), x, y, StorageUi.MUTED, false);
-            return;
+            return y + 10;
         }
         List<Person> rows = new ArrayList<>();
         int[] spot = fieldSpot;
@@ -719,11 +852,11 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                     () -> PacketDistributor.sendToServer(new VillageMapPayloads.MainFarmer(
                             menu.villageId(), field.id(), farmer.id(), !first, spot[0], spot[1]))));
         }
-        renderPeople(graphics, rows, x, y, width, mouseX, mouseY);
+        return renderPeople(graphics, rows, x, y, width, mouseX, mouseY);
     }
 
     /** The clicked patrol: how long it is, and which guards walk it. */
-    private void renderPatrol(GuiGraphics graphics, MapPatrols.Drawn drawn, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderPatrol(GuiGraphics graphics, MapPatrols.Drawn drawn, int x, int y, int width, int mouseX, int mouseY) {
         int patrol = drawn.route().id();
         List<Component> about = new ArrayList<>(MapPatrolMarks.about(drawn));
         // The side is narrow: the length gets a line for each part of it.
@@ -748,13 +881,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         }
         if (rows.isEmpty()) {
             graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.no_guards", "No guards here"), x, y, StorageUi.MUTED, false);
-            return;
+            return y + 10;
         }
-        renderPeople(graphics, rows, x, y, width, mouseX, mouseY);
+        return renderPeople(graphics, rows, x, y, width, mouseX, mouseY);
     }
 
     /** With the Road tool in hand: what the next road is made of, and how wide it is. */
-    private void renderRoadChoice(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderRoadChoice(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
         graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.road.made_of", "Made of"), x, y, StorageUi.GOLD, false);
         y += 12;
         for (MapRoads.Kind kind : MapRoads.Kind.values()) {
@@ -784,12 +917,8 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             hit(at, y, half, 14, () -> tools.roadWide = blocks, List.of());
         }
         y += 20;
-        for (net.minecraft.util.FormattedCharSequence line : font.split(Component.literal(Tr.s("screen.dynamicvillages.village_map.road.note",
-                "Water, rooms, fields and placed stone are left out.")), width)) {
-            if (y + 9 > sideBottom() - 2) break;
-            graphics.drawString(font, line, x, y, StorageUi.MUTED, false);
-            y += 10;
-        }
+        return lines(graphics, Tr.s("screen.dynamicvillages.village_map.road.note",
+                "Water, rooms, fields and placed stone are left out."), x, y, width, StorageUi.MUTED);
     }
 
     /** The border the dashed line shows: the one ordered, else the next step up; 0 when there is none. */
@@ -806,7 +935,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** With the Border tool in hand: how big the village is, what the next step costs, and how far an order is. */
-    private void renderBorder(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderBorder(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
         BorderView border = menu.border();
         graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.border.now", "Border: %s chunks", border.chunks()), width), x, y, StorageUi.GOLD, false);
         y += 11;
@@ -819,18 +948,17 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             int done = border.spots().size() - border.count(BorderOrder.Mark.OPEN);
             y = lines(graphics, marking ? Tr.s("screen.dynamicvillages.village_map.border.marked", "Posts at the old edge: %1$s of %2$s", done, border.spots().size())
                     : Tr.s("screen.dynamicvillages.village_map.border.moved", "Posts at the new edge: %1$s of %2$s", done, border.spots().size()), x, y, width, StorageUi.ACCENT) + 1;
-            if (!marking) return;
+            if (!marking) return y;
             y = lines(graphics, Tr.s("screen.dynamicvillages.village_map.border.latest", "It grows in %s hours at the latest, village time.", border.hours()), x, y, width, StorageUi.MUTED) + 5;
-            if (!status().owner()) return;
+            if (!status().owner()) return y;
             boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 16);
             StorageUi.button(graphics, font, x, y, width, 16, Tr.s("screen.dynamicvillages.village_map.border.cancel", "Call it off"), hover, true);
             hit(x, y, width, 16, () -> PacketDistributor.sendToServer(new VillageMapPayloads.OrderBorder(menu.villageId(), 0)),
                     Tr.lines("screen.dynamicvillages.village_map.border.cancel.tip", "The village stays as it is\nand the emeralds come back."));
-            return;
+            return y + 18;
         }
         if (border.offers().isEmpty()) {
-            lines(graphics, Tr.s("screen.dynamicvillages.village_map.border.biggest", "This is as big as a village gets."), x, y, width, StorageUi.MUTED);
-            return;
+            return lines(graphics, Tr.s("screen.dynamicvillages.village_map.border.biggest", "This is as big as a village gets."), x, y, width, StorageUi.MUTED);
         }
         for (BorderView.Offer offer : border.offers()) {
             boolean next = offer.size() == border.chunks() + 1, open = status().level() >= offer.level();
@@ -862,15 +990,14 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         }
         y += 4;
         y = lines(graphics, Tr.s("screen.dynamicvillages.village_map.border.carry", "You carry %s of its emeralds.", border.emeralds()), x, y, width, StorageUi.MUTED) + 4;
-        if (border.locked() > 0) lines(graphics, Tr.s("screen.dynamicvillages.village_map.border.note",
+        return border.locked() <= 0 ? y : lines(graphics, Tr.s("screen.dynamicvillages.village_map.border.note",
                 "The claim protects %s chunks. Past that villagers work the land, but only the village's own buildings are safe.",
                 border.locked()), x, y, width, StorageUi.MUTED);
     }
 
-    /** Words over as many lines as they need, as far as the side goes; answers where they end. */
+    /** Words over as many lines as they need; answers where they end. */
     private int lines(GuiGraphics graphics, String text, int x, int y, int width, int colour) {
         for (net.minecraft.util.FormattedCharSequence line : font.split(Component.literal(text), width)) {
-            if (y + 9 > sideBottom() - 2) break;
             graphics.drawString(font, line, x, y, colour, false);
             y += 10;
         }
@@ -896,49 +1023,48 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     /** One villager in the side's list: the name, what it does now, and what a click does. */
     private record Person(String name, String now, boolean picked, Runnable click) {}
 
-    private void renderPeople(GuiGraphics graphics, List<Person> people, int x, int y, int width, int mouseX, int mouseY) {
-        int rows = Math.max(1, (sideBottom() - 6 - y) / 14);
-        listMaxScroll = Math.max(0, people.size() - rows);
-        listScroll = Mth.clamp(listScroll, 0, listMaxScroll);
-        int rowW = listMaxScroll > 0 ? width - 6 : width;
-        for (int i = 0; i < rows && listScroll + i < people.size(); i++) {
-            Person person = people.get(listScroll + i);
-            int rowY = y + i * 14;
-            boolean hover = StorageUi.inside(mouseX, mouseY, x, rowY, rowW, 13);
-            StorageUi.row(graphics, x, rowY, rowW, 13, person.picked(), hover && mayDraw());
+    private int renderPeople(GuiGraphics graphics, List<Person> people, int x, int y, int width, int mouseX, int mouseY) {
+        for (Person person : people) {
+            StorageUi.row(graphics, x, y, width, 15, person.picked(), StorageUi.inside(mouseX, mouseY, x, y, width, 15) && mayDraw());
             int nowW = person.now().isEmpty() ? 0 : font.width(person.now()) + 4;
-            graphics.drawString(font, StorageUi.trim(font, person.name(), rowW - 8 - nowW), x + 4, rowY + 3, person.picked() ? StorageUi.TEXT : StorageUi.MUTED, false);
-            if (nowW > 0) graphics.drawString(font, person.now(), x + rowW - nowW, rowY + 3, 0xFF808080, false);
-            hit(x, rowY, rowW, 13, mayDraw() ? person.click() : null, List.of());
+            graphics.drawString(font, StorageUi.trim(font, person.name(), width - 8 - nowW), x + 4, y + 4, person.picked() ? StorageUi.TEXT : StorageUi.MUTED, false);
+            if (nowW > 0) graphics.drawString(font, person.now(), x + width - nowW, y + 4, 0xFF808080, false);
+            hit(x, y, width, 15, mayDraw() ? person.click() : null, List.of());
+            y += 16;
         }
-        if (listMaxScroll > 0) StorageUi.scrollbar(graphics, x + width - 4, y, rows * 14 - 1, listScroll, listMaxScroll, rows);
+        return y;
     }
 
-    /** Who draws the map, and how far it is. */
-    private int renderCard(GuiGraphics graphics, int x, int y, int width) {
+    /** Who draws the map, how far it is, and how big the village is. */
+    private void renderCard(GuiGraphics graphics, int x, int y, int width) {
         MapStatus status = status();
         boolean somebody = status.level() > 0;
-        StorageUi.row(graphics, x, y, width, CARD_H, false, false);
-        graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, somebody ? StorageUi.ACCENT : StorageUi.DENIED);
-        graphics.renderFakeItem(new ItemStack(ModItems.CARTOGRAPHER_TOKEN.get()), x + 7, y + 12);
-        int textX = x + 27, textW = width - 30;
+        int high = WorkRoomScreen.STATUS_H - 10;
+        WorkRoomLook.card(graphics, x, y, width, high);
+        WorkRoomLook.face(graphics, x + 3, y + 4, 36, 36);
+        graphics.pose().pushPose();
+        graphics.pose().translate(x + 5, y + 6, 0);
+        graphics.pose().scale(2, 2, 1);
+        graphics.renderFakeItem(new ItemStack(ModItems.CARTOGRAPHER_TOKEN.get()), 0, 0);
+        graphics.pose().popPose();
+        int textX = x + 45, textW = width - 50;
+        String level = somebody ? Tr.s("screen.dynamicvillages.village_map.level", "Level %s", status.level()) : "";
         String who = somebody ? status.mapmaker().isBlank() ? Profession.CARTOGRAPHER.shownName() : status.mapmaker()
                 : Tr.s("screen.dynamicvillages.village_map.nobody", "No Cartographer");
-        graphics.drawString(font, StorageUi.trim(font, who, textW), textX, y + 6, somebody ? StorageUi.TEXT : StorageUi.DENIED, false);
-        if (somebody) {
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.level", "Level %s", status.level()), textW),
-                    textX, y + 17, StorageUi.MUTED, false);
-        }
+        graphics.drawString(font, StorageUi.trim(font, who, textW - font.width(level) - 4), textX, y + 5, somebody ? StorageUi.TEXT : StorageUi.DENIED, false);
+        graphics.drawString(font, level, textX + textW - font.width(level), y + 5, StorageUi.MUTED, false);
         int percent = status.drawn() >= status.chunks() ? 100 : Math.min(99, status.drawn() * 100 / Math.max(1, status.chunks()));
         String far = percent < 100 ? Tr.s("screen.dynamicvillages.village_map.percent", "Drawn: %s%%", percent)
                 : Tr.s("screen.dynamicvillages.village_map.newest", "Latest: %s", daysAgo(status.newest()));
-        graphics.drawString(font, StorageUi.trim(font, far, textW), textX, y + 28, StorageUi.MUTED, false);
-        hit(x, y, width, CARD_H, null, somebody
+        graphics.drawString(font, StorageUi.trim(font, far, textW), textX, y + 17, StorageUi.ACCENT, false);
+        if (menu.border().chunks() > 0) {
+            graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.border.now", "Border: %s chunks", menu.border().chunks()), textW), textX, y + 29, StorageUi.MUTED, false);
+        }
+        hit(x, y, width, high, null, somebody
                 ? Tr.lines("screen.dynamicvillages.village_map.card.tip",
                         "Every day the Cartographer walks to the oldest parts of the map,\nlooks round and draws them again at the map table.\nBuildings, fields, trees and villagers are always shown as they are now.")
                 : Tr.lines("screen.dynamicvillages.village_map.card.nobody.tip",
                         "The map stays as it was last drawn.\nBuy a Cartographer token and a Map Room token from the Mayor."));
-        return y + CARD_H;
     }
 
     private String daysAgo(long day) {
@@ -1099,7 +1225,8 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     // =========================================================================
 
     private void hit(int x, int y, int width, int height, @Nullable Runnable action, List<Component> tooltip) {
-        hits.add(new Hit(x, y, width, height, action, tooltip));
+        int top = Math.max(y, hitTop), bottom = Math.min(y + height, hitBottom);
+        if (bottom > top) hits.add(new Hit(x, top, width, bottom - top, action, tooltip));
     }
 
     @Nullable private Hit hitAt(double mouseX, double mouseY) {
@@ -1124,16 +1251,18 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     /** A click with the Look tool: a field, a patrol or a road opens in the side. */
     private void click(double mouseX, double mouseY) {
         MapPatrols.Drawn patrol = patrolAt(mouseX, mouseY);
-        listScroll = 0;
         MapRoadView.Drawn road = patrol == null ? roadAt(mouseX, mouseY) : null;
-        pickedPatrol = patrol == null ? 0 : patrol.route().id();
-        pickedRoad = road == null ? 0 : road.id();
         if (patrol != null || road != null) {
-            fieldSpot = null;
+            open(patrol != null ? Page.PATROLS : Page.LOOK);
+            pickedPatrol = patrol == null ? 0 : patrol.route().id();
+            pickedRoad = road == null ? 0 : road.id();
             return;
         }
+        pickedPatrol = pickedRoad = 0;
+        scroll = 0;
         int x = (int) Math.floor(canvas.blockX(mouseX)), z = (int) Math.floor(canvas.blockZ(mouseY));
         if (painted == null && Layer.FIELDS.on && buildingUnder(x, z) == null && fieldAt(x, z) != null) {
+            open(Page.LOOK);
             fieldSpot = new int[] {x, z};
         } else {
             fieldSpot = null;
@@ -1162,6 +1291,11 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                 hit.action().run();
                 return true;
             }
+            if (scrollMax() > 0 && StorageUi.inside(mouseX, mouseY, barX() - 2, bandTop(), BAR_W + 4, bandBottom() - bandTop())) {
+                draggingBar = true;
+                scrollToMouse(mouseY);
+                return true;
+            }
             if (world) {
                 MapTrip.Find find = worldPage.at(mouseX, mouseY);
                 if (find != null) worldPage.picked = find.id();
@@ -1185,7 +1319,17 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
+    /** Puts the middle of the scrollbar's thumb at the mouse. */
+    private void scrollToMouse(double mouseY) {
+        int band = bandBottom() - bandTop(), thumb = Math.min(band, Math.max(18, band * band / Math.max(1, contentHeight)));
+        scroll = Mth.clamp((int) Math.round((mouseY - bandTop() - thumb / 2.0) / Math.max(1, band - thumb) * scrollMax()), 0, scrollMax());
+    }
+
     @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (draggingBar) {
+            scrollToMouse(mouseY);
+            return true;
+        }
         if (button == 0 && slider.isSliding()) {
             slider.slide(mouseX);
             return true;
@@ -1204,6 +1348,10 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 && draggingBar) {
+            draggingBar = false;
+            return true;
+        }
         if (button == 0 && slider.isSliding()) {
             slider.release();
             return true;
@@ -1228,13 +1376,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollMax() > 0 && mouseX >= sideLeft() && mouseY >= bandTop() && mouseY < bandBottom()) {
+            scroll = Mth.clamp(scroll - (int) Math.signum(scrollY) * SCROLL_STEP, 0, scrollMax());
+            return true;
+        }
         if (world) return true;
         if (canvas.holds(mouseX, mouseY)) {
             canvas.zoom(mouseX, mouseY, scrollY);
-            return true;
-        }
-        if ((fieldSpot != null || pickedPatrol != 0) && listMaxScroll > 0 && mouseX >= sideLeft()) {
-            listScroll = Mth.clamp(listScroll - (int) Math.signum(scrollY), 0, listMaxScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);

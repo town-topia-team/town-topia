@@ -68,6 +68,9 @@ public final class LumberjackProfession {
         WorkTrouble.note(ctx, why, "LUMBERJACK idle: " + why.name());
     }
 
+    /** Whether he would find another tree now, asked right after one has come down. */
+    public static boolean hasAnotherTree(Activity.Context ctx) { return findImmediateWork(ctx, new WorkReason[]{WorkReason.NONE}); }
+
     /**
      * Whether there is work now; when not, {@code why[0]} gets the reason the player
      * can act on (left NONE when there is none of its own, like no trees at all).

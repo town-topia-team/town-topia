@@ -42,6 +42,16 @@ final class DiaryEnd {
         return held;
     }
 
+    /** Whether this page says how it ended for {@code name}, whom the kidnappers had already when it began. */
+    static boolean isOver(List<String> entries, String name, UnaryOperator<String> nameOf) {
+        for (String entry : entries) {
+            String[] part = entry.split("\t");
+            if (part.length < 5 || !part[1].equals("EVENT")) continue;
+            if ((part[2].equals("FREED") || part[2].equals("TAKEN") || part[2].equals("DEATH")) && same(nameOf.apply(part[4]), name)) return true;
+        }
+        return false;
+    }
+
     /** "Farmer Kel" and "Kel" are one villager. */
     static boolean same(String a, String b) {
         return a.equals(b) || a.endsWith(" " + b) || b.endsWith(" " + a);

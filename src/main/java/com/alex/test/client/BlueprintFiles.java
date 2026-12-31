@@ -1,5 +1,6 @@
 package com.alex.test.client;
 
+import com.alex.test.Tr;
 import com.alex.test.LegacyModId;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType;
@@ -13,16 +14,19 @@ import net.minecraft.Util;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
-import java.util.stream.Stream;
 
 /**
  * The schematic files on this computer that the Builder's desk lists: the usual
@@ -37,9 +41,9 @@ import java.util.stream.Stream;
 public final class BlueprintFiles {
     private static final String[] EXTENSIONS = {".nbt", ".schem", ".schematic", ".litematic"};
     /** Folder levels searched under each root (the root's own files are level 1). */
-    private static final int MAX_DEPTH = 3;
+    private static final int MAX_DEPTH = 6;
     /** Listed at most, of the player's copies and of all other files each. */
-    private static final int MAX_FILES = 500;
+    public static final int MAX_FILES = 500;
     /** Files read for their list line ("Kitchen · 9×7"); the rest show only their format. */
     private static final int MAX_SUMMARIES = 300;
 
@@ -47,14 +51,20 @@ public final class BlueprintFiles {
     public enum Source { FILES, COPIED, THEME }
 
     /**
-     * One file: where it is, its name without extension, the folder it came from, its size.
+     * One file: where it is, its name without extension, the folder it came from ("schematics/castles"), its size.
      * A theme building shipped in the mod or a resource pack has no file: {@code resource}
-     * says where it is, and {@code path} is only a key.
+     * says where it is, and {@code path} is only a key. {@code type} is the building its theme says it is, "" when it says nothing.
      */
     public record Entry(Path path, String name, String folder, long bytes, Source source,
-                        @Nullable net.minecraft.resources.ResourceLocation resource) {
+                        @Nullable net.minecraft.resources.ResourceLocation resource, String type) {
         public Entry(Path path, String name, String folder, long bytes, Source source) {
-            this(path, name, folder, bytes, source, null);
+            this(path, name, folder, bytes, source, null, "");
+        }
+
+        /** "castles" for a file in schematics/castles; "" for one right in the folder. */
+        public String subfolder() {
+            int at = folder.indexOf('/');
+            return at < 0 || source == Source.THEME ? "" : folder.substring(at + 1);
         }
 
         public boolean tooBig() {
@@ -140,7 +150,7 @@ public final class BlueprintFiles {
             if (started >= MAX_SUMMARIES) return;
             if (summaries.containsKey(entry.path())) continue;
             if (entry.tooBig()) {
-                summaries.put(entry.path(), new Summary(null, 0, 0, 0, "Too big"));
+                summaries.put(entry.path(), new Summary(null, 0, 0, 0, Tr.s("screen.dynamicvillages.builder_desk.too_big", "Too big")));
                 continue;
             }
             started++;
@@ -201,19 +211,26 @@ public final class BlueprintFiles {
         summarising = null;
     }
 
+    /** As {@link #read(Entry, boolean)}, the land around the building kept. */
+    public static Blueprint read(Entry entry) throws BlueprintException {
+        return read(entry, true);
+    }
+
     /**
      * Reads and parses a whole file. Slow (disk, unpacking, the DataFixer for old files):
      * call it off the render thread.
+     *
+     * @param keepGround for a file that is a whole box ({@link BlueprintReader#read(byte[], String, boolean)})
      */
-    public static Blueprint read(Entry entry) throws BlueprintException {
+    public static Blueprint read(Entry entry, boolean keepGround) throws BlueprintException {
         byte[] bytes;
         if (entry.resource() != null) {
             var resource = net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(entry.resource());
-            if (resource.isEmpty()) throw new BlueprintException("This building is missing from its theme pack.");
+            if (resource.isEmpty()) throw new BlueprintException(Tr.c("screen.dynamicvillages.builder_desk.not_in_pack", "This building is missing from its theme pack."));
             try (java.io.InputStream in = resource.get().open()) {
                 bytes = in.readNBytes(BlueprintLimits.MAX_FILE_BYTES + 1);
             } catch (IOException e) {
-                throw new BlueprintException("This building can't be opened.", e);
+                throw new BlueprintException(Tr.c("screen.dynamicvillages.builder_desk.building_not_opened", "This building can't be opened."), e);
             }
             BlueprintLimits.checkFileSize(bytes.length);
         } else {
@@ -221,25 +238,26 @@ public final class BlueprintFiles {
                 BlueprintLimits.checkFileSize(Files.size(entry.path()));
                 bytes = Files.readAllBytes(entry.path());
             } catch (IOException e) {
-                throw new BlueprintException("This file can't be opened. It may have been moved or deleted.", e);
+                throw new BlueprintException(Tr.c("screen.dynamicvillages.builder_desk.file_not_opened", "This file can't be opened. It may have been moved or deleted."), e);
             }
         }
         // A theme building is named as its theme says, not after its file.
         String hint = entry.source() == Source.THEME ? entry.name().replace('/', ' ').replace('\\', ' ') + ".nbt"
                 : entry.path().getFileName().toString();
-        return BlueprintReader.read(bytes, hint);
+        Blueprint blueprint = BlueprintReader.read(bytes, hint, keepGround);
+        return blueprint.withKind(blueprint.kind().as(entry.type()));
     }
 
     /** Reads a file for its list line; slow, call it off the render thread. */
     public static Summary summarise(Entry entry) {
         try {
             Blueprint blueprint = read(entry);
-            return new Summary(BlueprintRoomGuess.guess(blueprint), blueprint.sizeX(), blueprint.sizeY(),
+            return new Summary(BlueprintRoomGuess.type(blueprint), blueprint.sizeX(), blueprint.sizeY(),
                     blueprint.sizeZ(), null);
         } catch (BlueprintException e) {
             return new Summary(null, 0, 0, 0, e.getMessage());
         } catch (RuntimeException e) {
-            return new Summary(null, 0, 0, 0, "This file can't be read.");
+            return new Summary(null, 0, 0, 0, Tr.s("screen.dynamicvillages.builder_desk.file_unreadable", "This file can't be read."));
         }
     }
 
@@ -257,19 +275,25 @@ public final class BlueprintFiles {
         roots.add(new Root(ownFolder, "TownTopia"));
         // Files saved before the TownTopia rename stay in <game>/dynamicvillages and still list.
         Path oldFolder = LegacyModId.oldGameFolder(gameDir).resolve("blueprints");
-        if (!oldFolder.equals(ownFolder)) roots.add(new Root(oldFolder, "TownTopia (old folder)"));
+        if (!oldFolder.equals(ownFolder)) roots.add(new Root(oldFolder, Tr.s("screen.dynamicvillages.builder_desk.old_folder", "TownTopia (old folder)")));
         roots.add(new Root(gameDir.resolve("schematics"), "schematics"));
         roots.add(new Root(gameDir.resolve("config").resolve("worldedit").resolve("schematics"), "WorldEdit"));
         return roots;
     }
 
+    /** Where copies were saved before the TownTopia rename. */
+    static Path oldCopiedFolder(Path gameDir) {
+        return LegacyModId.oldGameFolder(gameDir).resolve("blueprints").resolve("copied");
+    }
+
     private static List<Entry> scan(Path gameDir) {
         Path copied = copiedFolder(gameDir);
-        Path oldCopied = LegacyModId.oldGameFolder(gameDir).resolve("blueprints").resolve("copied");
+        Path oldCopied = oldCopiedFolder(gameDir);
         // Copies are counted by themselves: a folder full of downloads never pushes them off the list.
         List<Entry> copies = new ArrayList<>(), others = new ArrayList<>();
-        scanFolder(copies, copied, MAX_DEPTH - 1, "Copied", Source.COPIED, path -> true);
-        if (!oldCopied.equals(copied)) scanFolder(copies, oldCopied, MAX_DEPTH - 1, "Copied", Source.COPIED, path -> true);
+        String name = Tr.s("screen.dynamicvillages.builder_desk.copied_folder", "Copied");
+        scanFolder(copies, copied, MAX_DEPTH - 1, name, Source.COPIED, path -> true);
+        if (!oldCopied.equals(copied)) scanFolder(copies, oldCopied, MAX_DEPTH - 1, name, Source.COPIED, path -> true);
         for (Root root : roots(gameDir)) {
             scanFolder(others, root.path(), MAX_DEPTH, root.folder(), Source.FILES,
                     path -> !path.startsWith(copied) && !path.startsWith(oldCopied));
@@ -284,15 +308,38 @@ public final class BlueprintFiles {
     private static void scanFolder(List<Entry> found, Path root, int depth, String folder, Source source,
                                    Predicate<Path> wanted) {
         if (found.size() >= MAX_FILES || !Files.isDirectory(root)) return;
-        try (Stream<Path> walk = Files.walk(root, depth)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(BlueprintFiles::hasBlueprintExtension)
-                    .filter(wanted)
-                    .limit(MAX_FILES - found.size())
-                    .forEach(path -> found.add(new Entry(path, baseName(path), folder, sizeOf(path), source)));
+        try {
+            // Some keep one folder for all their games and only a link to it here: a walk doesn't follow that by itself.
+            Path real = root.toRealPath();
+            Files.walkFileTree(real, Set.of(), depth, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    if (!hasBlueprintExtension(file) || !Files.isRegularFile(file)) return FileVisitResult.CONTINUE;
+                    Path path = root.resolve(real.relativize(file));
+                    if (wanted.test(path)) found.add(new Entry(path, baseName(path), folderOf(folder, root, path), sizeOf(path), source));
+                    return found.size() < MAX_FILES ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
+                }
+
+                // A subfolder nobody may open, or one gone meanwhile: the files beside and after it still list.
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path folder, @Nullable IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException | UncheckedIOException | SecurityException e) {
             // A folder that can't be read is skipped; the others still list.
         }
+    }
+
+    /** The folder's name with the subfolder the file lies in. */
+    static String folderOf(String name, Path root, Path file) {
+        Path sub = root.relativize(file).getParent();
+        return sub == null ? name : name + "/" + sub.toString().replace('\\', '/');
     }
 
     static boolean hasBlueprintExtension(Path path) {

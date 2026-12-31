@@ -33,6 +33,8 @@ final class DiaryEvening {
             if (part.length < 3) continue;
             if (part[1].equals("NOT_THERE") && part[2].equals(plan)) return State.MISSED;
             if (ticksOf(entry) < since) continue;
+            // An old book does not say whether the music ever began; who went to bed within half an hour did not play.
+            if (plan.equals("BARD") && !told && part[1].equals("DO") && part[2].equals("SLEEP") && ticksOf(entry) - since <= 600L) return State.MISSED;
             there |= switch (part[1]) {
                 case "THERE" -> part[2].equals(plan);
                 case "DO" -> switch (plan) {

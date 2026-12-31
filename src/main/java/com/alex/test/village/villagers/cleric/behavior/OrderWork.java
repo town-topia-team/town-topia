@@ -218,7 +218,7 @@ final class OrderWork {
         PASSED_OVER.put(order, now + PASS_OVER_TICKS);
     }
 
-    private static boolean isPassedOver(UUID order, long now) {
+    static boolean isPassedOver(UUID order, long now) {
         Long until = PASSED_OVER.get(order);
         return until != null && until > now && until - now <= PASS_OVER_TICKS;
     }

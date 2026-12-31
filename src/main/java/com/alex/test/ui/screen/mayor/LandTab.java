@@ -421,11 +421,11 @@ final class LandTab extends MayorPart {
         mapButton = button;
         boolean over = inside(mouseX, mouseY, button);
         // From afar, with the Mayor's Book, no other window opens.
-        boolean opens = land.mapped() && !menu.byBook();
+        boolean opens = land.mapped() && !menu.remote();
         drawSmallButton(graphics, button.x(), button.y(), button.w(), button.h(),
                 Tr.s("screen.dynamicvillages.mayor.land.open_map", "Open the village map"), GOLD, opens, over && opens);
         if (!over) return;
-        screen.setDeferredTooltip(tooltipLines(linesOf(land.mapped() && menu.byBook()
+        screen.setDeferredTooltip(tooltipLines(linesOf(land.mapped() && menu.remote()
                 ? Tr.s("screen.dynamicvillages.mayor.land.map_by_book",
                         "Visit the Mayor to open the map,\nor right-click the token at the Map Room.")
                 : land.mapped()
@@ -1120,7 +1120,7 @@ final class LandTab extends MayorPart {
         }
         if (section == Section.RIGHTS) return clickRights(land, x, mouseX, mouseY);
         if (section == Section.PROTECT) return clickGuards(land, x, mouseX, mouseY);
-        if (section == Section.MAP && land.mapped() && !menu.byBook()
+        if (section == Section.MAP && land.mapped() && !menu.remote()
                 && inside(mouseX, mouseY, mapButton)) {
             net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                     new com.alex.test.network.MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.empty()));

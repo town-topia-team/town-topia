@@ -33,11 +33,22 @@ public final class OpenJobs {
      * chest, from creative), and that opens the job like having had it all along.
      */
     public static void tokenUsed(VillageManager village, Profession job) {
-        Newcomer who = Newcomer.forJob(job.name());
-        if (who == null || !(village.getLevel() instanceof ServerLevel level)) return;
+        if (!(village.getLevel() instanceof ServerLevel level)) return;
         LettersData data = LettersData.get(level.getServer());
+        VillageLetters letters = data.of(village);
+        // Somebody does it now: nobody else is wanted. One paid for with a token stays, or that token would be lost.
+        if (!letters.isPaid(job.name()) && letters.takePosterDown(job.name())) {
+            BoardSigning.forgetOld(village, level, letters);
+            data.setDirty();
+            VillageBoards.changed(village, level);
+        }
+        Newcomer who = Newcomer.forJob(job.name());
+        if (who == null) return;
         if (!data.of(village).isOpen(who)) open(village, level, who, VillageLetters.Why.HAD);
     }
+
+    /** A newcomer moved in, perhaps before showing anything: they are met, and nobody else comes under their name. */
+    public static void movedIn(VillageManager village, ServerLevel level, Newcomer who) { open(village, level, who, VillageLetters.Why.HAD); }
 
     /** Opens it and remembers a meeting for the owner's other villages. False when it was open that way already. */
     static boolean open(VillageManager village, ServerLevel level, Newcomer who, VillageLetters.Why why) {
@@ -45,6 +56,8 @@ public final class OpenJobs {
         if (!data.of(village).open(who, why)) return false;
         if (why != VillageLetters.Why.PAID) data.rememberFor(village, who);
         data.setDirty();
+        // Their letter came down with it. Whoever is only paid for keeps theirs, and the one who opens it tells the boards.
+        if (why != VillageLetters.Why.PAID) VillageBoards.changed(village, level);
         return true;
     }
 

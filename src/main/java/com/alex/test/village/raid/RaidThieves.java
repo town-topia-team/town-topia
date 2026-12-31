@@ -196,20 +196,6 @@ final class RaidThieves implements ThiefMaster {
         return false;
     }
 
-    /** Test command: all of them set off now, one of them brought along if this raid has none. False: none does. */
-    boolean sendAllNow(ServerLevel level) {
-        long now = level.getGameTime();
-        if (out.isEmpty() && atCamp.isEmpty()) atCamp.add(new Resting(now, 0));
-        atCamp.replaceAll(at -> new Resting(now, 0));
-        trips.clear();
-        retryAt = 0;
-        sendOut(level, now);
-        for (UUID id : out.keySet()) {
-            if (level.getEntity(id) instanceof RaidThief thief) thief.setOffAt(now);
-        }
-        return anyOut(level) || !out.isEmpty() && anythingToRob(level);
-    }
-
     /** Out of the running world it stands frozen, unseen by anyone: it got home from there, and comes again from there. */
     private void slipHome(ServerLevel level, RaidThief thief, long now, boolean attacking) {
         boolean waited = thief.mood() == ThiefMood.WAITING;

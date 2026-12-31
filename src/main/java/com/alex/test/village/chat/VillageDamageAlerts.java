@@ -284,7 +284,7 @@ public final class VillageDamageAlerts {
         outline(audience, cleric, Outline.GREEN);
     }
 
-    /** A cleric gave him health back or got him up, wherever from: counted in the fight's closing line. */
+    /** Somebody gave him health back or got him up, wherever from: counted in the fight's closing line. */
     public static void noteHelped(VillageManager manager, NpcEntity patient) {
         TownFightBar.noteHelp(manager, patient);
     }
@@ -302,15 +302,18 @@ public final class VillageDamageAlerts {
 
     /**
      * Struck down, not dead yet: "Bram was struck down! A cleric can still save them".
-     * {@code onItsOwn}: the village's only cleric, whom nobody comes for.
+     * {@code ownBottle}: the village's only cleric, whom nobody comes for. Neither: only a player can, and is told how.
      */
-    public static void announceKnockedDown(VillageManager manager, ServerLevel level, NpcEntity fallen, boolean onItsOwn) {
+    public static void announceKnockedDown(VillageManager manager, ServerLevel level, NpcEntity fallen, boolean clericInReach, boolean ownBottle) {
         List<ServerPlayer> audience = playersInsideTown(manager, level);
         if (audience.isEmpty()) return;
         send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.RED,
-                gray(onItsOwn ? Tr.c("chat.dynamicvillages.alert.knocked_down_cleric", "%1$s was struck down! They have a bottle left to get up with",
+                gray(clericInReach ? Tr.c("chat.dynamicvillages.alert.knocked_down", "%1$s was struck down! A cleric can still save them",
                         who(fallen))
-                        : Tr.c("chat.dynamicvillages.alert.knocked_down", "%1$s was struck down! A cleric can still save them",
+                        : ownBottle ? Tr.c("chat.dynamicvillages.alert.knocked_down_cleric", "%1$s was struck down! They have a bottle left to get up with",
+                        who(fallen))
+                        : Tr.c("chat.dynamicvillages.alert.knocked_down_player",
+                        "%1$s was struck down! Help them up with a golden apple or healing potion made in the village",
                         who(fallen))),
                 fallen.blockPosition()));
         outline(audience, fallen, Outline.GREEN);
@@ -332,14 +335,34 @@ public final class VillageDamageAlerts {
         outline(audience, fallen, Outline.GREEN);
     }
 
-    /** A cleric got somebody up who was knocked down: "Ana saved Bram". */
+    /** After {@link #announceKnockedDown} said that a cleric can: none can make it any more, and there is still time for a player. */
+    public static void announceNoCleric(VillageManager manager, ServerLevel level, NpcEntity fallen) {
+        List<ServerPlayer> audience = playersInsideTown(manager, level);
+        if (audience.isEmpty()) return;
+        send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.RED,
+                gray(Tr.c("chat.dynamicvillages.alert.knocked_down_no_cleric",
+                        "No cleric can get to %1$s in time! Help them up with a golden apple or healing potion made in the village",
+                        who(fallen))),
+                fallen.blockPosition()));
+    }
+
+    /** A cleric got somebody up who was knocked down: "Ana got Bram back on their feet". */
     public static void announceRescued(VillageManager manager, ServerLevel level, NpcEntity cleric, NpcEntity saved) {
         noteHelped(manager, saved);
+        announceRescued(manager, level, () -> who(cleric), saved);
+    }
+
+    /** The same by a player: not counted in the fight's closing line, which says what the clerics did. */
+    public static void announceRescued(VillageManager manager, ServerLevel level, ServerPlayer player, NpcEntity saved) {
+        announceRescued(manager, level, () -> player.getDisplayName().copy().withStyle(ChatFormatting.YELLOW), saved);
+    }
+
+    private static void announceRescued(VillageManager manager, ServerLevel level, Supplier<Component> by, NpcEntity saved) {
         List<ServerPlayer> audience = playersInsideTown(manager, level);
         if (audience.isEmpty()) return;
         send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.GREEN,
                 gray(Tr.c("chat.dynamicvillages.alert.rescued", "%1$s got %2$s back on their feet",
-                        who(cleric), who(saved))),
+                        by.get(), who(saved))),
                 saved.blockPosition()));
     }
 

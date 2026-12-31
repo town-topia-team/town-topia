@@ -24,7 +24,9 @@ public enum CopperMove {
     /** It gets slower, stiffens and stays so; the clip's last picture is one of {@link #POSES} statues ({@code freeze_0} ..). */
     FREEZE(0, 60, Kind.HOLD), THAW(0, 50, Kind.ONCE),
     /** Alarm: small, with its arms over its head; goes round. */
-    COWER(0, 40, Kind.LOOP);
+    COWER(0, 40, Kind.LOOP),
+    /** Both arms up to somebody who hands it goods. */
+    TAKE(26, 44, Kind.ONCE);
 
     public enum Kind { ONCE, IDLE, LOOP, HOLD }
 

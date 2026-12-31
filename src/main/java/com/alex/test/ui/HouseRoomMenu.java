@@ -3,31 +3,27 @@ package com.alex.test.ui;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
-import com.alex.test.town.TownStatsService;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
-import com.alex.test.village.brain.Activity;
 import com.alex.test.village.building.HouseBuilding;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.BarracksBuilding;
 import com.alex.test.village.building.MageTowerBuilding;
-import com.alex.test.village.building.TownHallBuilding;
+import com.alex.test.village.building.RoomStations;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.network.HouseRoomPayloads;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -42,12 +38,13 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Shared bed-room data: houses allow moving claims; barracks and the Town Hall expose an inspection view.
+ * Shared bed-room data: houses allow moving claims; barracks expose an inspection view.
+ * The Town Hall has a window of its own since 12-29 ({@link TownHallMenu}).
  *
  * <p>The bed and resident lists are sent when the screen opens and again after every change
  * the player makes and when the server observes a change while the screen is open.
  */
-public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     /** What a bed looks like in the screen. */
     public enum BedStatus {
@@ -67,55 +64,31 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         CAPTAIN
     }
 
+    /** {@code given}: a player chose this house for its owner, who stays in it even when it is crowded. */
     public record BedMarker(BlockPos head, @Nullable BlockPos foot, BedStatus status,
-                            @Nullable UUID owner, String ownerName) {}
+                            @Nullable UUID owner, String ownerName, boolean given) {}
 
     public enum HomeKind { NONE, HERE, ELSEWHERE }
 
-    /** A villager of the village and where it sleeps. */
-    public record Resident(UUID id, String name, String profession, Item icon, HomeKind home,
+    /** A villager of the village and where it sleeps. {@code entityId}: -1 while it is not loaded; {@code job}: null when that is not known. */
+    public record Resident(UUID id, int entityId, String name, @Nullable Profession job, HomeKind home,
                            @Nullable BlockPos bed) {}
 
     /** The kinds of bed room this screen shows: who may sleep there and what else is in it. */
-    public enum RoomKind { HOUSE, BARRACKS, MAGE_TOWER, TOWN_HALL }
+    public enum RoomKind { HOUSE, BARRACKS, MAGE_TOWER }
 
-    /** Only the Mayor sleeps in the Town Hall: once it holds a bed for the night, the others are spare. */
-    private static final int TOWN_HALL_CAPACITY = 1;
-
-    /** A Mage Tower study station: an enchanting table or lectern, and the mage studying there now. */
-    public record StudySpot(BlockPos pos, boolean lectern, String user) {}
+    /** A Mage Tower study station: an enchanting table or lectern, the tile a mage stands on, null when there is none, and who studies there now. */
+    public record StudySpot(BlockPos pos, @Nullable BlockPos stand, boolean lectern, String user) {}
 
     /** What a Mage Tower has besides its beds; {@link #NONE} for any other room. */
-    public record TowerInfo(List<StudySpot> spots, List<BlockPos> crystals, int bookshelves, int studyPercent) {
-        public static final TowerInfo NONE = new TowerInfo(List.of(), List.of(), 0, 0);
+    public record TowerInfo(List<StudySpot> spots, List<BlockPos> crystals, List<BlockPos> bookshelves, int studyPercent) {
+        public static final TowerInfo NONE = new TowerInfo(List.of(), List.of(), List.of(), 0);
     }
 
-    /** Where the Mayor spends tonight, for the Town Hall. */
-    public enum MayorNight {
-        /** Its body is not loaded, or the village has none: only its bed claim is known. */
-        UNKNOWN,
-        /** Daytime. Its bed, if it has one, stays its own (10-24). */
-        AWAKE,
-        /** In a Town Hall bed, or on its way to one. */
-        BED,
-        /** It cannot get to its bed tonight, or no bed it can walk to is free: it sleeps on a hall floor tile. */
-        FLOOR,
-        /** No free bed and no free floor tile: it waits standing in the hall. */
-        WAITING
-    }
-
-    /**
-     * What a Town Hall shows besides its beds; {@link #NONE} for any other room. {@code mayorId} is the
-     * Mayor's npc id (its bed claim's id) while its body is loaded, else null: its bed can be changed then only.
-     */
-    public record HallInfo(String mayorName, MayorNight night, @Nullable UUID mayorId) {
-        public static final HallInfo NONE = new HallInfo("", MayorNight.UNKNOWN, null);
-    }
-
-    /** Everything that changes when beds move. */
-    public record Snapshot(boolean houseValid, List<BedMarker> beds, List<Resident> residents,
+    /** Everything that changes when beds move. {@code loaded}: the server has the whole room, so what it does not find is not there. */
+    public record Snapshot(boolean houseValid, boolean loaded, List<BedMarker> beds, List<Resident> residents,
                            List<BlockPos> floor, float space, int lowCeilingTiles,
-                           int recognisedBeds, boolean captainSlotReserved, TowerInfo tower, HallInfo hall) {}
+                           int recognisedBeds, boolean captainSlotReserved, TowerInfo tower) {}
 
     @Nullable private final VillageManager village;
     @Nullable private final Building building;
@@ -131,8 +104,9 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
     private final BlockPos doorPos;
     private final int capacity;
     private Snapshot snapshot;
-    /** Last refusal from the server, shown until the next change. */
-    private String message = "";
+    /** Client: why the last change was refused, or null; and how many answers came. */
+    @Nullable private Component refusal;
+    private int answers;
     /** Bumped whenever a new snapshot arrives, so the screen knows to redraw its model. */
     private int version;
     /**
@@ -152,7 +126,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         super(DynamicVillages.HOUSE_ROOM_MENU.get(), id);
         this.village = village;
         if (!isBedRoom(house)) {
-            throw new IllegalArgumentException("Bed room must be a house, barracks, Mage Tower or Town Hall");
+            throw new IllegalArgumentException("Bed room must be a house, barracks or Mage Tower");
         }
         this.building = house;
         this.kind = kindOf(house);
@@ -169,37 +143,28 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         this.lockOwner = mayChange ? "" : village.claim().ownerName();
     }
 
-    /** A room this screen can show: a house, a Barracks, a Mage Tower or the Town Hall. */
+    /** A room this screen can show: a house, a Barracks or a Mage Tower. */
     public static boolean isBedRoom(@Nullable Building building) {
         return building instanceof HouseBuilding || building instanceof BarracksBuilding
-                || building instanceof MageTowerBuilding || building instanceof TownHallBuilding;
+                || building instanceof MageTowerBuilding;
     }
 
     private static RoomKind kindOf(Building building) {
         if (building instanceof BarracksBuilding) return RoomKind.BARRACKS;
         if (building instanceof MageTowerBuilding) return RoomKind.MAGE_TOWER;
-        if (building instanceof TownHallBuilding) return RoomKind.TOWN_HALL;
         return RoomKind.HOUSE;
     }
 
     private static int capacityOf(Building building) {
         if (building instanceof HouseBuilding home) return home.getCapacity();
         if (building instanceof MageTowerBuilding) return MageTowerBuilding.CAPACITY;
-        if (building instanceof TownHallBuilding) return TOWN_HALL_CAPACITY;
         return BarracksBuilding.CAPACITY;
     }
 
     private static List<BlockPos> bedsOf(Building building) {
         if (building instanceof HouseBuilding home) return home.getAllBeds();
         if (building instanceof MageTowerBuilding tower) return tower.getBeds();
-        if (building instanceof TownHallBuilding hall) return hall.getBeds();
         return ((BarracksBuilding) building).getBeds();
-    }
-
-    /** The screen's title: a Barracks or the Town Hall is inspected, a house or a Mage Tower managed. */
-    public static String titleFor(Building building) {
-        return (building instanceof BarracksBuilding || building instanceof TownHallBuilding ? "Inspect " : "Manage ")
-                + building.getDisplayName();
     }
 
     public HouseRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
@@ -243,28 +208,18 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         Map<UUID, String> names = new HashMap<>();
         List<Resident> residents = new ArrayList<>();
         boolean tower = house instanceof MageTowerBuilding;
-        boolean hall = house instanceof TownHallBuilding;
-        // The Mayor is not one of the village's villagers, so a Town Hall claim nobody here holds is its.
-        String unknownOwner = hall ? "Mayor" : "Villager";
-        MayorEntity hallMayor = hall ? mayorOf(level, village) : null;
-        // Its claim is held under its own id (getNpcId), not the entity's UUID.
-        if (hallMayor != null) names.put(hallMayor.getNpcId(), hallMayor.titledName());
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc != null && (!npc.isAlive() || npc.isRemoved())) continue;
             String name = villagerName(model);
             names.put(model.npcId, name);
-            // Nobody is given a Town Hall bed, so nobody is offered.
-            if (hall) continue;
             Profession profession = npc != null ? npc.getProfession() : null;
             // Only mages may be given a Mage Tower bed, so only mages are offered.
             if (tower && profession != Profession.MAGE) continue;
-            Item icon = BuiltInRegistries.ITEM.get(ResourceLocation.parse(TownStatsService.professionIcon(profession)));
             var claim = village.bedClaimOf(model.npcId);
             HomeKind home = claim == null ? HomeKind.NONE
                     : houseId.equals(claim.buildingId()) ? HomeKind.HERE : HomeKind.ELSEWHERE;
-            residents.add(new Resident(model.npcId, name, profession != null ? profession.displayName() : "Villager",
-                    icon, home, home == HomeKind.HERE ? claim.bedPos() : null));
+            residents.add(new Resident(model.npcId, npc == null ? -1 : npc.getId(), name, profession, home, home == HomeKind.HERE ? claim.bedPos() : null));
         }
 
         boolean captainReserved = house instanceof BarracksBuilding barracks && village.barracksNeedsCaptain(barracks);
@@ -285,27 +240,33 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
                     : full ? BedStatus.FULL : loaded && state.getValue(BedBlock.OCCUPIED) ? BedStatus.OCCUPIED : BedStatus.FREE;
             if (status == null) continue;
             BlockPos foot = present && loaded ? head.relative(BedBlock.getConnectedDirection(state)) : null;
-            beds.add(new BedMarker(head, foot, status, owner, owner != null ? names.getOrDefault(owner, unknownOwner) : ""));
+            beds.add(new BedMarker(head, foot, status, owner, owner != null ? names.getOrDefault(owner, "Villager") : "",
+                    isGiven(village, house, owner)));
         }
         // Claims whose bed the last scan no longer found.
         owners.forEach((bed, owner) -> beds.add(new BedMarker(bed, null, BedStatus.MISSING, owner,
-                names.getOrDefault(owner, unknownOwner))));
+                names.getOrDefault(owner, "Villager"), isGiven(village, house, owner))));
 
         // This house's villagers first, in bed order; then the ones without a bed; then the rest.
         List<BlockPos> order = beds.stream().map(BedMarker::head).toList();
         residents.sort(Comparator.comparing(Resident::home)
                 .thenComparingInt(resident -> resident.bed() == null ? 0 : order.indexOf(resident.bed()))
                 .thenComparing(Resident::name, String.CASE_INSENSITIVE_ORDER));
-        List<BlockPos> floor = house.getNavMeshBlocks().stream()
+        boolean loaded = village.getGraph() != null && !house.getNavMeshBlocks().isEmpty() && RoomStations.loaded(level, house);
+        List<BlockPos> floor = RoomStations.floor(level, village.getGraph(), house, loaded).stream()
                 .filter(tile -> !level.isLoaded(tile.below())
                         || !(level.getBlockState(tile.below()).getBlock() instanceof BedBlock))
-                .sorted().toList();
+                .toList();
         TowerInfo towerInfo = house instanceof MageTowerBuilding mageTower
-                ? towerInfo(level, village, mageTower, names) : TowerInfo.NONE;
-        HallInfo hallInfo = hall ? hallInfo(hallMayor, claims) : HallInfo.NONE;
-        return new Snapshot(house.isValid(), List.copyOf(beds), List.copyOf(residents), floor,
+                ? towerInfo(level, village, mageTower, names, loaded) : TowerInfo.NONE;
+        return new Snapshot(house.isValid(), loaded, List.copyOf(beds), List.copyOf(residents), floor,
                 house.getSpace().space(), house.getSpace().lowTiles(), recognised.size(), captainReserved,
-                towerInfo, hallInfo);
+                towerInfo);
+    }
+
+    private static boolean isGiven(VillageManager village, Building house, @Nullable UUID owner) {
+        var claim = owner != null && house instanceof HouseBuilding ? village.bedClaimOf(owner) : null;
+        return claim != null && claim.givenByPlayer();
     }
 
     /** The village's Mayor, while its body is loaded here; null otherwise. */
@@ -314,29 +275,18 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         return id != null && level.getEntity(id) instanceof MayorEntity mayor && mayor.isAlive() ? mayor : null;
     }
 
-    /** The Mayor's name and where it spends tonight; {@code claims} are this hall's bed claims. */
-    private static HallInfo hallInfo(@Nullable MayorEntity mayor, Map<UUID, BlockPos> claims) {
-        if (mayor == null) return new HallInfo("Mayor", MayorNight.UNKNOWN, null);
-        // A hall floor spot first: since 10-24 it keeps its bed claim on a night it cannot reach the bed.
-        // Lying in a bed counts as a bed even with no claim.
-        MayorNight night = !mayor.isInNight() ? MayorNight.AWAKE
-                : mayor.hallSleepSpot() != null && !mayor.isSleeping() ? MayorNight.FLOOR
-                : claims.containsKey(mayor.getNpcId()) || mayor.isSleeping() ? MayorNight.BED
-                : MayorNight.WAITING;
-        return new HallInfo(mayor.titledName(), night, mayor.getNpcId());
-    }
-
     /** The tower's study stations and who studies at each, its crystals, and its study speed. */
     private static TowerInfo towerInfo(ServerLevel level, VillageManager village, MageTowerBuilding tower,
-                                       Map<UUID, String> names) {
+                                       Map<UUID, String> names, boolean loaded) {
         List<StudySpot> spots = new ArrayList<>();
         for (BlockPos station : tower.getStudyStations()) {
             UUID holder = village.getClaims().holder(station);
             boolean lectern = level.isLoaded(station)
                     && level.getBlockState(station).is(net.minecraft.world.level.block.Blocks.LECTERN);
-            spots.add(new StudySpot(station, lectern, holder == null ? "" : names.getOrDefault(holder, "a mage")));
+            BlockPos stand = loaded ? tower.getWalkTargetBeside(station, village.getGraph(), tower.getDoorPos()) : null;
+            spots.add(new StudySpot(station, stand == null ? null : stand.immutable(), lectern, holder == null ? "" : names.getOrDefault(holder, "?")));
         }
-        return new TowerInfo(List.copyOf(spots), tower.getCrystals(), tower.getBookshelves().size(),
+        return new TowerInfo(List.copyOf(spots), tower.getCrystals(), tower.getBookshelves(),
                 Math.round(tower.studyPay() * 100));
     }
 
@@ -347,6 +297,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
 
     public static void writeSnapshot(FriendlyByteBuf buffer, Snapshot snapshot) {
         buffer.writeBoolean(snapshot.houseValid());
+        buffer.writeBoolean(snapshot.loaded());
         buffer.writeCollection(snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
         buffer.writeFloat(snapshot.space());
         buffer.writeVarInt(snapshot.lowCeilingTiles());
@@ -360,12 +311,13 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
             buf.writeBoolean(bed.owner() != null);
             if (bed.owner() != null) buf.writeUUID(bed.owner());
             buf.writeUtf(bed.ownerName(), 64);
+            buf.writeBoolean(bed.given());
         });
         buffer.writeCollection(snapshot.residents(), (buf, resident) -> {
             buf.writeUUID(resident.id());
+            buf.writeInt(resident.entityId());
             buf.writeUtf(resident.name(), 64);
-            buf.writeUtf(resident.profession(), 64);
-            buf.writeResourceLocation(BuiltInRegistries.ITEM.getKey(resident.icon()));
+            buf.writeNullable(resident.job(), FriendlyByteBuf::writeEnum);
             buf.writeVarInt(resident.home().ordinal());
             buf.writeBoolean(resident.bed() != null);
             if (resident.bed() != null) buf.writeBlockPos(resident.bed());
@@ -373,20 +325,18 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         TowerInfo tower = snapshot.tower();
         buffer.writeCollection(tower.spots(), (buf, spot) -> {
             buf.writeBlockPos(spot.pos());
+            buf.writeNullable(spot.stand(), (b, pos) -> b.writeBlockPos(pos));
             buf.writeBoolean(spot.lectern());
             buf.writeUtf(spot.user(), 64);
         });
         buffer.writeCollection(tower.crystals(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeVarInt(tower.bookshelves());
+        buffer.writeCollection(tower.bookshelves(), (buf, pos) -> buf.writeBlockPos(pos));
         buffer.writeVarInt(tower.studyPercent());
-        buffer.writeUtf(snapshot.hall().mayorName(), 64);
-        buffer.writeVarInt(snapshot.hall().night().ordinal());
-        buffer.writeBoolean(snapshot.hall().mayorId() != null);
-        if (snapshot.hall().mayorId() != null) buffer.writeUUID(snapshot.hall().mayorId());
     }
 
     public static Snapshot readSnapshot(FriendlyByteBuf buffer) {
         boolean valid = buffer.readBoolean();
+        boolean loaded = buffer.readBoolean();
         List<BlockPos> floor = buffer.readList(buf -> buf.readBlockPos());
         float space = buffer.readFloat();
         int lowCeilingTiles = buffer.readVarInt();
@@ -397,30 +347,25 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
             BlockPos foot = buf.readBoolean() ? buf.readBlockPos() : null;
             BedStatus status = enumAt(BedStatus.values(), buf.readVarInt(), BedStatus.FREE);
             UUID owner = buf.readBoolean() ? buf.readUUID() : null;
-            return new BedMarker(head, foot, status, owner, buf.readUtf(64));
+            return new BedMarker(head, foot, status, owner, buf.readUtf(64), buf.readBoolean());
         });
         List<Resident> residents = buffer.readList(buf -> {
             UUID id = buf.readUUID();
+            int entityId = buf.readInt();
             String name = buf.readUtf(64);
-            String profession = buf.readUtf(64);
-            Item icon = BuiltInRegistries.ITEM.get(buf.readResourceLocation());
+            Profession job = buf.readNullable(b -> b.readEnum(Profession.class));
             HomeKind home = enumAt(HomeKind.values(), buf.readVarInt(), HomeKind.NONE);
             BlockPos bed = buf.readBoolean() ? buf.readBlockPos() : null;
-            return new Resident(id, name, profession, icon, home, bed);
+            return new Resident(id, entityId, name, job, home, bed);
         });
-        List<StudySpot> spots = buffer.readList(buf -> new StudySpot(buf.readBlockPos(), buf.readBoolean(), buf.readUtf(64)));
+        List<StudySpot> spots = buffer.readList(buf -> new StudySpot(buf.readBlockPos(), buf.readNullable(b -> b.readBlockPos()), buf.readBoolean(), buf.readUtf(64)));
         List<BlockPos> crystals = buffer.readList(buf -> buf.readBlockPos());
-        int bookshelves = buffer.readVarInt();
+        List<BlockPos> bookshelves = buffer.readList(buf -> buf.readBlockPos());
         int studyPercent = buffer.readVarInt();
-        TowerInfo tower = spots.isEmpty() && crystals.isEmpty() && bookshelves == 0 && studyPercent == 0
+        TowerInfo tower = spots.isEmpty() && crystals.isEmpty() && bookshelves.isEmpty() && studyPercent == 0
                 ? TowerInfo.NONE : new TowerInfo(spots, crystals, bookshelves, studyPercent);
-        String mayorName = buffer.readUtf(64);
-        MayorNight night = enumAt(MayorNight.values(), buffer.readVarInt(), MayorNight.UNKNOWN);
-        UUID mayorId = buffer.readBoolean() ? buffer.readUUID() : null;
-        HallInfo hall = mayorName.isEmpty() && night == MayorNight.UNKNOWN ? HallInfo.NONE
-                : new HallInfo(mayorName, night, mayorId);
-        return new Snapshot(valid, beds, residents, floor, space, lowCeilingTiles, recognisedBeds, captainReserved,
-                tower, hall);
+        return new Snapshot(valid, loaded, beds, residents, floor, space, lowCeilingTiles, recognisedBeds, captainReserved,
+                tower);
     }
 
     private static <E> E enumAt(E[] values, int ordinal, E fallback) {
@@ -431,11 +376,20 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
     // Access
     // =========================================================================
 
-    /** Client: a new snapshot from the server, with an optional refusal to show. */
-    public void applySnapshot(Snapshot next, String refusal) {
+    /** Client: a new snapshot from the server; {@code answer}: it follows a change this player asked for. */
+    public void applySnapshot(Snapshot next, boolean answer, @Nullable Component why) {
         snapshot = next;
-        message = refusal;
         version++;
+        if (!answer) return;
+        refusal = why;
+        answers++;
+    }
+
+    /** Server: what a change led to, told at once. */
+    public void answer(ServerPlayer player, @Nullable Component why) {
+        if (village == null || building == null) return;
+        snapshot = snapshot(player.serverLevel(), village, building);
+        PacketDistributor.sendToPlayer(player, new HouseRoomPayloads.Sync(frameId, snapshot, true, why));
     }
 
     public UUID frameId() { return frameId; }
@@ -447,19 +401,17 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
     public int recognisedBeds() { return snapshot.recognisedBeds(); }
     public boolean isBarracks() { return barracks; }
     public boolean isMageTower() { return kind == RoomKind.MAGE_TOWER; }
-    public boolean isTownHall() { return kind == RoomKind.TOWN_HALL; }
-    /**
-     * No villager list, search or Free: a Barracks hands out its beds by its own rules, the Town Hall's are
-     * the Mayor's (a player may only give it one: "Give to the Mayor", 10-24).
-     */
-    public boolean inspectOnly() { return barracks || isTownHall(); }
+    /** No villager list, search or Free: a Barracks hands out its beds by its own rules. */
+    public boolean inspectOnly() { return barracks; }
     public TowerInfo tower() { return snapshot.tower(); }
-    public HallInfo hall() { return snapshot.hall(); }
     public boolean captainSlotReserved() { return snapshot.captainSlotReserved(); }
     public boolean houseValid() { return snapshot.houseValid(); }
     public List<BedMarker> beds() { return snapshot.beds(); }
     public List<Resident> residents() { return snapshot.residents(); }
-    public String message() { return message; }
+    @Nullable public Component refusal() { return refusal; }
+    public int answers() { return answers; }
+    public boolean loaded() { return snapshot.loaded(); }
+    public RoomKind kind() { return kind; }
     public int version() { return version; }
     /** Village claims round 7a: false = look only, beds are changed by the owner and their Officers. */
     public boolean mayChange() { return mayChange; }
@@ -479,7 +431,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         Snapshot next = snapshot(player.serverLevel(), village, building);
         if (next.equals(snapshot)) return;
         snapshot = next;
-        PacketDistributor.sendToPlayer(player, new HouseRoomPayloads.Sync(frameId, next, message));
+        PacketDistributor.sendToPlayer(player, new HouseRoomPayloads.Sync(frameId, next, false, null));
     }
 
     @Override public boolean stillValid(Player player) {

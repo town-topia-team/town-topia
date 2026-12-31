@@ -28,8 +28,8 @@ class PropModelsTest {
         String source = Files.readString(LIST);
         Set<String> models = quoted(source, "MODELS = List.of(", "\\);");
         Set<String> special = new HashSet<>();
-        Matcher own = Pattern.compile("case \"([a-z_]+)\" ->").matcher(source.substring(source.indexOf("static int model(")));
-        while (own.find()) special.add(own.group(1));
+        Matcher own = Pattern.compile("case ((?:\"[a-z0-9_]+\"(?:, )?)+) ->").matcher(source.substring(source.indexOf("static int model(")));
+        while (own.find()) for (String name : own.group(1).split(", ")) special.add(name.substring(1, name.length() - 1));
         Set<String> unknown = new TreeSet<>();
         int things = 0;
         for (String job : quoted(source, "JOBS = List.of(", "\\);")) {

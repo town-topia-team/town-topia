@@ -40,7 +40,40 @@ public enum Newcomer {
     /** Emeralds the Mayor takes, once, to open the job without a letter. */
     public int price() { return price; }
 
-    /** The wax on each letter, on the block and in the window. */
+    /**
+     * Which of their job's looks is theirs, everywhere the same: on the board, on their visit and as a villager. 1 is the
+     * second look; a set of skins without one draws its only one.
+     */
+    public int look() { return this == ENCHANTER || this == SCULPTOR ? 1 : 0; }
+
+    /**
+     * The building the Mayor sells in a village from the moment this person is known of there, by {@code TokenType} name;
+     * null for the Druid, who asks for none, and for the Bard: the Tavern is on sale from the start (the first steps ask for one).
+     */
+    @Nullable
+    public String brings() {
+        for (Wish wish : wishes) if (wish.kind() == Wish.Kind.BUILDING && !wish.what().equals("TAVERN")) return wish.what();
+        return null;
+    }
+
+    /** Whose building this is, by {@code TokenType} name; null for one that is on sale from the start. */
+    @Nullable
+    public static Newcomer bringing(String building) {
+        for (Newcomer one : values()) if (building.equals(one.brings())) return one;
+        return null;
+    }
+
+    /** What the village calls them: the short name beside their building in the shop. */
+    public String callName() {
+        String[] words = fullName.split(" ");
+        return switch (this) {
+            // "Brother", "Miss", "Captain" and "Old" are no names.
+            case CLERIC, TEACHER, CAPTAIN, DRUID -> words[1];
+            default -> words[0];
+        };
+    }
+
+    /** The wax on each letter, on the block. */
     public int seal() {
         return switch (this) {
             case BLACKSMITH -> 0xFFB03A32;

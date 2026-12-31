@@ -87,6 +87,9 @@ public final class LettersData extends SavedData {
         ListTag pins = new ListTag();
         for (String job : village.pins) pins.add(StringTag.valueOf(job));
         one.put("pins", pins);
+        ListTag posters = new ListTag();
+        for (String job : village.posters) posters.add(StringTag.valueOf(job));
+        one.put("posters", posters);
         ListTag signed = new ListTag();
         for (UUID nomad : village.signed) signed.add(StringTag.valueOf(nomad.toString()));
         one.put("signed", signed);
@@ -96,6 +99,17 @@ public final class LettersData extends SavedData {
         one.putLong("lastArrivalDay", village.lastArrivalDay);
         one.putString("size", village.size.name());
         one.putBoolean("sizeKnown", village.sizeKnown);
+        CompoundTag seen = new CompoundTag();
+        village.seen.forEach((player, jobs) -> seen.put(player.toString(), names(jobs)));
+        one.put("seen", seen);
+        ListTag banners = new ListTag();
+        for (BoardPath path : village.bannersTaken) banners.add(StringTag.valueOf(path.name()));
+        one.put("banners", banners);
+        one.put("onSale", names(village.brought));
+        one.put("onSaleQuietly", names(village.broughtQuietly));
+        CompoundTag seenOnSale = new CompoundTag();
+        village.seenOnSale.forEach((player, buildings) -> seenOnSale.put(player.toString(), names(buildings)));
+        one.put("seenOnSale", seenOnSale);
         return one;
     }
 
@@ -143,6 +157,7 @@ public final class LettersData extends SavedData {
         village.boardTaken = one.getBoolean("boardTaken");
         for (long pos : one.getLongArray("boards")) village.boards.add(pos);
         for (Tag job : one.getList("pins", Tag.TAG_STRING)) village.pin(job.getAsString());
+        for (Tag job : one.getList("posters", Tag.TAG_STRING)) village.hangPoster(job.getAsString());
         for (Tag nomad : one.getList("signed", Tag.TAG_STRING)) {
             UUID id = id(nomad.getAsString());
             if (id != null) village.signed.add(id);
@@ -150,6 +165,29 @@ public final class LettersData extends SavedData {
         village.lastArrivalDay = one.contains("lastArrivalDay", Tag.TAG_LONG) ? one.getLong("lastArrivalDay") : -1L;
         for (VillageSize size : VillageSize.values()) if (size.name().equals(one.getString("size"))) village.size = size;
         village.sizeKnown = one.getBoolean("sizeKnown");
+        CompoundTag seen = one.getCompound("seen");
+        for (String key : seen.getAllKeys()) {
+            UUID player = id(key);
+            if (player == null) continue;
+            EnumSet<Newcomer> jobs = EnumSet.noneOf(Newcomer.class);
+            addNames(seen.getList(key, Tag.TAG_STRING), jobs);
+            village.seen.put(player, jobs);
+        }
+        for (Tag name : one.getList("banners", Tag.TAG_STRING)) {
+            BoardPath path = BoardPath.byName(name.getAsString());
+            if (path != null) village.bannersTaken.add(path);
+        }
+        addNames(one.getList("onSale", Tag.TAG_STRING), village.brought);
+        addNames(one.getList("onSaleQuietly", Tag.TAG_STRING), village.broughtQuietly);
+        CompoundTag seenOnSale = one.getCompound("seenOnSale");
+        for (String key : seenOnSale.getAllKeys()) {
+            UUID player = id(key);
+            if (player == null) continue;
+            EnumSet<Newcomer> buildings = EnumSet.noneOf(Newcomer.class);
+            addNames(seenOnSale.getList(key, Tag.TAG_STRING), buildings);
+            village.seenOnSale.put(player, buildings);
+        }
+        village.bringFromBefore();
         return village;
     }
 

@@ -5,6 +5,8 @@ public final class TollerHarder {
 
     /** From these steps on: the Chain Catch, Under the Ground (once a raid), defenders among the called, two tolls in a row, false swings. */
     static final int CATCH_FROM = 3, UNDER_FROM = 5, DEFENDERS_FROM = 5, TWO_FROM = 6, FAKES_FROM = 7;
+    /** From this step on a blow of his makes a player's ears ring ({@link TollerRinging}); at his first visit it only hurts. */
+    private static final int RINGS_FROM = 2;
     /** One more is called from this step on. */
     private static final int ONE_MORE_FROM = 4;
     /** Health for one player. Step 1 has no health to lose, it is only written here. */
@@ -23,6 +25,10 @@ public final class TollerHarder {
     /** Half hearts at that step for a blow that takes {@code first} at step 1 and {@code last} at step 7: the same bit more each time. */
     static float hurts(float first, float last, int step) {
         return first + (last - first) * (Math.max(1, Math.min(TollerSteps.LAST, step)) - 1) / (TollerSteps.LAST - 1);
+    }
+
+    static boolean rings(int step) {
+        return step >= RINGS_FROM;
     }
 
     static int called(int most, int step) {

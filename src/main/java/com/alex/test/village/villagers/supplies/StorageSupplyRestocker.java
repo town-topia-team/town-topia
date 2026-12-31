@@ -119,6 +119,24 @@ public final class StorageSupplyRestocker {
     }
 
     /**
+     * What a copper golem may bring this villager out of {@code storage}, one of these a trip, the best first: the choice and the
+     * share are those of {@link #restockFood}. The counts are how many he may have.
+     */
+    public static List<ItemStack> lunches(Activity.Context ctx, StorageBuilding storage) {
+        List<LunchPacker.Food<Item>> foods = foods(ctx, storage);
+        foods.sort(LunchPacker.GOES_IN_FIRST);
+        int people = people(ctx), kinds = kindsAllowed(ctx), planting = plantingFood(ctx);
+        List<ItemStack> out = new ArrayList<>();
+        for (int i = 0; i < foods.size(); i++) {
+            Item item = foods.get(i).item();
+            int count = LunchPacker.bring(foods, i, people, kinds, planting);
+            if (new ItemStack(item).getMaxStackSize() == 1) count = Math.min(Math.min(count, roomUnstacked(ctx, item)), 1);
+            if (count > 0) out.add(new ItemStack(item, count));
+        }
+        return out;
+    }
+
+    /**
      * What this villager may have for lunch: everything on the shelves it may take (what the Stock
      * tab holds back is not a meal, same rule as FetchFromStorageActivity) and all it carries.
      */

@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Turns palette entries ({@code {Name, Properties}}, already updated by
@@ -27,6 +28,10 @@ import java.util.List;
 public final class BlueprintPalette {
     private BlueprintPalette() {
     }
+
+    /** Blocks of this game that a later Minecraft calls by another name; its files can't be taken back a version. */
+    private static final Map<String, ResourceLocation> LATER_NAMES = Map.of(
+            "minecraft:iron_chain", ResourceLocation.withDefaultNamespace("chain"));
 
     /**
      * What each raw palette entry became.
@@ -60,8 +65,14 @@ public final class BlueprintPalette {
             return null;
         }
         ResourceLocation id = ResourceLocation.tryParse(tag.getString("Name").trim());
-        if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
+        if (id == null) {
             return null;
+        }
+        // A block that has another name since the file was saved (this mod's own from before it was TownTopia, too).
+        id = BuiltInRegistries.BLOCK.resolve(id);
+        if (!BuiltInRegistries.BLOCK.containsKey(id)) {
+            id = LATER_NAMES.get(id.toString());
+            if (id == null) return null;
         }
         if (!id.toString().equals(tag.getString("Name"))) {
             // readBlockState parses the name again; hand it the clean one.

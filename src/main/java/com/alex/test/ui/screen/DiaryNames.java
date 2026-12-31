@@ -25,7 +25,10 @@ final class DiaryNames {
             "calcite", "obsidian", "ice", "snow", "glass", "sandstone", "basalt", "netherrack", "mud", "moss", "wax",
             "paper", "quartz", "rice", "pasta", "cheese", "butter", "salad", "jam", "juice", "tea", "coffee", "bacon",
             "ham", "meat", "dough", "flour", "salt", "corn", "popcorn", "chocolate", "porridge", "curry", "toast", "tofu",
-            "cane", "blackstone", "dripstone", "terracotta", "concrete", "powder", "debris", "seagrass", "grass", "wood");
+            "cane", "blackstone", "dripstone", "terracotta", "concrete", "powder", "debris", "seagrass", "grass", "wood", "steel");
+
+    /** Things that come as a pair: "one pair of shears", "three pairs of iron boots". */
+    private static final Set<String> PAIRS = Set.of("shears", "boots", "leggings", "pants", "trousers");
 
     static boolean english() {
         return Minecraft.getInstance().getLanguageManager().getSelected().startsWith("en");
@@ -58,10 +61,23 @@ final class DiaryNames {
         if (!english()) return count + " " + name;
         name = name.toLowerCase(Locale.ROOT);
         String number = number(count);
+        if (PAIRS.contains(lastWord(name))) return number + (count == 1 ? " pair of " : " pairs of ") + name;
+        if (name.contains(" of ")) return number + " " + (count == 1 ? name : plural(name));
+        // "Oak planks" is what one of them is called, too.
+        if (count == 1 && (name.endsWith(" planks") || name.endsWith(" bricks") || name.endsWith(" tiles"))) return number + " " + name.substring(0, name.length() - 1);
         if (name.endsWith("bread")) return number + (count == 1 ? " loaf of " : " loaves of ") + name;
         if (name.endsWith(" stew") || name.endsWith(" soup")) return number + (count == 1 ? " bowl of " : " bowls of ") + name;
         if (uncounted(name)) return number + (count == 1 ? " piece of " : " pieces of ") + name;
         return number + " " + (count == 1 ? name : plural(name));
+    }
+
+    /** What stands after a number of this thing: "loaves of bread" after 43, "wheat" after 64. */
+    static String counted(Item item) {
+        String name = some(item);
+        if (!english()) return name;
+        if (name.endsWith("bread")) return "loaves of " + name;
+        if (PAIRS.contains(lastWord(name))) return "pairs of " + name;
+        return name.endsWith(" stew") || name.endsWith(" soup") ? "bowls of " + name : name;
     }
 
     /** One to twelve in words, above that in digits. */
@@ -87,21 +103,28 @@ final class DiaryNames {
         };
     }
 
-    private static boolean uncounted(String name) {
-        return UNCOUNTED.contains(name.substring(name.lastIndexOf(' ') + 1));
+    private static String lastWord(String name) {
+        return name.substring(name.lastIndexOf(' ') + 1);
     }
 
-    /** English plural of a lower case item name; "block of iron" gives "blocks of iron". */
+    private static boolean uncounted(String name) {
+        return UNCOUNTED.contains(lastWord(name));
+    }
+
+    /** English plural of a lower case item name: "blocks of iron", "carrots on a stick", "books and quills". */
     static String plural(String name) {
-        int of = name.indexOf(" of ");
+        int of = name.contains(" of ") ? name.indexOf(" of ") : name.indexOf(" on a ");
         if (of > 0) return plural(name.substring(0, of)) + name.substring(of);
+        int and = name.indexOf(" and ");
+        if (and > 0) return plural(name.substring(0, and)) + " and " + plural(name.substring(and + 5));
         if (name.isEmpty() || uncounted(name)) return name;
         char last = name.charAt(name.length() - 1);
         char before = name.length() > 1 ? name.charAt(name.length() - 2) : ' ';
         if (name.endsWith("ss") || name.endsWith("us") || name.endsWith("sh") || name.endsWith("ch") || last == 'x') return name + "es";
         if (last == 's') return name;
         if (last == 'y' && "aeiou".indexOf(before) < 0) return name.substring(0, name.length() - 1) + "ies";
-        if (name.endsWith("loaf")) return name.substring(0, name.length() - 1) + "ves";
+        if (name.endsWith("loaf") || name.endsWith("shelf")) return name.substring(0, name.length() - 1) + "ves";
+        if (name.endsWith("knife")) return name.substring(0, name.length() - 2) + "ves";
         if (name.endsWith("potato") || name.endsWith("tomato")) return name + "es";
         return name + "s";
     }

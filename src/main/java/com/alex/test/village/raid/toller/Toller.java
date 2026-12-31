@@ -8,6 +8,8 @@ import com.alex.test.village.villagers.cleric.behavior.KnockedDown;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
+import com.alex.test.mixin.ChunkMapAccessor;
+import com.alex.test.mixin.TrackedEntityAccessor;
 import com.alex.test.network.TollerPayloads;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -15,11 +17,11 @@ import com.alex.test.village.raid.RaidKidnap;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.villagers.mage.behavior.MageSpells;
 import com.alex.test.village.raid.TollerWalk;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.walk.OwnNavigation;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.world.level.block.entity.BellBlockEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -36,6 +38,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
@@ -95,6 +98,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** He came with his fog, which stays while he does. */
     /** His Hush is over the village: no sound, and its defenders stand still. */
     private static final EntityDataAccessor<Boolean> DATA_HUSH = SynchedEntityData.defineId(Toller.class, EntityDataSerializers.BOOLEAN);
+    /** The players whose ears ring ({@link TollerRinging}), by their number in the world: "next" cannot stop his next toll, "now" the one that is on. */
+    private static final EntityDataAccessor<CompoundTag> DATA_EARS = SynchedEntityData.defineId(Toller.class, EntityDataSerializers.COMPOUND_TAG);
     /** Act three: tolls of his that rang. */
     private static final EntityDataAccessor<Integer> DATA_TOLLS = SynchedEntityData.defineId(Toller.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> DATA_FOG = SynchedEntityData.defineId(Toller.class, EntityDataSerializers.BOOLEAN);
@@ -113,8 +118,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     private static final int TURNED_BY = 20;
     /** The nearest village this near hears his toll. */
     private static final int HEARD = 32;
-    /** Players this near (blocks) see what is filmed of him, and nobody there is hurt meanwhile. His arrival is seen by everybody in the village, as far as that. */
-    public static final int ARRIVAL_SEEN = 40, ARRIVAL_FAR = 150;
+    /** Players this near (blocks) see what is filmed of him, and nobody there is hurt meanwhile. His arrival is seen by everybody in the village, however far off ({@link #isSeenBy}). */
+    public static final int ARRIVAL_SEEN = 40;
     /** Nobody strikes the bell by hand from further off, and his staff pushes nobody there (blocks). */
     private static final double BLOW_FAR = 12;
     /** Somebody thrown back comes down within so many blocks. */
@@ -147,6 +152,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     private boolean tolled;
     private boolean rung;
     private final Set<UUID> lockedOut = new HashSet<>();
+    private final TollerRinging ringing = new TollerRinging();
     private long begunAt = System.nanoTime();
     private int knockedAt;
     /** Until this age nobody near is hurt: the camera shot of his arrival, and a moment to look round after it. */
@@ -154,6 +160,8 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** Who sees his arrival from further off, and until when they are kept safe as well. Not saved: a world loaded again shows no film. */
     private final Set<UUID> filmed = new HashSet<>();
     private int filmedUntil;
+    /** What their games have been lent of the land round him, until then. */
+    @Nullable private FilmLand land;
     @Nullable private TollerWalk way;
     @Nullable private TollerPace march;
     private final TollerCalling calling = new TollerCalling(this);
@@ -340,6 +348,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         builder.define(DATA_COMES, 0);
         builder.define(DATA_HUSH, false);
         builder.define(DATA_TOLLS, 0);
+        builder.define(DATA_EARS, new CompoundTag());
     }
 
     public TollerClip clip() {
@@ -455,17 +464,34 @@ public final class Toller extends PathfinderMob implements GeoEntity {
 
     /** These players are to see his arrival wherever they stand. Called before he is in the world: their game has to know it when he appears. */
     public void isSeenBy(List<ServerPlayer> players) {
+        land = new FilmLand((ServerLevel) level(), chunkPosition());
         for (ServerPlayer player : players) {
-            if (player.distanceTo(this) > ARRIVAL_FAR) continue;
             filmed.add(player.getUUID());
+            land.lendTo(player);
             PacketDistributor.sendToPlayer(player, new TollerPayloads.Film(getId()));
         }
         filmedUntil = guardsUntil;
     }
 
+    /** For so long this player's game knows him, however far off (TrackedEntityFilmMixin). */
+    public boolean isFilmedFor(Player player) {
+        return tickCount < filmedUntil && filmed.contains(player.getUUID());
+    }
+
+    /** The games of those far off forget him again, and the land round him. Also when he did not come at all. */
+    public void filmIsOver(ServerLevel level) {
+        if (land == null) return;
+        filmedUntil = 0;
+        if (((ChunkMapAccessor) level.getChunkSource().chunkMap).dv$entityMap().get(getId()) instanceof TrackedEntityAccessor mine) {
+            for (UUID one : filmed) if (level.getPlayerByUUID(one) instanceof ServerPlayer player) mine.dv$updatePlayer(player);
+        }
+        land.takeBack();
+        land = null;
+    }
+
     /** He is just climbing out, and this player may be watching it from far off. */
     public boolean isSeenArrivingBy(Player player) {
-        return tickCount < filmedUntil && filmed.contains(player.getUUID()) && (clip() == TollerClip.CLIMB || isAt(TollerClip.IDLE));
+        return isFilmedFor(player) && (clip() == TollerClip.CLIMB || isAt(TollerClip.IDLE));
     }
 
     /** Arrives and marches on {@code to}, until one side has won. */
@@ -516,8 +542,25 @@ public final class Toller extends PathfinderMob implements GeoEntity {
 
     /** After a CLANG, while whole blows get through to him: ticks left of it. 0: swords do nothing worth the swing. Server only. */
     public int reelsFor() {
-        if (clangAt == 0 || raid == null || raid.isOver() || !raid.goesFurther() || clip().isTear() || clip().isKnelt() || clip().isInGround()) return 0;
+        return raid != null && raid.goesFurther() ? staggersFor() : 0;
+    }
+
+    /** The same on a village's first raid too, where swords cost him nothing even then: the defenders rush him all the same. */
+    public int staggersFor() {
+        if (clangAt == 0 || raid == null || raid.isOver() || clip().isTear() || clip().isKnelt() || clip().isInGround()) return 0;
         return (int) Math.max(0, clangAt + TollerRules.reels(act(), clangPerfect) - level().getGameTime());
+    }
+
+    /** For who runs at him with a sword: ticks until his next toll can begin; 0 while he tolls, or cannot be got at. */
+    public int tollsIn() {
+        TollerClip clip = clip();
+        if (raid == null || raid.isOver() || clip.isToll() || clip.isInGround() || clip.isTear() || clip.isKnelt()) return 0;
+        int most = act().beats(TollerPace.WALK_BEATS);
+        if (march == null || act() == TollerAct.THREE) return most;
+        int left = march.tollsIn(level().getGameTime());
+        if (clip.kin() == TollerClip.WALK) return left;
+        // A blow of his: what is left of it comes on top.
+        return midWalk && clip.kin() != TollerClip.IDLE ? left + (int) Math.max(0, clip.lasts() - sinceBegan()) : most;
     }
 
     /** A bell of the village has rung: one true note, and the Hush is broken. */
@@ -550,6 +593,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         if (!isAt(TollerClip.IDLE) || !knows(kind)) return false;
         if (act() != TollerAct.THREE && notes() >= TollerMath.CLANGS) entityData.set(DATA_CRACKS, cracks() - TollerMath.CLANGS);
         lockedOut.clear();
+        ringing.begins();
         rung = false;
         boolean first = !tolled;
         wasFake = fake && !first;
@@ -582,6 +626,10 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             TollClock.Swing swing = swing();
             // Joined in the middle only when he has just come into sight: beside a slow server this game's clock runs ahead of it.
             com.alex.test.client.TollerLine.in(() -> show.hear(clip, began, swing, tickCount <= JUST_SEEN ? sinceBegan() : 0, tickCount));
+        }
+        if (DATA_EARS.equals(key) && level().isClientSide) {
+            CompoundTag whose = entityData.get(DATA_EARS);
+            com.alex.test.client.TollerLine.in(() -> com.alex.test.client.TollerEars.hear(this, whose.getIntArray("next"), whose.getIntArray("now")));
         }
     }
 
@@ -647,12 +695,16 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     }
 
     private void serverTick(ServerLevel level) {
+        if (land != null) {
+            if (tickCount < filmedUntil) land.tick();
+            else filmIsOver(level);
+        }
         if (raid == null || !raid.isOver()) settlesOwed(level);
         else owed.clear();
         double since = sinceBegan();
         TollerClip clip = clip();
         // Outside the village the map of the ground is only made when somebody asks for it: that takes a moment, so while he comes up.
-        if (raid != null && WalkFeel.ownWalkToller && tickCount % 5 == 0 && (way == null || clip.kin() == TollerClip.RISE)) {
+        if (raid != null && tickCount % 5 == 0 && (way == null || clip.kin() == TollerClip.RISE)) {
             OwnNavigation.mapAt(level, raid.village(), blockPosition());
         }
         switch (clip.kin()) {
@@ -726,11 +778,12 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         if (act() == TollerAct.THREE && looksToBell(clip())) setYRot(Mth.approachDegrees(getYRot(), bellYaw, 16));
         keepStaff(level);
         waves.tick(level);
-        guards.tick();
+        guards.tick(level);
         if (raid != null && raid.isOver()) silence.end("his raid is over");
         silence.tick(level, village, guards);
         if (isHushOn() != silence.isOn()) entityData.set(DATA_HUSH, silence.isOn());
         if (raid != null) raid.tick(level, this);
+        keepsEars(level);
         clip = clip();
         double time = clip.isToll() ? TollClock.clipTime(clip.window(), sinceBegan(), swing()) : clip.at(sinceBegan());
         bell.hangAt(bellAt(clip.id(), time));
@@ -981,6 +1034,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         halt();
         goesOn = false;
         lockedOut.clear();
+        ringing.clear();
         meant = null;
         toBell = true;
         stand = null;
@@ -1076,6 +1130,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         halt();
         meant = null;
         lockedOut.clear();
+        ringing.clear();
         answered = false;
         change(TollerClip.THIRD_KNEEL, false);
         if (raid != null) raid.kneels(level);
@@ -1092,6 +1147,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         halt();
         goesOn = false;
         lockedOut.clear();
+        ringing.clear();
         setDeltaMovement(Vec3.ZERO);
         change(own ? TollerClip.TEAR_OWN : TollerClip.TEAR, false);
         guardsUntil = tickCount + clip().lasts() + TollerAct.TWO.beats(2);
@@ -1205,7 +1261,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         return one instanceof NpcEntity npc ? mayHurt(npc) : one instanceof ServerPlayer player && player.isAlive() && !player.isCreative() && !player.isSpectator();
     }
 
-    /** Everybody a blow of his can meet: the players, and the defenders who stand round him. */
+    /** Everybody a blow of his can meet: the players, and the defenders who are at him. */
     List<LivingEntity> foes(ServerLevel level) {
         List<LivingEntity> foes = new ArrayList<>(level.players());
         foes.addAll(guards.all());
@@ -1218,7 +1274,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         return one instanceof AbstractGolem ? one.isAlive() : canBeMeant(one) && !(one instanceof NpcEntity npc && guards.isHolding(npc));
     }
 
-    /** The defenders round him. */
+    /** The village's defenders against him. */
     public TollerGuards guards() {
         return guards;
     }
@@ -1239,11 +1295,10 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         List<TollerBlows.Mark<UUID>> marks = new ArrayList<>();
         for (LivingEntity foe : foes(level)) {
             if (foe.distanceToSqr(this) < 30 * 30 && hasLineOfSight(foe)) {
-                marks.add(new TollerBlows.Mark<>(foe.getUUID(), farFrom(foe), foe.getUUID().equals(striker)));
+                marks.add(mark(foe));
             }
         }
-        Object before = blows.last();
-        int beforeRunning = blows.running();
+        TollerBlows.State before = blows.state();
         UUID one = blows.pick(marks);
         if (one == null && wish != null) {
             meant = null;
@@ -1262,14 +1317,13 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             // Out of the bell's reach: by turns it is flung at somebody, or the ring flies.
             if (how == null && wish == null && act() == TollerAct.TWO && step() >= TollerHarder.CATCH_FROM && lastChain != TollerClip.CHAIN_CATCH) {
                 // It looks for somebody of its own: two choices, one blow.
-                Object now = blows.last();
-                int running = blows.running();
-                blows.goOn(before, beforeRunning);
+                TollerBlows.State now = blows.state();
+                blows.goOn(before);
                 if (beginCatch(level)) {
                     lastChain = TollerClip.CHAIN_CATCH;
                     return true;
                 }
-                blows.goOn(now, running);
+                blows.goOn(now);
             }
             lastChain = how != null ? how : TollerClip.CHAIN_BOLT;
             change((how != null ? how : TollerClip.CHAIN_BOLT).as(act()), false);
@@ -1280,20 +1334,31 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         return true;
     }
 
+    private TollerBlows.Mark<UUID> mark(LivingEntity foe) {
+        return new TollerBlows.Mark<>(foe.getUUID(), farFrom(foe), foe.getUUID().equals(striker), foe instanceof Player);
+    }
+
+    /** Whether a player is near enough for a blow of his, though perhaps not for every one of them. */
+    private boolean isPlayerInReach(ServerLevel level) {
+        for (LivingEntity foe : foes(level)) if (foe instanceof Player && farFrom(foe) <= TollerBlows.BOLT_FAR && hasLineOfSight(foe)) return true;
+        return false;
+    }
+
     /** He throws the bell at somebody under the open sky; false: nobody he could mean stands where it can come down. */
     boolean beginFall(ServerLevel level) {
         if (level.getDifficulty() == Difficulty.PEACEFUL || act() != TollerAct.TWO || !isOpen(level, blockPosition())) return false;
         List<TollerBlows.Mark<UUID>> marks = new ArrayList<>();
         for (LivingEntity foe : foes(level)) {
-            if (foe.distanceToSqr(this) < 30 * 30 && fallSpot(level, foe) != null) marks.add(new TollerBlows.Mark<>(foe.getUUID(), farFrom(foe), foe.getUUID().equals(striker)));
+            if (foe.distanceToSqr(this) < 30 * 30 && fallSpot(level, foe) != null) marks.add(mark(foe));
         }
-        UUID one = blows.pick(marks);
+        UUID one = blows.pick(marks, isPlayerInReach(level));
         BlockPos spot = one == null || !(level.getEntity(one) instanceof LivingEntity foe) ? null : fallSpot(level, foe);
         if (spot == null) return false;
         meant = one;
         late.clear();
         met.clear();
         lockedOut.clear();
+        ringing.begins();
         rung = false;
         change(TollerClip.CHAIN_FALL, false);
         entityData.set(DATA_FALL, Optional.of(spot));
@@ -1376,9 +1441,9 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             List<double[]> way = haulWay(level, foe);
             // Only where nothing cuts it short.
             if (way.size() < 2 || TollerCatch.length(way) < foe.position().subtract(position()).horizontalDistance() - TollerCatch.BEFORE - 0.6) continue;
-            marks.add(new TollerBlows.Mark<>(foe.getUUID(), far, foe.getUUID().equals(striker)));
+            marks.add(mark(foe));
         }
-        UUID one = blows.pick(marks);
+        UUID one = blows.pick(marks, isPlayerInReach(level));
         if (one == null || !(level.getEntity(one) instanceof LivingEntity foe)) return false;
         meant = one;
         late.clear();
@@ -1519,9 +1584,9 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         if (level.getDifficulty() == Difficulty.PEACEFUL || act() != TollerAct.TWO) return false;
         List<TollerBlows.Mark<UUID>> marks = new ArrayList<>();
         for (LivingEntity foe : foes(level)) {
-            if (foe.distanceToSqr(this) < 30 * 30 && behind(level, foe) != null) marks.add(new TollerBlows.Mark<>(foe.getUUID(), farFrom(foe), foe.getUUID().equals(striker)));
+            if (foe.distanceToSqr(this) < 30 * 30 && behind(level, foe) != null) marks.add(mark(foe));
         }
-        UUID one = blows.pick(marks);
+        UUID one = blows.pick(marks, isPlayerInReach(level));
         if (one == null) return false;
         meant = one;
         late.clear();
@@ -1670,7 +1735,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             return;
         }
         level().playSound(null, foe.blockPosition(), net.minecraft.sounds.SoundEvents.SHIELD_BLOCK, net.minecraft.sounds.SoundSource.HOSTILE, 1, 0.8F);
-        hits(foe, TollerHarder.hurts(TollerChainBlows.SLAM_HURTS, 9, step()) * TollerChainBlows.SLAM_THROUGH, SLAM, this, way, 0, 0);
+        hits(foe, TollerHarder.hurts(TollerChainBlows.SLAM_HURTS, 9, step()) * TollerChainBlows.SLAM_THROUGH, SLAM, this, way, 0, 0, false);
     }
 
     private void blow(ServerLevel level, double since, TollerClip clip) {
@@ -1725,8 +1790,15 @@ public final class Toller extends PathfinderMob implements GeoEntity {
 
     /** Hurts and throws them back; a shield held against it stops both. */
     void hits(LivingEntity one, float hurts, ResourceKey<DamageType> how, Entity with, Vec3 way, double push, double lift) {
+        // The Wave and the dead hands come of a toll that was missed: one mistake must not feed the next.
+        hits(one, hurts, how, with, way, push, lift, how != WAVE && how != GRAVE);
+    }
+
+    /** {@code deafens}: a player's ears ring after it ({@link TollerRinging}). */
+    private void hits(LivingEntity one, float hurts, ResourceKey<DamageType> how, Entity with, Vec3 way, double push, double lift, boolean deafens) {
         if (level().getDifficulty() == Difficulty.PEACEFUL) return;
-        DamageSource source = new DamageSource(level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(how), with, this);
+        Holder<DamageType> kind = level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(how);
+        DamageSource source = one instanceof Player ? new OnPlayer(kind, with, this) : new DamageSource(kind, with, this);
         if (one instanceof NpcEntity npc && !mayHurt(npc)) return;
         if (one instanceof AbstractGolem golem) {
             // Hurt, never thrown and never broken by it, and he is not theirs to fight either.
@@ -1742,8 +1814,64 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         boolean met = one.hurt(source, one instanceof NpcEntity ? villageHurts(hurts) : TollerBlows.hurts(hurts, level().getDifficulty().getId()));
         // He is not theirs to fight with swords and arrows: a defender does not turn on him for it, nor for a blow on its shield.
         if (one instanceof NpcEntity npc && npc.getProfession().isDefender()) npc.setLastHurtByMob(null);
+        if (!met && one instanceof NpcEntity npc && npc.isShieldRaised() && npc.knockedDown() == null) throwsBack(npc, new Vec3(way.x * ON_SHIELD, 0.12, way.z * ON_SHIELD));
         if (!met || one instanceof NpcEntity npc && (npc.knockedDown() != null || npc.getHealth() <= 1)) return;
+        if (deafens && one instanceof ServerPlayer player) deafens(player);
         throwsBack(one, new Vec3(way.x * push, lift, way.z * push));
+        if (one instanceof NpcEntity npc && push > 0) guards.thrown(npc);
+    }
+
+    /** So hard a defender behind its shield is shoved back by a blow it stops. */
+    private static final double ON_SHIELD = 0.4;
+
+    /**
+     * His blow on a player counts also within the half second after somebody else's: else one of a Risen's swallowed his, hearts, ringing and all.
+     * Only for players, so it is not in the tag files.
+     */
+    private static final class OnPlayer extends DamageSource {
+        OnPlayer(Holder<DamageType> kind, Entity with, Entity by) {
+            super(kind, with, by);
+        }
+
+        @Override
+        public boolean is(TagKey<DamageType> tag) {
+            return tag.equals(DamageTypeTags.BYPASSES_COOLDOWN) || super.is(tag);
+        }
+    }
+
+    /** A blow of his met them: they cannot stop his next toll, or the one that is on. */
+    private void deafens(ServerPlayer player) {
+        if (raid == null || raid.isOver() || !TollerHarder.rings(step()) || !player.isAlive()) return;
+        // The bell that came down on them they may still strike, where it sticks in the ground.
+        ringing.hit(player.getUUID(), clip().isToll() && clip() != TollerClip.CHAIN_FALL && !rung);
+    }
+
+    /** Whether that player's ears ring by him. */
+    public boolean makesRing(Player player) {
+        return ringing.rings(player.getUUID());
+    }
+
+    /** Once a tick: whose ears are clear again, and everybody near is told whose ring. */
+    private void keepsEars(ServerLevel level) {
+        if (raid == null || raid.isOver()) ringing.clear();
+        if (!clip().isToll() || rung) {
+            for (UUID who : ringing.ends()) if (level.getServer().getPlayerList().getPlayer(who) instanceof ServerPlayer player) player.removeEffect(RingingEars.EFFECT);
+        }
+        CompoundTag whose = new CompoundTag();
+        List<Integer> next = new ArrayList<>(), now = new ArrayList<>();
+        for (UUID who : ringing.all()) {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(who);
+            if (player == null) continue;
+            if (!player.isAlive()) {
+                ringing.forget(who);
+                continue;
+            }
+            RingingEars.show(player);
+            (ringing.loses(who) ? now : next).add(player.getId());
+        }
+        if (!next.isEmpty()) whose.putIntArray("next", next);
+        if (!now.isEmpty()) whose.putIntArray("now", now);
+        if (!whose.equals(entityData.get(DATA_EARS))) entityData.set(DATA_EARS, whose);
     }
 
     /** One heart at most, whatever the difficulty. */
@@ -1815,7 +1943,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             takesBack(player, claimed, first);
             return false;
         }
-        if (lockedOut.contains(player.getUUID())) {
+        if (lockedOut.contains(player.getUUID()) || ringing.loses(player.getUUID())) {
             knock(teller);
             // Their own game need not know it: an arrow spoilt it, or they have come back since.
             if (told) takesBack(player, claimed, first);
@@ -1990,9 +2118,10 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         tag.putBoolean("rung", rung);
         tag.putBoolean("leaves", leaves);
         tag.putBoolean("under", under);
-        ListTag out = new ListTag();
-        for (UUID id : lockedOut) out.add(NbtUtils.createUUID(id));
-        tag.put("lockedOut", out);
+        tag.put("lockedOut", ids(lockedOut));
+        tag.put("earsNext", ids(ringing.next()));
+        tag.put("earsLast", ids(ringing.last()));
+        tag.putBoolean("earsOver", ringing.isOver());
         if (march != null) {
             tag.putLong("marched", now - march.start());
             tag.putIntArray("pace", march.state());
@@ -2004,9 +2133,12 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         tag.putDouble("aimX", aimedAt.x);
         tag.putDouble("aimY", aimedAt.y);
         tag.putDouble("aimZ", aimedAt.z);
-        if (blows.last() instanceof UUID last) {
+        TollerBlows.State struck = blows.state();
+        if (struck.last() instanceof UUID last) {
             tag.putUUID("struckAt", last);
-            tag.putInt("struckRunning", blows.running());
+            tag.putInt("struckRunning", struck.running());
+            tag.putBoolean("struckDefender", struck.atDefender());
+            if (struck.lastPlayer() instanceof UUID player) tag.putUUID("struckPlayer", player);
         }
         if (order.last() != null) {
             tag.putString("lastToll", order.last().name());
@@ -2063,7 +2195,9 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         leaves = tag.getBoolean("leaves");
         under = tag.getBoolean("under");
         NbtUtils.readBlockPos(tag, "fallsAt").ifPresent(spot -> entityData.set(DATA_FALL, Optional.of(spot)));
-        for (Tag id : tag.getList("lockedOut", Tag.TAG_INT_ARRAY)) lockedOut.add(NbtUtils.loadUUID(id));
+        lockedOut.addAll(ids(tag, "lockedOut"));
+        // A raid saved before ears could ring has none of the three: then nobody's do.
+        ringing.goOn(ids(tag, "earsNext"), ids(tag, "earsLast"), !tag.contains("earsOver") || tag.getBoolean("earsOver"));
         if (tag.contains("marched")) {
             way = new TollerWalk(this, village);
             way.setStep(raid.pace(act()));
@@ -2077,7 +2211,9 @@ public final class Toller extends PathfinderMob implements GeoEntity {
         striker = tag.hasUUID("striker") ? tag.getUUID("striker") : null;
         meant = tag.hasUUID("meant") ? tag.getUUID("meant") : null;
         aimedAt = new Vec3(tag.getDouble("aimX"), tag.getDouble("aimY"), tag.getDouble("aimZ"));
-        if (tag.hasUUID("struckAt")) blows.goOn(tag.getUUID("struckAt"), tag.getInt("struckRunning"));
+        if (tag.hasUUID("struckAt")) {
+            blows.goOn(new TollerBlows.State(tag.getUUID("struckAt"), tag.getInt("struckRunning"), tag.getBoolean("struckDefender"), tag.hasUUID("struckPlayer") ? tag.getUUID("struckPlayer") : null));
+        }
         if (tag.contains("lastToll")) order.goOn(clipNamed(tag.getString("lastToll")), tag.getInt("alike"), tag.getIntArray("tolls"));
         if (tag.contains("staffX")) {
             staffAt = new Vec3(tag.getDouble("staffX"), tag.getDouble("staffY"), tag.getDouble("staffZ"));
@@ -2085,6 +2221,18 @@ public final class Toller extends PathfinderMob implements GeoEntity {
             staffOwn = tag.getBoolean("staffOwn");
         }
         guards.goOn(tag.getCompound("guards"));
+    }
+
+    private static ListTag ids(Set<UUID> all) {
+        ListTag tag = new ListTag();
+        for (UUID id : all) tag.add(NbtUtils.createUUID(id));
+        return tag;
+    }
+
+    private static Set<UUID> ids(CompoundTag tag, String name) {
+        Set<UUID> all = new HashSet<>();
+        for (Tag id : tag.getList(name, Tag.TAG_INT_ARRAY)) all.add(NbtUtils.loadUUID(id));
+        return all;
     }
 
     private static TollerClip clipNamed(String name) {
@@ -2102,6 +2250,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     @Override
     public void onRemovedFromLevel() {
         super.onRemovedFromLevel();
+        if (level() instanceof ServerLevel level) filmIsOver(level);
         if (raid != null) raid.close(this, getRemovalReason() == null || !getRemovalReason().shouldDestroy());
         // Not at once: the chunk's list of creatures is being gone through right now.
         if (!isRemoved() && level() instanceof ServerLevel level) level.getServer().tell(new TickTask(level.getServer().getTickCount(), this::discard));

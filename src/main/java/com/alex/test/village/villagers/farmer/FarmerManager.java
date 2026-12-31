@@ -3060,6 +3060,8 @@ public final class FarmerManager {
             Restoration pending = recentHarvests.get(farmerId);
             if (pending != null && pending.target().equals(job.target())) recentHarvests.remove(farmerId);
         }
+        if (job.type().isFetch() && job.plantingItem() != null)
+            com.alex.test.village.golem.copper.errand.GolemCollect.fetched(farmerId, job.plantingItem(), level.getGameTime());
         if (job.type() == JobType.FETCH_SUPPLIES && job.plantingItem() != null) {
             fetchedUnplanted.computeIfAbsent(farmerId, id -> new HashSet<>()).add(job.plantingItem());
         } else if (isPlanting(job.type()) && job.plantingItem() != null) {

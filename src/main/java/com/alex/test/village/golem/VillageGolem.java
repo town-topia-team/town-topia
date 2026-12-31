@@ -5,6 +5,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.GolemStatePayload;
 import com.alex.test.village.RouteDoorHandler;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.GolemWorkshopBuilding;
 import com.alex.test.village.golem.upgrade.GolemFitting;
@@ -67,10 +68,14 @@ public final class VillageGolem {
     private GolemWaker waker = GolemWaker.NONE;
     private GolemHelper helper = GolemHelper.NONE;
     private int seams;
+    /** The old one a Delver dug up: it wears the moss it lay in. */
+    private boolean ancient;
     /** What was added to it ({@link GolemUpgrade#bits}); its record in the book has the last word. */
     private int upgrades;
     /** The day a Farmer last picked something from the garden on its back. */
     private long pickedDay = -1;
+    /** The day the old one was last at the Dig Site. */
+    private long digSiteDay = -1;
     /** The upgrade that is being fitted and how much of it is on. Not saved: the village knows. */
     @Nullable private GolemUpgrade fitting;
     private int fittingStage;
@@ -101,7 +106,9 @@ public final class VillageGolem {
         helper = GolemHelper.byName(saved.getString("Helper"));
         seams = Math.max(0, saved.getInt("Seams"));
         upgrades = saved.getInt("Upgrades");
+        ancient = saved.getBoolean("Ancient");
         pickedDay = saved.contains("GardenPicked") ? saved.getLong("GardenPicked") : -1;
+        digSiteDay = saved.contains("AtDigSite") ? saved.getLong("AtDigSite") : -1;
         loadDoors();
     }
 
@@ -126,7 +133,9 @@ public final class VillageGolem {
         if (helper != GolemHelper.NONE) tag.putString("Helper", helper.name());
         tag.putInt("Seams", seams);
         if (upgrades != 0) tag.putInt("Upgrades", upgrades);
+        if (ancient) tag.putBoolean("Ancient", true);
         if (pickedDay >= 0) tag.putLong("GardenPicked", pickedDay);
+        if (digSiteDay >= 0) tag.putLong("AtDigSite", digSiteDay);
         golem.getPersistentData().put(TAG, tag);
     }
 
@@ -175,6 +184,11 @@ public final class VillageGolem {
         return friend;
     }
 
+    @Nullable
+    UUID friendInVillage() {
+        return friendInVillage;
+    }
+
     public void setFriend(@Nullable NpcEntity villager) {
         friend = villager == null ? null : villager.getUUID();
         friendInVillage = villager == null ? null : villager.getNpcId();
@@ -184,15 +198,33 @@ public final class VillageGolem {
     /** A friend who died or moved away is let go, so the next flower can make it a new one. */
     private void lookAfterFriend() {
         VillageManager village = village();
+        // Fell before the book kept who its friend is to the village (12-30), and was not in sight since: far away is not gone.
+        if (friend != null && friendInVillage == null && golem.level() instanceof ServerLevel level) {
+            if (level.getEntity(friend) instanceof NpcEntity villager) setFriend(villager);
+            else if (village != null) {
+                boolean unsure = false;
+                for (VillagerModel one : village.getVillagers()) {
+                    if (one.puppet() == null) unsure = true;
+                    else if (one.puppet().getUUID().equals(friend)) friendInVillage = one.npcId;
+                }
+                if (friendInVillage == null && !unsure) setFriend(null);
+            }
+        }
         if (friendInVillage != null && village != null && village.getModel(friendInVillage) == null) setFriend(null);
     }
 
     /** A golem put together again likes what it liked before. */
-    void remember(ServerLevel level, @Nullable UUID friendBefore, String flowerBefore) {
+    void remember(ServerLevel level, @Nullable UUID friendBefore, @Nullable UUID inVillage, String flowerBefore) {
         ResourceLocation id = ResourceLocation.tryParse(flowerBefore);
         Item item = id == null || flowerBefore.isEmpty() ? Items.AIR : BuiltInRegistries.ITEM.get(id);
         if (item != Items.AIR) flower = item;
-        if (friendBefore != null && level.getEntity(friendBefore) instanceof NpcEntity villager) setFriend(villager);
+        if (friendBefore != null) {
+            if (level.getEntity(friendBefore) instanceof NpcEntity villager) setFriend(villager);
+            else {
+                friend = friendBefore;
+                friendInVillage = inVillage;
+            }
+        }
         save();
     }
 
@@ -218,6 +250,15 @@ public final class VillageGolem {
         save();
     }
 
+    boolean isAtTheDigSiteOn(long day) {
+        return digSiteDay == day;
+    }
+
+    void wasAtTheDigSite(long day) {
+        digSiteDay = day;
+        save();
+    }
+
     /** Druids' golems give twice as many flowers. */
     boolean hasFlowerLeft(long day) {
         return day != flowerDay || flowersThatDay < (waker == GolemWaker.DRUID ? 2 : 1);
@@ -233,7 +274,7 @@ public final class VillageGolem {
     }
 
     /** What a test or the workshop's window asks of it; done once, then forgotten. */
-    public enum Wish { NONE, FLOWER, VISIT, MEND }
+    public enum Wish { NONE, FLOWER, VISIT, MEND, LOGS }
 
     private Wish wish = Wish.NONE;
 
@@ -266,6 +307,22 @@ public final class VillageGolem {
         return helper;
     }
 
+    /** From setting out until it is up again: it may cross the ring of a Dig Site, and that is no room to be led out of meanwhile. */
+    boolean isOffToTheDigSite() { return offToTheDigSite; }
+
+    void setOffToTheDigSite(boolean off) { offToTheDigSite = off; }
+
+    private boolean offToTheDigSite;
+
+    public boolean isAncient() {
+        return ancient;
+    }
+
+    /** Set once, before {@link #setMaking}, which writes it down. */
+    void setAncient(boolean old) {
+        ancient = old;
+    }
+
     /** Set once, when it wakes: whose magic it was, who lent a hand and how often it was put together again. */
     public void setMaking(GolemWaker by, GolemHelper hand, int goldSeams) {
         waker = by;
@@ -278,7 +335,7 @@ public final class VillageGolem {
                     SculptorBalance.MAGE_DAMAGE - 1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
         }
         change(Attributes.MAX_HEALTH, hand == GolemHelper.BLACKSMITH ? SculptorBalance.SMITH_HEALTH : 0, AttributeModifier.Operation.ADD_VALUE);
-        change(Attributes.MOVEMENT_SPEED, hand == GolemHelper.BLACKSMITH ? SculptorBalance.SMITH_PACE : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+        smithPace();
         if (golem.getHealth() > golem.getMaxHealth()) golem.setHealth(golem.getMaxHealth());
         save();
         send();
@@ -298,15 +355,27 @@ public final class VillageGolem {
         float share = golem.getHealth() / golem.getMaxHealth();
         upgrades = bits;
         boolean big = has(GolemUpgrade.COLOSSUS);
-        bonus(Attributes.MOVEMENT_SPEED, "shield", has(GolemUpgrade.SHIELD) ? SculptorBalance.SHIELD_PACE : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        bonus(Attributes.MOVEMENT_SPEED, "striders", has(GolemUpgrade.STRIDERS) ? SculptorBalance.STRIDER_PACE : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        bonus(Attributes.MOVEMENT_SPEED, "colossus", big ? SculptorBalance.COLOSSUS_PACE : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+        upgradePace();
         bonus(Attributes.MAX_HEALTH, "colossus", big ? SculptorBalance.COLOSSUS_HEALTH : 0, AttributeModifier.Operation.ADD_VALUE);
         bonus(Attributes.ATTACK_DAMAGE, "colossus", big ? SculptorBalance.COLOSSUS_DAMAGE : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         bonus(Attributes.SCALE, "colossus", big ? SculptorBalance.COLOSSUS_SCALE * grown() : 0, AttributeModifier.Operation.ADD_VALUE);
         golem.setHealth(Math.max(1, Math.min(golem.getMaxHealth(), share * golem.getMaxHealth())));
         save();
         send();
+    }
+
+    private void smithPace() {
+        change(Attributes.MOVEMENT_SPEED, SculptorBalance.speedFor(helper == GolemHelper.BLACKSMITH ? SculptorBalance.SMITH_PACE : 0), AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+    }
+
+    private void upgradePace() {
+        pace("shield", GolemUpgrade.SHIELD, SculptorBalance.SHIELD_PACE);
+        pace("striders", GolemUpgrade.STRIDERS, SculptorBalance.STRIDER_PACE);
+        pace("colossus", GolemUpgrade.COLOSSUS, SculptorBalance.COLOSSUS_PACE);
+    }
+
+    private void pace(String name, GolemUpgrade one, double by) {
+        bonus(Attributes.MOVEMENT_SPEED, name, has(one) ? SculptorBalance.speedFor(by) : 0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
     }
 
     /** Ticks since the magic landed that makes a Colossus of it, or -1. Its strength is there at once, only its size takes a while. */
@@ -327,11 +396,20 @@ public final class VillageGolem {
     void growTick() {
         if (growing < 0) return;
         if (++growing > GROWS_FROM + GROWS_FOR) growing = -1;
-        if (growing < 0 || growing > GROWS_FROM) fullSize();
+        if (growing < 0 || growing > GROWS_FROM) size();
     }
 
-    /** Also when it joins the world: saved in the middle of growing it would stay as small as it was. */
+    /**
+     * When it joins the world: saved in the middle of growing it would stay as small as it was, and one saved before 12-30 still has the
+     * speeds that counted twice.
+     */
     void fullSize() {
+        size();
+        smithPace();
+        upgradePace();
+    }
+
+    private void size() {
         if (has(GolemUpgrade.COLOSSUS)) bonus(Attributes.SCALE, "colossus", SculptorBalance.COLOSSUS_SCALE * grown(), AttributeModifier.Operation.ADD_VALUE);
     }
 
@@ -438,6 +516,7 @@ public final class VillageGolem {
         return golem.hasData(STATE) && golem.getData(STATE).small;
     }
 
+    /** From its first step into a doorway to its last out of it. */
     boolean isInADoorway() {
         return small || passing != null;
     }
@@ -527,6 +606,8 @@ public final class VillageGolem {
     public GolemMove move() {
         // A move without a hold is over by itself; a walk through a door when the crossing says so.
         if (move != null && move.back() == 0 && door == null && golem.level().getGameTime() - moveBegan >= move.reached()) move = null;
+        // A game can be over all at once, with nobody left to see it let go of the rope.
+        if (move == GolemMove.TUG && moveReleased >= 0 && golem.level().getGameTime() - Math.max(moveReleased, moveBegan + move.reached()) >= move.back()) move = null;
         return move;
     }
 
@@ -542,7 +623,7 @@ public final class VillageGolem {
     /** Waking up: nothing walks it out of that. */
     boolean staysPut() {
         GolemMove now = move();
-        return now == GolemMove.WAKE_DRUID || now == GolemMove.WAKE_MAGE || now == GolemMove.RING || now == GolemMove.ADMIRE || now == GolemMove.GROW;
+        return now == GolemMove.WAKE_DRUID || now == GolemMove.WAKE_MAGE || now == GolemMove.WAKE_ANCIENT || now == GolemMove.RING || now == GolemMove.ADMIRE || now == GolemMove.GROW;
     }
 
     private long bellAt = -1;
@@ -610,6 +691,14 @@ public final class VillageGolem {
         send();
     }
 
+    /** The wood of the trunk it handles. */
+    private net.minecraft.world.level.block.Block wood = net.minecraft.world.level.block.Blocks.OAK_LOG;
+
+    /** For the next {@link GolemMove#LOG_CARRY}. */
+    void carry(net.minecraft.world.level.block.Block wood) {
+        this.wood = wood;
+    }
+
     void showFlower(boolean shown) {
         if (flowerInHand == shown) return;
         flowerInHand = shown;
@@ -622,7 +711,8 @@ public final class VillageGolem {
         return new GolemStatePayload(golem.getId(), move == null ? "" : move.clip, move == null ? 0 : (int) (now - moveBegan),
                 moveReleased < 0 ? -1 : (int) (now - moveReleased), (byte) waker.ordinal(), (byte) helper.ordinal(), (byte) Math.min(seams, 100),
                 flowerInHand ? BuiltInRegistries.ITEM.getKey(flower).toString() : "", upgrades,
-                (byte) (fitting == null ? -1 : fitting.ordinal()), (byte) fittingStage, move == null ? null : door);
+                (byte) (fitting == null ? -1 : fitting.ordinal()), (byte) fittingStage, move == null ? null : door, ancient,
+                move == GolemMove.LOG_CARRY ? BuiltInRegistries.BLOCK.getKey(wood).toString() : "");
     }
 
     private void send() {
@@ -631,6 +721,6 @@ public final class VillageGolem {
 
     /** A player who comes near sees it as it is now, also in the middle of a move. */
     void sendTo(ServerPlayer player) {
-        if (move() != null || waker != GolemWaker.NONE || helper != GolemHelper.NONE || seams > 0 || flowerInHand || upgrades != 0 || fitting != null) PacketDistributor.sendToPlayer(player, payload());
+        if (move() != null || waker != GolemWaker.NONE || helper != GolemHelper.NONE || seams > 0 || flowerInHand || upgrades != 0 || fitting != null || ancient) PacketDistributor.sendToPlayer(player, payload());
     }
 }

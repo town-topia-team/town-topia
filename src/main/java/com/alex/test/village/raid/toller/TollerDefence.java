@@ -5,11 +5,10 @@ public final class TollerDefence {
 
     /** So near (blocks) a guard may try for the bell; an archer who sees it, from this far. */
     static final double GUARD_REACH = 12, ARCHER_REACH = 20;
-    /** Round him: so far out (blocks), so many at most, and so many of them before him. */
-    static final double RING_NEAR = 4, RING_FAR = 5;
-    /** In act two out of the reach of the bell on its chain; they run in for a try and back. */
-    static final double RING_SECOND = 7;
-    static final int RING_MOST = 6, RING_BEFORE = 3;
+    /** Between two runs at him and at a toll they stand so far off (blocks); in act two out of the reach of the bell on its chain. */
+    static final double RING_FIRST = 4.5, RING_SECOND = 7;
+    /** So many of them at most attack him, hold a called one or rush him at a time. */
+    static final int MOST = 6;
     /** Under this share of its health a defender stays out of his reach. */
     static final float BACKS_OUT = 1 / 3F;
     /** A called villager is held back so long (ticks) by a defender from so near. */
@@ -31,17 +30,12 @@ public final class TollerDefence {
         return luck < chance(inReach);
     }
 
-    static double ring(TollerAct act) {
-        return act.isChained() ? RING_SECOND : (RING_NEAR + RING_FAR) / 2;
+    public static double ring(TollerAct act) {
+        return act.isChained() ? RING_SECOND : RING_FIRST;
     }
 
     public static boolean isFit(float health, float most) {
         return most > 0 && health / most >= BACKS_OUT;
     }
 
-    /** Which way from him (degrees off his face, right is more) the so-and-so-many-th defender stands: never straight ahead, where he walks. */
-    static float placeInRing(int number) {
-        float[] ways = {50, -50, 90, -90, 145, -145};
-        return ways[Math.floorMod(number, ways.length)];
-    }
 }

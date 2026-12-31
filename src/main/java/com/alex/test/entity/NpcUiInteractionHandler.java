@@ -75,13 +75,14 @@ public final class NpcUiInteractionHandler {
         lockedUntil = level.getGameTime() + ticks;
     }
 
-    /** Travellers have vanilla navigation rather than a village movement model. */
+    /** Travellers walk by their own navigation rather than a village movement model. */
     public boolean tickTraveler(AbstractTravelerEntity traveler, ServerLevel level) {
         ServerPlayer player = updatePlayer(traveler, level);
         if (level.getGameTime() >= lockedUntil) return false;
 
         traveler.setLadderClimbTarget(null);
         traveler.holdStillForAnimation();
+        traveler.holdOnLadder();
         if (player != null && player.isAlive() && traveler.facesMenuPlayer()) faceEntity(traveler, player, true);
         return true;
     }

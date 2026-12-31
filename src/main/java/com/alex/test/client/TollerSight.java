@@ -135,7 +135,7 @@ public final class TollerSight {
 
 /** Out of the ground: the ground heaves, a hand, the staff, the hood, then all of him. */
 private static void climb(Toller toller, double before, double time) {
-    if (passed(before, time, 0) && time < 8) TollerArrival.begin(toller, time);
+    TollerArrival.comes(toller, time);
     // One recording for all of it, six seconds as the clip: never faster or slower.
     if (passed(before, time, 0)) toller.level().playLocalSound(toller.getX(), toller.getY() + 1.4, toller.getZ(), ModSounds.TOLLER_CLIMB.get(), SoundSource.HOSTILE, 1.8F, 1, false);
     if (passed(before, time, 1)) {
@@ -312,7 +312,10 @@ private static void climb(Toller toller, double before, double time) {
     /** What this player's own blow did, at once. A CLANG needs nothing here: its clip has begun. */
     static void ownBlow(Toller toller, TollerShow.Blow blow) {
         switch (blow) {
-            case KNOCK -> knock(toller);
+            case KNOCK -> {
+                knock(toller);
+                TollerEars.struck(Minecraft.getInstance().player.getId());
+            }
             case SHOVE -> shoved(toller, true);
             default -> {}
         }
@@ -332,7 +335,10 @@ private static void climb(Toller toller, double before, double time) {
             } else if (act.act() == TollerPayloads.Act.SHOVE) {
                 toller.shoveSeen();
                 shoved(toller, false);
-            } else knock(toller);
+            } else {
+                knock(toller);
+                TollerEars.struck(act.teller());
+            }
         });
     }
 

@@ -106,6 +106,8 @@ public final class GuardPatrolPlanner {
 
     /** True for the guard of a pair that follows the other one's lead (the second of the pair). */
     public static boolean isPatrolFollower(Activity.Context ctx) {
+        // The other one may be fighting the Toller: nobody follows it there to watch.
+        if (com.alex.test.village.raid.TollerRaid.tollerOf(ctx.mgr()) != null) return false;
         if (patrolPartner(ctx) == null) return false;
         Integer index = roster(ctx, false).index.get(ctx.npc().getNpcId());
         return index != null && index % 2 == 1;
@@ -169,8 +171,28 @@ public final class GuardPatrolPlanner {
         roster.builtAt = now;
     }
 
+    /** So far (blocks) from the Toller nobody on patrol stops to look about: whoever has something to do about him is not on patrol. */
+    private static final double OFF_THE_TOLLER = 16;
+
+    private static boolean isBesideToller(Activity.Context ctx, BlockPos at) {
+        var toller = com.alex.test.village.raid.TollerRaid.tollerOf(ctx.mgr());
+        return toller != null && toller.level() == ctx.level() && toller.blockPosition().distSqr(at) < OFF_THE_TOLLER * OFF_THE_TOLLER;
+    }
+
+    /** No place for a breather: on to the next stop. */
+    public static boolean isBesideToller(Activity.Context ctx) {
+        return isBesideToller(ctx, ctx.npc().blockPosition());
+    }
+
     @Nullable
     public static BlockPos villagePatrolPoint(Activity.Context ctx) {
+        BlockPos point = anyPatrolPoint(ctx);
+        for (int again = 0; again < 8 && point != null && isBesideToller(ctx, point); again++) point = anyPatrolPoint(ctx);
+        return point;
+    }
+
+    @Nullable
+    private static BlockPos anyPatrolPoint(Activity.Context ctx) {
         // The follower of a pair patrols where its partner is, not where the
         // village is -- which is what keeps the two of them together.
         if (isPatrolFollower(ctx)) {

@@ -17,7 +17,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.PathfinderMob;
 
 import javax.annotation.Nullable;
+import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 /**
  * The village a golem calls home. A golem adopts a village only by
@@ -42,6 +44,14 @@ public final class GolemHome {
     @Nullable private BlockPos lastInside;
     @Nullable private VillageManager home;
     private int nextCheck, putBackAt;
+    /** The enemies it turned away from, for a while: nearer than others they may be, but not to be got at. */
+    private final Map<LivingEntity, Left> left = new WeakHashMap<>();
+    private static final double CAME_CLOSER = 4, CAME_DOWN = 2;
+
+    private record Left(int from, int until, Vec3 at) {}
+    /** So long it lets go at least of one that only walked on (round and round in a pen, say), and so far one has gone who is somewhere else altogether. */
+    private static final int LETS_GO = 100;
+    private static final double SOMEWHERE_ELSE = 12;
     private boolean looked;
 
     public GolemHome(PathfinderMob golem) {
@@ -117,6 +127,8 @@ public final class GolemHome {
         VillageManager village = current();
         if (village == null) return;
         BlockPos pos = golem.blockPosition();
+        // A portal it comes too near does not take it, as it takes no villager: over there it would be lost to its village. On a lead it goes where it is led.
+        if (golem.tickCount % 10 == 0 && !golem.isLeashed() && !golem.isPassenger() && golem.getPortalCooldown() < 20) golem.setPortalCooldown(20);
         if (village.contains(pos)) {
             if ((golem.tickCount + golem.getId()) % 20 == 0) stepOutOfATree(level);
             if (golem instanceof IronGolem && golem.tickCount % 10 == 0 && golem.getTarget() != null && !mayChase(golem.getTarget())) golem.setTarget(null);
@@ -163,8 +175,50 @@ public final class GolemHome {
         golem.teleportTo(out.x, out.y, out.z);
     }
 
+    void leave(LivingEntity one, int ticks) {
+        left.put(one, new Left(golem.tickCount, golem.tickCount + ticks, one.position()));
+    }
+
+    /** Not to be gone after now, unless it is near by itself or no longer where it could not be got at. */
+    boolean leaves(LivingEntity one) {
+        Left then = left.isEmpty() ? null : left.get(one);
+        if (then == null) return false;
+        // One the golem has within reach at last is fought to the end.
+        boolean reached = golem instanceof IronGolem && isInReach(golem, one);
+        if (golem.tickCount >= then.until || !one.isAlive() || reached || hasComeDown(golem, one, then.at)
+                || golem.tickCount - then.from >= LETS_GO && isElsewhere(golem, one, then.at)) {
+            left.remove(one);
+            return false;
+        }
+        return golem instanceof IronGolem || !golem.getSensing().hasLineOfSight(one);
+    }
+
+    /** It has left the spot where it could not be got at. Up and down its roof an archer walks the whole time: only one that is down here now counts. */
+    static boolean isElsewhere(PathfinderMob golem, LivingEntity one, Vec3 was) {
+        Vec3 moved = one.position().subtract(was);
+        return moved.horizontalDistanceSqr() > SOMEWHERE_ELSE * SOMEWHERE_ELSE
+                || Math.abs(one.getY() - golem.getY()) <= CAME_DOWN && moved.horizontalDistanceSqr() > CAME_CLOSER * CAME_CLOSER;
+    }
+
+    /** From the roof to where the golem is, or up to it. */
+    static boolean hasComeDown(PathfinderMob golem, LivingEntity one, Vec3 was) {
+        return Math.abs(one.getY() - golem.getY()) <= CAME_DOWN && Math.abs(one.getY() - was.y) > CAME_DOWN;
+    }
+
+    /** As Minecraft asks before a blow: near enough, and no shut door between them. */
+    static boolean isInReach(PathfinderMob golem, LivingEntity one) {
+        return golem.isWithinMeleeAttackRange(one) && golem.getSensing().hasLineOfSight(one);
+    }
+
+    /** Once a tick: an enemy somebody else has killed is none any more. Minecraft only looks at one its golem found itself, and with an enemy it would do nothing else. */
+    void forgetTheDead() {
+        LivingEntity enemy = golem.tickCount % 10 == 0 ? golem.getTarget() : null;
+        if (enemy != null && (!enemy.isAlive() || enemy.isRemoved() || enemy.level() != golem.level())) golem.setTarget(null);
+    }
+
     /** A golem guards its village: nobody is followed out of it, but whoever stands within its reach over the border is hit. */
     boolean mayChase(LivingEntity one) {
+        if (leaves(one) || GolemFightGoal.isTame(one)) return false;
         VillageManager village = WalkFeel.golemBorder ? current() : null;
         return village == null || village.contains(one.blockPosition()) || golem.isWithinMeleeAttackRange(one);
     }

@@ -29,8 +29,8 @@ import java.util.function.Predicate;
  * Which blocks of an ordered building show see-through, and which of its cells are marked: all {@link SiteGhost} has to
  * know to draw it, without any drawing. A block shows until the Builder has nothing to place there any more, by his own
  * rule ({@link BuildSite#work}): dirt where grass is wanted is done, and so is a door that stands open. The world is looked
- * over a part a tick, again and again. The blocks come in pieces, from the bottom up as he builds, so one block built
- * means one small piece drawn anew.
+ * over a part a tick, again and again; what was never seen yet, too far off, does not show. The blocks come in pieces,
+ * from the bottom up as he builds, so one block built means one small piece drawn anew.
  */
 final class SiteGhostCells {
     /** Most blocks in a piece, and most cells marked in one colour. */
@@ -38,7 +38,7 @@ final class SiteGhostCells {
 
     /**
      * Worked out from the file once, off the render thread. {@code cells}: the blocks of its outside he places, by their
-     * number, lowest first; {@code byItem}: every cell a block is placed in, by what it costs.
+     * number, lowest first; {@code byItem}: every cell a block or water goes in, by what it costs (a potted plant by both).
      */
     record Plan(BlueprintGhost.Shape shape, int[] cells, Map<Item, int[]> byItem) {
         static Plan read(byte[] bytes, String hash) throws BlueprintException {
@@ -50,17 +50,20 @@ final class SiteGhostCells {
             BlueprintGhost.Shape shape = BlueprintGhost.shape(blueprint, PlanWorldGhost.WORLD_MAX_REAL_BLOCKS);
             List<BlockState> palette = blueprint.palette();
             boolean[] shows = new boolean[palette.size()];
-            Item[] items = new Item[palette.size()];
+            Item[] items = new Item[palette.size()], plants = new Item[palette.size()];
             for (int p = 0; p < shows.length; p++) {
                 shows[p] = shows(palette.get(p));
-                items[p] = shows[p] && BuildSite.placedOnItsOwn(palette.get(p)) ? BuildItems.of(palette.get(p)) : Items.AIR;
+                items[p] = BuildSite.placedOnItsOwn(palette.get(p)) ? BuildItems.of(palette.get(p)) : Items.AIR;
+                plants[p] = BuildItems.plant(palette.get(p));
             }
             int[] cells = shape.prepared().capped() ? new int[0]
                     : Arrays.stream(shape.prepared().cells()).filter(cell -> shows[blueprint.paletteIndex(cell)]).sorted().toArray();
             Map<Item, IntArrayList> lists = new IdentityHashMap<>();
             for (int cell = 0; cell < blueprint.volume(); cell++) {
                 int p = blueprint.paletteIndex(cell);
-                if (p != Blueprint.VOID && items[p] != Items.AIR) lists.computeIfAbsent(items[p], item -> new IntArrayList()).add(cell);
+                if (p == Blueprint.VOID || items[p] == Items.AIR) continue;
+                lists.computeIfAbsent(items[p], item -> new IntArrayList()).add(cell);
+                if (plants[p] != Items.AIR) lists.computeIfAbsent(plants[p], item -> new IntArrayList()).add(cell);
             }
             Map<Item, int[]> byItem = new HashMap<>();
             lists.forEach((item, list) -> byItem.put(item, list.toIntArray()));
@@ -81,7 +84,7 @@ final class SiteGhostCells {
     /** Ordered with "Try again": only these are the order's; empty: all. */
     private IntOpenHashSet only = new IntOpenHashSet();
     private int[] onlyTold = {};
-    /** The blocks that show until they are built; the ones built, by their place in it; the pieces to be drawn anew. */
+    /** The blocks that show until they are built; the ones built (or not seen yet), by their place in it; the pieces to be drawn anew. */
     private int[] cells;
     private final BitSet built = new BitSet(), changed = new BitSet();
     private int at, round;
@@ -103,6 +106,7 @@ final class SiteGhostCells {
     private void begin(int[] shown) {
         cells = shown;
         built.clear();
+        built.set(0, cells.length);
         changed.clear();
         changed.set(0, pieces());
         at = 0;
@@ -123,7 +127,7 @@ final class SiteGhostCells {
             marksChanged = true;
         }
         lacking = shortOf.stream().map(plan.byItem()::get).filter(java.util.Objects::nonNull).flatMapToInt(Arrays::stream)
-                .filter(cell -> only.isEmpty() || only.contains(cell)).sorted().toArray();
+                .filter(cell -> only.isEmpty() || only.contains(cell)).sorted().distinct().toArray();
         lackingAt = 0;
         found.clear();
         if (lacking.length == 0) amber(new int[0]);
@@ -180,9 +184,22 @@ final class SiteGhostCells {
             if (found.size() < MAX_MARKED && loaded.test(pos) && !built(level, pos, state(cell))) found.add(cell);
             if (++lackingAt < lacking.length) continue;
             lackingAt = 0;
-            amber(found.toIntArray());
+            amber(gaps(found.toIntArray()));
             found.clear();
         }
+    }
+
+    /**
+     * Of these cells, lowest first, the ones he went past: he stops {@link BuildSite#GAP_LAYERS} over the lowest gap in the
+     * walls. Without that a house he has hardly begun is amber up to its roof as soon as the planks are out.
+     */
+    private int[] gaps(int[] lack) {
+        for (int cell : lack) {
+            if (!BuildSite.solid(state(cell))) continue;
+            int top = blueprint.yOf(cell) + BuildSite.GAP_LAYERS;
+            return Arrays.stream(lack).filter(each -> blueprint.yOf(each) <= top).toArray();
+        }
+        return lack;
     }
 
     private void amber(int[] now) {
@@ -206,7 +223,7 @@ final class SiteGhostCells {
         return only.isEmpty() && plan.shape().prepared().capped();
     }
 
-    /** Every block was looked at once, so nothing that stands already shows see-through. */
+    /** Every block was looked at once, as far as it could be seen. */
     boolean looked() {
         return looked;
     }
@@ -239,7 +256,7 @@ final class SiteGhostCells {
         return out.toIntArray();
     }
 
-    /** Blocks still to come, of those that show. */
+    /** Blocks that show now: seen, and still to come. */
     int left() {
         return cells.length - built.cardinality();
     }

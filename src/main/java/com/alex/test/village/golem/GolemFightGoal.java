@@ -464,7 +464,12 @@ final class GolemFightGoal extends Goal {
     static boolean isFoe(AbstractGolem golem, @Nullable LivingEntity target, LivingEntity one) {
         if (one == golem || !one.isAlive() || one instanceof Player || one instanceof Creeper) return false;
         if (one instanceof RaidThief thief && thief.isUnseen()) return false;
-        return one == target || one instanceof Enemy && golem.canAttack(one);
+        return one == target || one instanceof Enemy && !isTame(one) && golem.canAttack(one);
+    }
+
+    /** A monster of another mod that belongs to somebody, as long as it is after nobody but other monsters. */
+    static boolean isTame(LivingEntity one) {
+        return one instanceof OwnableEntity pet && pet.getOwnerUUID() != null && !(pet.getOwner() instanceof Enemy) && !(one instanceof Mob mob && mob.getTarget() != null && !(mob.getTarget() instanceof Enemy));
     }
 
     private List<LivingEntity> foes(Vec3 round, double reach) {
@@ -481,7 +486,7 @@ final class GolemFightGoal extends Goal {
     /** The rune of an Enchanter also works in Minecraft's own swing, which knows only how high it throws. */
     void runePush(LivingEntity foe) {
         double gives = 1 - foe.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
-        if (own.helper() != GolemHelper.ENCHANTER || gives <= 0) return;
+        if (own.helper() != GolemHelper.ENCHANTER || gives <= 0 || Frost.isFrozen(foe)) return;
         Vec3 to = flat(foe.position().subtract(golem.position()));
         foe.setDeltaMovement(foe.getDeltaMovement().add((to.lengthSqr() < 1e-6 ? ahead() : to.normalize()).scale(SculptorBalance.RUNE_PUSH * gives)));
         foe.hasImpulse = true;
@@ -489,7 +494,8 @@ final class GolemFightGoal extends Goal {
 
     private void push(LivingEntity foe, Vec3 where, double far, double up) {
         double gives = 1 - foe.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
-        if (gives <= 0) return;
+        // Ice holds it where it is.
+        if (gives <= 0 || Frost.isFrozen(foe)) return;
         Vec3 to = where.lengthSqr() < 1e-6 ? ahead() : where.normalize();
         if (own.helper() == GolemHelper.ENCHANTER) far += SculptorBalance.RUNE_PUSH;
         foe.setDeltaMovement(to.x * far * gives, up * gives, to.z * far * gives);
@@ -498,7 +504,7 @@ final class GolemFightGoal extends Goal {
 
     /** Only what is smaller than itself and nothing special; and there must be room over its head. */
     private boolean canLift(LivingEntity one) {
-        return one instanceof Mob mob && isFoe(mob) && mob.getBbWidth() <= 1.0F && mob.getBbHeight() <= 2.3F && !mob.isPassenger() && !mob.isVehicle()
+        return one instanceof Mob mob && isFoe(mob) && !Frost.isFrozen(mob) && mob.getBbWidth() <= 1.0F && mob.getBbHeight() <= 2.3F && !mob.isPassenger() && !mob.isVehicle()
                 && golem.level().getGameTime() - CARRIED.getOrDefault(mob, Long.MIN_VALUE / 2) > 3
                 && !(mob instanceof RaidWarlord) && !mob.getType().is(Tags.EntityTypes.BOSSES) && mob.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) < 0.8
                 && golem.level().noCollision(golem, AABB.ofSize(golem.position().add(0, 3.6 * size(), 0), 1.6 * size(), 1.9 * size(), 1.6 * size()));
@@ -533,7 +539,7 @@ final class GolemFightGoal extends Goal {
     private boolean isInTheWay(ServerLevel level, Vec3 from, Vec3 ahead, double far) {
         AABB box = new AABB(from, from.add(ahead.scale(far))).inflate(1.5, 1, 1.5);
         return !level.getEntitiesOfClass(LivingEntity.class, box, one -> {
-            if (one == golem || one instanceof Enemy || !one.isAlive() || one.isSpectator()) return false;
+            if (one == golem || one instanceof Enemy && !isTame(one) || !one.isAlive() || one.isSpectator()) return false;
             if (!(one instanceof Player || one instanceof com.alex.test.entity.NpcEntity || one instanceof AbstractVillager
                     || one instanceof OwnableEntity pet && pet.getOwnerUUID() != null)) return false;
             Vec3 to = flat(one.position().subtract(from));

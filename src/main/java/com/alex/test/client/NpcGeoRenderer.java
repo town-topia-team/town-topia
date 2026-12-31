@@ -482,10 +482,14 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         return this.entityRenderDispatcher.distanceToSqr(npc) < cutoff * cutoff;
     }
 
+    /** Drawn lying in a golem's arms: his name would lie on its side as well, so there is none. */
+    private boolean isTurned;
+
     /** With {@code /villagerstatus on}, "Bram · work" instead of the name alone. */
     @Override
     protected void renderNameTag(NpcEntity entity, Component displayName, PoseStack poseStack,
                                  MultiBufferSource bufferSource, int packedLight, float partialTick) {
+        if (isTurned) return;
         Component text = VillagerLabels.statusShown() ? VillagerLabels.withStatus(entity, displayName) : displayName;
         if (CalledLook.showsName(entity)) text = CalledLook.name(text);
         super.renderNameTag(entity, text, poseStack, bufferSource, packedLight, partialTick);
@@ -510,6 +514,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         long cost = ClientCostLog.villagerBegin(entity);
         // In the world's entity pass: one buffer per texture for the whole crowd (CrowdBatching).
         MultiBufferSource source = CrowdBatching.wrap(bufferSource);
+        BedsideGearView.begin(entity, poseStack, partialTick);
         try {
             // Sitting down from in front of the chair: drawn on the way there (ChairArrival).
             var arrival = entity.chairArrival();
@@ -549,13 +554,19 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             }
             // On a golem's shoulder, or on the way up or down.
             boolean rides = com.alex.test.client.golem.GolemRider.begin(entity, poseStack, partialTick);
+            // In a golem's arms, or just laid down out of them.
+            boolean borne = com.alex.test.client.golem.GolemBearer.begin(entity, poseStack, partialTick, entity.getProfession() == Profession.CHILD ? CHILD_SCALE : 1);
             DetailCull.begin(entity, poseStack);
+            BedsideGearView.size();
             StandIn.begin(entity);
+            isTurned = borne;
             try {
                 super.render(entity, entityYaw, partialTick, poseStack, source, packedLight);
             } finally {
+                isTurned = false;
                 StandIn.end();
                 DetailCull.end();
+                if (borne) poseStack.popPose();
                 if (rides) poseStack.popPose();
                 if (carried != null) poseStack.popPose();
                 if (slides || rises) {
@@ -566,11 +577,12 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
                     entity.yHeadRotO = headO;
                 }
             }
+            BedsideGearView.render(entity, poseStack, source);
             if (StandIn.showsCopyOf(entity))
                 renderStandInCopy(entity, entityYaw, partialTick, poseStack, source, packedLight);
             long bubble = ClientCostLog.partStart();
             ThoughtBubbleRenderer.render(entity, poseStack, source, partialTick);
-            DownCountdown.render(entity, poseStack, source);
+            DownCountdown.render(entity, poseStack, source, partialTick);
             ClientCostLog.partEnd(ClientCostLog.Part.BUBBLE, bubble);
         } finally {
             ClientCostLog.villagerEnd(cost);

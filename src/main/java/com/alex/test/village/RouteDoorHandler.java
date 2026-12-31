@@ -25,8 +25,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.gameevent.GameEvent;
-import net.minecraft.world.level.pathfinder.Node;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
@@ -217,7 +215,7 @@ public final class RouteDoorHandler {
         if (!handOpens(state)) return;
 
         if (anchor.distSqr(npcPos) > DOOR_OPEN_DIST_SQ) return;
-        if (!routeContainsDoor.test(anchor) && !isDoorOnVanillaPath(npc, anchor)) return;
+        if (!routeContainsDoor.test(anchor)) return;
 
         setOpen(sl, anchor, true, npc);
         // A raider leaves the doors it opens standing open, as Minecraft's raiders do; a gate it
@@ -266,21 +264,6 @@ public final class RouteDoorHandler {
             at = at.below();
         }
         return at;
-    }
-
-    private boolean isDoorOnVanillaPath(PathfinderMob npc, BlockPos anchorPos) {
-        Path path = npc.getNavigation().getPath();
-        if (path == null) return false;
-
-        for (int i = path.getNextNodeIndex(); i < path.getNodeCount(); i++) {
-            Node node = path.getNode(i);
-            if (node.x == anchorPos.getX()
-                    && node.z == anchorPos.getZ()
-                    && Math.abs(node.y - anchorPos.getY()) <= 1) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

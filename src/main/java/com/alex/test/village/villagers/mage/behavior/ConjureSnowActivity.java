@@ -6,6 +6,7 @@ import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.DepositActivity;
+import com.alex.test.village.brain.DiaryMoments;
 import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.StandClaims;
@@ -267,7 +268,8 @@ public final class ConjureSnowActivity extends Activity {
         if (!pack.addItem(VillageItemOwnership.produce(new ItemStack(Items.SNOW_BLOCK), ctx.mgr()))) return false;
         MageReagents.spend(pack, SculptorBalance.REAGENTS_PER_SNOW_BLOCK);
         left--;
-        made++;
+        // Told with the first block: an alarm can come before the last one.
+        if (made++ == 0) DiaryMoments.did(ctx.npc(), DiaryMoments.What.SNOW, null);
         return true;
     }
 

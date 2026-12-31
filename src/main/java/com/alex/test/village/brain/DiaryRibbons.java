@@ -25,7 +25,10 @@ public final class DiaryRibbons {
     private static final int HAUL_DAY = 32, HAUL_LINE = 16;
 
     /** What made the day special, the strongest first: it gives the ribbon its colour. */
-    public enum Kind { BORN, CAME, FREED, LOSS, CHILD, GREW, HOME, HAUL, GIFT, RAID, BIRTH }
+    public enum Kind { BORN, CAME, FREED, LOSS, BACK, SAVED, CHILD, GREW, HOME, JOB, HAUL, GIFT, FRIEND, RAID, BIRTH, PAGES }
+
+    /** Every so many pages the book itself is worth a ribbon. */
+    private static final int ROUND_PAGES = 100;
 
     /**
      * One ribbon.
@@ -54,8 +57,15 @@ public final class DiaryRibbons {
         Set<String> friends = new HashSet<>();
         long came = -1, bestDay = -1, raidDay = -1;
         boolean born = false;
-        String bestItem = "";
-        int bestCount = 0;
+        String bestItem = "", job = HaulRules.firstJob(lines, 2);
+        // The last real job the book tells of: a token taken away and given back is no new job.
+        String lastJob = "";
+        // The pages so far, whom it first talked with in this book, and the first of them that is a friend: day and name.
+        Set<Long> pages = new HashSet<>();
+        Set<String> met = new HashSet<>();
+        long roundDay = -1, friendDay = -1;
+        String firstFriend = null;
+        int bestCount = 0, roundPages = 0;
         long size = 0;
         for (String line : lines) {
             size += line.length() + 1;
@@ -67,10 +77,21 @@ public final class DiaryRibbons {
             } catch (NumberFormatException broken) {
                 continue;
             }
+            if (pages.add(day) && pages.size() % ROUND_PAGES == 0) {
+                roundDay = day;
+                roundPages = pages.size();
+            }
             switch (part[2]) {
+                case "TRADE" -> {
+                    // Only a change the book saw: what it was before the first of these lines, nobody wrote down.
+                    boolean real = !part[3].equals("NONE") && !part[3].equals("CHILD");
+                    if (real && (!lastJob.isEmpty() || came >= 0) && !part[3].equals(job) && !part[3].equals(lastJob)) special(days, day).put(Kind.JOB, "JOB\t" + part[3]);
+                    if (real) lastJob = part[3];
+                    job = part[3];
+                }
                 case "BANK" -> {
                     int count = part.length > 4 ? number(part[4]) : 0;
-                    if (count <= 0) continue;
+                    if (count <= 0 || !HaulRules.counts(job, part[3])) continue;
                     int all = hauls.merge(part[0] + "\t" + part[3], count, Integer::sum);
                     // The first of two equal days keeps its place.
                     if (all > bestCount) {
@@ -80,7 +101,18 @@ public final class DiaryRibbons {
                     }
                 }
                 case "TALKED" -> {
-                    if (part.length > 4 && part[4].equals("FRIEND") && !part[3].isBlank()) friends.add(part[3]);
+                    if (part.length > 4 && part[4].equals("NEW")) met.add(part[3]);
+                    if (part.length > 4 && part[4].equals("FRIEND") && !part[3].isBlank()) {
+                        friends.add(part[3]);
+                        // Only a friendship the book saw begin: an older one began on a day nobody wrote down.
+                        if (firstFriend == null && met.contains(part[3])) {
+                            firstFriend = part[3];
+                            friendDay = day;
+                        }
+                    }
+                }
+                case "MOMENT" -> {
+                    if (part[3].equals("SAVED") && part.length > 4) special(days, day).put(Kind.SAVED, "SAVED\t" + part[4]);
                 }
                 case "SORTED" -> {
                     if (part[3].equals("NO_BED")) special(days, day).putIfAbsent(Kind.HOME, "BED");
@@ -105,7 +137,7 @@ public final class DiaryRibbons {
                 }
                 case "EVENT" -> {
                     String who = part.length > 4 ? part[4] : "-", name = part.length > 5 ? part[5] : "";
-                    boolean self = who.equals("SELF"), close = who.equals("CHILD") || who.equals("PARENT") || who.equals("HOUSEMATE");
+                    boolean self = who.equals("SELF"), close = DiaryPast.isClose(who);
                     switch (part[3]) {
                         case "JOINED" -> {
                             if (!self) continue;
@@ -130,12 +162,19 @@ public final class DiaryRibbons {
                         }
                         case "FREED" -> {
                             if (self) special(days, day).putIfAbsent(Kind.FREED, "FREED");
+                            String backName = self || name.isEmpty() ? null : close ? name : friendIn(name, friends);
+                            // Somebody of its own before a friend.
+                            if (backName == null) continue;
+                            if (close && !who.equals(DiaryFamily.FRIEND)) special(days, day).put(Kind.BACK, "BACK\t" + backName);
+                            else special(days, day).putIfAbsent(Kind.BACK, "BACK\t" + backName);
                         }
                         case "DEATH", "TAKEN" -> {
-                            if (self || name.isEmpty() || !close && friends.stream().noneMatch(friend -> DiaryPast.names(name, friend))) continue;
-                            String lost = (part[3].equals("DEATH") ? "DIED\t" : "TAKEN\t") + name;
+                            if (self || name.isEmpty()) continue;
+                            String lostName = close ? name : friendIn(name, friends);
+                            if (lostName == null) continue;
+                            String lost = (part[3].equals("DEATH") ? "DIED\t" : "TAKEN\t") + lostName;
                             // Somebody of its own before a friend.
-                            if (close) special(days, day).put(Kind.LOSS, lost);
+                            if (close && !who.equals(DiaryFamily.FRIEND)) special(days, day).put(Kind.LOSS, lost);
                             else special(days, day).putIfAbsent(Kind.LOSS, lost);
                         }
                         case "RAID" -> {
@@ -153,14 +192,22 @@ public final class DiaryRibbons {
                 default -> { }
             }
         }
-        // The best one may have stood on a page that is gone.
+        // The best one may have stood on a page that is gone, and so may the first friend and the first of its pages.
         if (size >= DiaryPast.WHOLE_BOOK) {
             bestCount = 0;
             if (came < 0) came = PAGES_LOST;
+        } else {
+            if (firstFriend != null) special(days, friendDay).put(Kind.FRIEND, "FRIEND\t" + firstFriend);
+            if (roundPages > 0) special(days, roundDay).put(Kind.PAGES, "PAGES\t" + roundPages);
         }
         if (bestCount >= HAUL_DAY) special(days, bestDay).put(Kind.HAUL, "HAUL\t" + bestItem + "\t" + bestCount);
         if (bestCount < HAUL_LINE) bestDay = -1;
         return new Found(came, born, bestDay, bestDay < 0 ? "" : bestItem, bestDay < 0 ? 0 : bestCount, chosen(days));
+    }
+
+    /** The friend a piece of news is about ("Farmer Kel Miller"), by the name a narrow cover can shorten to "Kel"; null for none. */
+    private static String friendIn(String news, Set<String> friends) {
+        return friends.stream().filter(friend -> DiaryPast.names(news, friend)).max(Comparator.comparingInt(String::length)).orElse(null);
     }
 
     private static EnumMap<Kind, String> special(TreeMap<Long, EnumMap<Kind, String>> days, long day) {

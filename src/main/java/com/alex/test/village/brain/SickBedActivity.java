@@ -239,7 +239,7 @@ public final class SickBedActivity extends Activity {
             npc.setAnimation(VillagerAnimationState.bedSleep(SleepStyle.Pose.BACK));
             ctx.brain().markSleptInBedTonight();
             DiaryBook.fellAsleep(npc, ctx.level().getDayTime());
-            DiaryBook.lies(npc, false);
+            DiaryBook.liesInSickBed(npc);
         } else if (!spot.low()) {
             show(npc, deck.next(npc.getRandom()::nextInt));
         }

@@ -106,6 +106,14 @@ public final class LunchPacker {
         return asItWas;
     }
 
+    /**
+     * How many of only the food at {@code index} a copper golem may bring this villager: no more than he may have of it, nor than his whole share. Crops
+     * only for somebody with few meals, as when he packs himself; raw meat never.
+     */
+    public static <T> int bring(List<Food<T>> foods, int index, int people, int kinds, int planting) {
+        return foods.get(index).kind() == Kind.LAST ? 0 : new Pack<>(foods, people, kinds, kinds, planting).only(index);
+    }
+
     /** One pack being filled on paper. */
     private static final class Pack<T> {
         final List<Food<T>> foods;
@@ -162,6 +170,15 @@ public final class LunchPacker {
             for (int i : order) if (foods.get(i).kind() == Kind.LAST) put(i, Math.min(foods.get(i).carried(), full - total), own);
             lastResort();
             return after;
+        }
+
+        /** More of this one food and nothing else; what he carries stays. */
+        int only(int index) {
+            for (int i : order) if (!foods.get(i).kind().stays()) put(i, foods.get(i).carried(), Integer.MAX_VALUE);
+            int had = after[index];
+            if (foods.get(index).kind() != Kind.CROP) takeMeals(index, foods.get(index).kind().most);
+            else put(index, Math.min(foods.get(index).stock(), Math.min(full, WITH_CROPS) - planting - total), kinds);
+            return after[index] - had;
         }
 
         private void takeMeals(int i, int most) {

@@ -2,14 +2,16 @@ package com.alex.test.village.letters;
 
 import com.alex.test.Tr;
 import com.alex.test.block.VillageBoardBlock;
+import com.alex.test.entity.NpcEntity;
+import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.entity.visitor.NomadEntity;
 import com.alex.test.network.LettersPayloads;
-import com.alex.test.network.LettersPayloads.Applicant;
+import com.alex.test.network.LettersPayloads.Guest;
+import com.alex.test.network.LettersPayloads.JobLine;
 import com.alex.test.network.LettersPayloads.Person;
-import com.alex.test.network.LettersPayloads.Pin;
+import com.alex.test.network.LettersPayloads.Skill;
+import com.alex.test.network.LettersPayloads.Space;
 import com.alex.test.network.LettersPayloads.WishLine;
-import com.alex.test.town.FirstStep;
-import com.alex.test.town.MayorBookData;
 import com.alex.test.town.MayorShop;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -23,12 +25,14 @@ import com.alex.test.village.villagers.core.ProfessionSkill;
 import com.alex.test.village.villagers.registry.VillagerJobManager;
 import com.alex.test.village.visitors.NomadRecruitment;
 import com.alex.test.village.visitors.TravelerLifecycleRules;
+import com.alex.test.village.visitors.TravelerNight;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -42,8 +46,8 @@ public final class BoardDesk {
 
     /** As far as a player may stand from the board, like from the Mayor. */
     private static final double REACH_SQR = 64.0;
-    /** What the window has room for. */
-    private static final int MOST_NAMES = 3;
+    /** Of the village's own people without a job: enough to choose from. */
+    private static final int MOST_OWN = 30;
 
     private BoardDesk() {}
 
@@ -65,7 +69,9 @@ public final class BoardDesk {
                 || !VillageBoardBlock.isMain(level.getBlockState(board))) return;
         VillageManager village = VillageManagerRegistry.get(level.getServer()).findVillageAt(level, board);
         if (village == null || village.getLevel() != level) return;
-        send(player, village, board, false, answer(player, village, level, act));
+        Answer answer = answer(player, village, level, act);
+        // Only noted down: the window knows what it has shown.
+        if (act.deed() != LettersPayloads.Deed.SEEN) send(player, village, board, false, answer);
     }
 
     private static Answer answer(ServerPlayer player, VillageManager village, ServerLevel level, LettersPayloads.Act act) {
@@ -73,6 +79,12 @@ public final class BoardDesk {
         if (act.deed() == LettersPayloads.Deed.PAY) {
             Newcomer who = Newcomer.forJob(act.job());
             return who == null ? Answer.NONE : pay(player, village, level, who);
+        }
+        if (act.deed() == LettersPayloads.Deed.SEEN) {
+            LettersData data = LettersData.get(level.getServer());
+            Newcomer who = Newcomer.forJob(act.job());
+            if (who != null && data.of(village).sawOpen(player.getUUID(), who)) data.setDirty();
+            return Answer.NONE;
         }
         // The same right as giving somebody a job.
         if (!ClaimLock.mayIn(player, village, ClaimLock.Act.USE)) {
@@ -82,10 +94,11 @@ public final class BoardDesk {
         return switch (act.deed()) {
             case INVITE -> invite(village, level, Newcomer.forJob(act.job()));
             case CANCEL -> cancel(village, level, Newcomer.forJob(act.job()));
-            case PIN -> pin(player, village, level, job(act.job()));
-            case UNPIN -> unpin(player, village, level, job(act.job()));
-            case HIRE -> hire(player, village, level, job(act.job()), act.nomad());
-            case LOOK, PAY -> Answer.NONE;
+            case HANG -> hang(player, village, level, job(act.job()));
+            case TAKE_DOWN -> takeDown(player, village, level, job(act.job()));
+            case HIRE -> hire(player, village, level, act);
+            case BANNER -> banner(player, village, level, BoardPath.byName(act.job()));
+            case LOOK, PAY, SEEN -> Answer.NONE;
         };
     }
 
@@ -102,8 +115,10 @@ public final class BoardDesk {
         }
         boolean known = data.knownTo(village).contains(who);
         VillageFacts facts = VillageLook.at(village, level, true);
+        boolean brings = BuildingSale.brings(village, level, who);
         letters.invite(who, facts, known);
         data.setDirty();
+        if (brings) BuildingSale.tellNew(village, level, who);
         LettersClock.look(village, level, data, who, facts, known, TravelerLifecycleRules.dayIndex(level.getDayTime()));
         return Answer.yes(Tr.c("screen.dynamicvillages.board.invited", "Your invitation to %s is on its way.", who.fullName()));
     }
@@ -116,7 +131,7 @@ public final class BoardDesk {
         return Answer.yes(Tr.c("screen.dynamicvillages.board.cancelled", "You took back your invitation to %s.", who.fullName()));
     }
 
-    /** Opens a job for emeralds. Shared by the board's album and the Mayor's shop: same price, same right, same words. */
+    /** Opens a job for emeralds. */
     private static Answer pay(ServerPlayer player, VillageManager village, ServerLevel level, Newcomer who) {
         if (!ClaimLock.mayIn(player, village, ClaimLock.Act.SHOP)) {
             return Answer.no(Component.literal(ClaimLock.shopRefusal(village)));
@@ -124,25 +139,16 @@ public final class BoardDesk {
         if (LettersData.get(level.getServer()).of(village).isOpen(who)) {
             return Answer.no(Tr.c("screen.dynamicvillages.board.already_open", "That job is already open here."));
         }
-        if (!MayorShop.pay(player, village, who.price())) {
-            return Answer.no(Tr.c("screen.dynamicvillages.board.too_few",
-                    "That costs %s of this village's emeralds. You have %s.", who.price(),
-                    MayorShop.villageEmeralds(player.getInventory(), village)));
-        }
+        if (!MayorShop.hasTownHall(village)) return noTownHall();
+        if (!MayorShop.pay(player, village, who.price())) return tooFew(player, village, who.price());
+        boolean brings = BuildingSale.brings(village, level, who);
         OpenJobs.open(village, level, who, VillageLetters.Why.PAID);
         player.inventoryMenu.broadcastFullState();
         level.playSound(null, player.blockPosition(), SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 1F, 1F);
         Component line = Tr.c("chat.dynamicvillages.letters.paid", "The Mayor sells %s tokens from now on.", OpenJobs.jobName(who));
         LettersClock.tell(village, level, OpenJobs.villageLine(line));
+        if (brings) BuildingSale.tellNew(village, level, who);
         return Answer.yes(line);
-    }
-
-    /** From the Mayor's shop. The message for its result line. */
-    public static MayorShop.Purchase payAtTheMayor(ServerPlayer player, VillageManager village, Newcomer who) {
-        int before = MayorShop.villageEmeralds(player.getInventory(), village);
-        Answer answer = pay(player, village, player.serverLevel(), who);
-        int left = MayorShop.villageEmeralds(player.getInventory(), village);
-        return new MayorShop.Purchase(!answer.bad(), answer.line().getString(), before - left, left);
     }
 
     // --- hiring -----------------------------------------------------------------------------------------------------
@@ -153,36 +159,47 @@ public final class BoardDesk {
         return null;
     }
 
-    private static Answer pin(ServerPlayer player, VillageManager village, ServerLevel level, @Nullable Profession job) {
-        if (job == null) return Answer.NONE;
+    /** Free. Whoever visits and knows the job may sign it, and a few come because of it (NomadEntity.arriveForPosters). */
+    private static Answer hang(ServerPlayer player, VillageManager village, ServerLevel level, @Nullable Profession job) {
+        if (job == null || !MayorShop.jobPrices(village, player).containsKey(job)) return Answer.NONE;
+        if (!OpenJobs.isOpen(village, job)) return notOpen();
         LettersData data = LettersData.get(level.getServer());
-        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (VillagerJobManager.professionForToken(stack) != job || !VillageTokenBinding.matches(stack, village)) continue;
-            if (!data.of(village).pin(job.name())) {
-                return Answer.no(Tr.c("screen.dynamicvillages.board.no_pin", "That job hangs here already, or the board is full."));
-            }
-            stack.shrink(1);
-            player.inventoryMenu.broadcastFullState();
-            data.setDirty();
-            VillageBoards.changed(village, level);
-            level.playSound(null, player.blockPosition(), SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 1F, 1F);
-            return Answer.yes(Tr.c("screen.dynamicvillages.board.pinned", "Nomads who visit can put their name under it now."));
+        if (!data.of(village).hangPoster(job.name())) {
+            return Answer.no(Tr.c("screen.dynamicvillages.board.no_poster", "That poster hangs here already, or the board is full."));
         }
-        return Answer.no(Tr.c("screen.dynamicvillages.board.no_token",
-                "You carry no such token of this village. The Mayor sells them."));
+        data.setDirty();
+        VillageBoards.changed(village, level);
+        level.playSound(null, player.blockPosition(), SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 1F, 1F);
+        return Answer.yes(Tr.c("screen.dynamicvillages.board.hung", "The poster hangs. Nomads who know the job will see it."));
     }
 
-    private static Answer unpin(ServerPlayer player, VillageManager village, ServerLevel level, @Nullable Profession job) {
+    private static Answer notOpen() {
+        return Answer.no(Tr.c("screen.dynamicvillages.board.not_open", "Nobody here knows that job yet. The People page says who does."));
+    }
+
+    /** One that was paid for with a token gives the token back. */
+    private static Answer takeDown(ServerPlayer player, VillageManager village, ServerLevel level, @Nullable Profession job) {
         LettersData data = LettersData.get(level.getServer());
-        if (job == null || !data.of(village).unpin(job.name())) return Answer.NONE;
+        VillageLetters letters = data.of(village);
+        if (job == null) return Answer.NONE;
+        boolean paid = letters.isPaid(job.name());
+        if (!letters.takePosterDown(job.name())) return Answer.NONE;
+        BoardSigning.forgetOld(village, level, letters);
         data.setDirty();
-        ItemStack token = token(village, job);
-        if (!player.getInventory().add(token)) player.drop(token, false);
-        player.inventoryMenu.broadcastFullState();
+        if (paid) {
+            ItemStack token = token(village, job);
+            give(player, token);
+            player.inventoryMenu.broadcastFullState();
+        }
         VillageBoards.changed(village, level);
         level.playSound(null, player.blockPosition(), SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 1F, 1F);
-        return Answer.NONE;
+        return Answer.yes(Tr.c("screen.dynamicvillages.board.taken_down", "The poster is down."));
+    }
+
+    /** Into the pockets, else at the feet. Minecraft lets a stack vanish that finds no place with a creative player. */
+    private static void give(ServerPlayer player, ItemStack stack) {
+        boolean vanishes = player.hasInfiniteMaterials() && player.getInventory().getFreeSlot() < 0;
+        if (vanishes || !player.getInventory().add(stack)) player.drop(stack, false);
     }
 
     private static ItemStack token(VillageManager village, Profession job) {
@@ -191,22 +208,76 @@ public final class BoardDesk {
         return token;
     }
 
-    private static Answer hire(ServerPlayer player, VillageManager village, ServerLevel level, @Nullable Profession job,
-                               java.util.UUID nomadId) {
+    /** This village's token for the job in the player's pockets; empty without one. */
+    private static ItemStack carried(ServerPlayer player, VillageManager village, Profession job) {
+        Item wanted = VillagerJobManager.tokenItem(job);
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.is(wanted) && VillageTokenBinding.matches(stack, village)) return stack;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * Gives somebody a job: with the token that hangs there, else with one the player carries, else for the Mayor's price.
+     * Everything is asked first and paid last, so a refusal costs nothing.
+     */
+    private static Answer hire(ServerPlayer player, VillageManager village, ServerLevel level, LettersPayloads.Act act) {
+        Profession job = job(act.job());
+        if (job == null) return Answer.NONE;
+        if (!(level.getEntity(act.person()) instanceof NpcEntity person)) return gone();
+        NomadEntity nomad = person instanceof NomadEntity guest ? guest : null;
+        if (nomad != null ? !canSign(nomad, village) : !isFree(person, village)) return gone();
+        if (nomad != null && !village.contains(nomad.blockPosition())) {
+            return Answer.no(Tr.c("screen.dynamicvillages.board.outside", "%s is outside the village right now.", nomad.getDisplayName()));
+        }
+        if (nomad != null && TravelerNight.isAsleep(nomad)) {
+            return Answer.no(Tr.c("screen.dynamicvillages.board.asleep", "%s is asleep. Come back in the morning.", nomad.getDisplayName()));
+        }
         LettersData data = LettersData.get(level.getServer());
         VillageLetters letters = data.of(village);
-        if (job == null || !letters.pins().contains(job.name())) return Answer.NONE;
-        if (!(level.getEntity(nomadId) instanceof NomadEntity nomad) || !canSign(nomad, village) || !letters.hasSigned(nomadId)) {
-            return Answer.no(Tr.c("screen.dynamicvillages.board.gone", "They have left the village."));
+        ItemStack token = letters.isPaid(job.name()) ? token(village, job) : carried(player, village, job);
+        int price = 0;
+        if (token.isEmpty()) {
+            if (!OpenJobs.isOpen(village, job)) return notOpen();
+            if (!ClaimLock.mayIn(player, village, ClaimLock.Act.SHOP)) return Answer.no(Component.literal(ClaimLock.shopRefusal(village)));
+            if (!MayorShop.hasTownHall(village)) return noTownHall();
+            Integer asked = MayorShop.jobPrices(village, player).get(job);
+            if (asked == null) return Answer.no(Tr.c("screen.dynamicvillages.board.not_sold", "The Mayor does not sell that token."));
+            price = asked;
+            // The village grew, or the token the window counted on is gone: nobody pays more than they were shown.
+            if (price > act.price()) {
+                return Answer.no(Tr.c("screen.dynamicvillages.board.price_now", "The price is %s emeralds now. Nothing was paid.", price));
+            }
+            if (MayorShop.villageEmeralds(player.getInventory(), village) < price) return tooFew(player, village, price);
+            token = token(village, job);
         }
-        Component name = nomad.getDisplayName();
-        Component refusal = NomadRecruitment.hire(nomad, player, village, level, job, token(village, job));
+        Component name = person.getDisplayName();
+        Component refusal = nomad != null ? NomadRecruitment.hire(nomad, player, village, level, job, token)
+                : VillagerJobManager.giveJob(person, player, village, level, job, token);
         if (refusal != null) return Answer.no(refusal);
-        letters.unpin(job.name());
-        letters.signed.remove(nomadId);
+        if (price > 0) MayorShop.pay(player, village, price);
+        // A free poster came down with the token (OpenJobs.tokenUsed); a paid one has paid for this.
+        letters.takePosterDown(job.name());
+        letters.signed.remove(act.person());
+        BoardSigning.forgetOld(village, level, letters);
         data.setDirty();
+        player.inventoryMenu.broadcastFullState();
         VillageBoards.changed(village, level);
         return Answer.yes(Tr.c("screen.dynamicvillages.board.hired", "%s works for the village now.", name));
+    }
+
+    private static Answer gone() {
+        return Answer.no(Tr.c("screen.dynamicvillages.board.gone", "They have left the village."));
+    }
+
+    private static Answer noTownHall() {
+        return Answer.no(Tr.c("screen.dynamicvillages.board.no_town_hall", "The Mayor sells nothing while the Town Hall does not work."));
+    }
+
+    private static Answer tooFew(ServerPlayer player, VillageManager village, int price) {
+        return Answer.no(Tr.c("screen.dynamicvillages.board.too_few", "That costs %s of this village's emeralds. You have %s.", price,
+                MayorShop.villageEmeralds(player.getInventory(), village)));
     }
 
     /** Somebody who may put their name down: a guest who is staying, and a newcomer only once they have shown their work. */
@@ -214,6 +285,28 @@ public final class BoardDesk {
         return nomad.isAlive() && !nomad.isRemoved() && village.getVillageId().equals(nomad.getVillageId())
                 && !nomad.isReturningHome() && !village.nomads().isOffended(nomad.getUUID())
                 && (nomad.visit() == null || nomad.visit().isDone());
+    }
+
+    /** One of the village's own grown people with nothing to do. */
+    private static boolean isFree(@Nullable NpcEntity npc, VillageManager village) {
+        return npc != null && npc.isAlive() && !npc.isRemoved() && npc.isVillageMember() && !(npc instanceof MayorEntity)
+                && npc.getProfession() == Profession.NONE && npc.knockedDown() == null && village.getModel(npc.getNpcId()) != null;
+    }
+
+    /** A complete path's banner, once for the whole village. */
+    private static Answer banner(ServerPlayer player, VillageManager village, ServerLevel level, @Nullable BoardPath path) {
+        LettersData data = LettersData.get(level.getServer());
+        if (path == null) return Answer.NONE;
+        if (data.of(village).hasBanner(path)) {
+            return Answer.no(Tr.c("screen.dynamicvillages.board.banner.taken", "The village has this banner already."));
+        }
+        if (!data.of(village).takeBanner(path)) return Answer.NONE;
+        data.setDirty();
+        ItemStack banner = PathBanner.of(path, VillageNames.plain(village, VillageNames.Form.IN_SENTENCE), level.registryAccess());
+        give(player, banner);
+        player.inventoryMenu.broadcastFullState();
+        level.playSound(null, player.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.5F, 1F);
+        return Answer.yes(Tr.c("screen.dynamicvillages.board.banner.got", "The banner is yours to hang up in the village."));
     }
 
     // --- what the window shows --------------------------------------------------------------------------------------
@@ -224,6 +317,7 @@ public final class BoardDesk {
         VillageLetters letters = data.of(village);
         Set<Newcomer> known = data.knownTo(village);
         VillageFacts facts = VillageLook.at(village, level, true);
+        Set<Newcomer> notSold = BuildingSale.notSold(village, level);
         List<Person> people = new ArrayList<>();
         for (Newcomer who : Newcomer.values()) {
             VillageLetters.Invitation invitation = letters.invitation(who);
@@ -236,44 +330,68 @@ public final class BoardDesk {
                 wishes.add(new WishLine(wish.kind(), wish.what(), wish.need(), met ? wish.need() : wish.have(facts), met));
             }
             people.add(new Person(who, letters.hasMet(who), letters.isOpen(who), letters.letters().contains(who),
-                    invitation != null, invitation != null && invitation.comesOn() >= 0, letters.isVisiting(who), wishes));
+                    invitation != null, invitation != null && invitation.comesOn() >= 0, letters.isVisiting(who), notSold.contains(who), wishes));
         }
         long working = 0L;
         for (VillagerModel model : village.getVillagers()) {
             if (model.puppet() != null && model.puppet().isAlive()) working |= 1L << model.puppet().getProfession().ordinal();
         }
-        List<Pin> pins = new ArrayList<>();
-        for (String name : letters.pins()) {
-            Profession job = job(name);
-            if (job != null) pins.add(new Pin(name, applicants(village, level, letters, job)));
-        }
+        if (!letters.hasLooked(player.getUUID())) data.setDirty();
+        int fresh = 0, banners = 0;
+        for (Newcomer who : letters.freshFor(player.getUUID())) fresh |= 1 << who.ordinal();
+        for (BoardPath path : BoardPath.values()) if (letters.hasBanner(path)) banners |= 1 << path.ordinal();
+        NomadRecruitment.Space space = NomadRecruitment.space(village, level);
         PacketDistributor.sendToPlayer(player, new LettersPayloads.State(open, board, VillageNames.plain(village, VillageNames.Form.TITLE),
                 letters.size().ordinal(), village.getVillagers().size(),
                 ClaimLock.mayIn(player, village, ClaimLock.Act.USE), ClaimLock.mayIn(player, village, ClaimLock.Act.SHOP),
-                MayorShop.villageEmeralds(player.getInventory(), village), working, nextStep(player, village),
-                answer.line().getString(), answer.bad(), people, pins));
+                MayorShop.villageEmeralds(player.getInventory(), village), working,
+                answer.line().getString(), answer.bad(), people, letters.wanted(), letters.paidPosters(),
+                guests(village, level, letters), jobs(player, village, letters), new Space(space.freeBeds(), space.food(), space.more()),
+                fresh, banners, VillageBoards.everybodySeen(village)));
     }
 
-    private static List<Applicant> applicants(VillageManager village, ServerLevel level, VillageLetters letters, Profession job) {
-        List<Applicant> out = new ArrayList<>();
-        for (java.util.UUID id : letters.signed) {
-            if (out.size() >= MOST_NAMES) break;
-            if (!(level.getEntity(id) instanceof NomadEntity nomad) || !canSign(nomad, village)) continue;
+    /** Everybody who can be hired today: the nomads first, then the village's own people without a job. */
+    private static List<Guest> guests(VillageManager village, ServerLevel level, VillageLetters letters) {
+        List<Guest> out = new ArrayList<>();
+        long now = level.getGameTime(), clock = level.getDayTime();
+        for (NomadEntity nomad : village.nomads().currentNomads(level)) {
+            if (!canSign(nomad, village)) continue;
             Newcomer who = nomad.newcomer();
-            if (who != null && OpenJobs.job(who) != job) continue;
-            int skill = 1;
-            for (ProfessionSkill one : nomad.getProfessionSkills()) if (one.profession() == job) skill = one.level();
-            List<PersonalityTraits.Trait> traits = PersonalityTraits.of(nomad.personality());
-            out.add(new Applicant(id, nomad.getId(), nomad.getDisplayName().getString(), skill,
-                    traits.isEmpty() ? -1 : traits.get(0).ordinal()));
+            long leavesOn = TravelerLifecycleRules.dayIndex(clock + Math.max(0L, nomad.getDepartureAtGameTime() - now));
+            out.add(guest(nomad, who, (int) Math.clamp(leavesOn - TravelerLifecycleRules.dayIndex(clock), 0L, 99L), false,
+                    letters.hasSigned(nomad.getUUID())));
+        }
+        int own = 0;
+        for (VillagerModel model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (own >= MOST_OWN || !isFree(npc, village)) continue;
+            out.add(guest(npc, null, 0, true, false));
+            own++;
         }
         return out;
     }
 
-    /** The first of the Mayor's first steps still open, or -1. */
-    private static int nextStep(ServerPlayer player, VillageManager village) {
-        int done = MayorBookData.get(player.server).tickSteps(village) | FirstStep.offIn(village);
-        for (FirstStep step : FirstStep.values()) if ((done & step.bit()) == 0) return step.ordinal();
-        return -1;
+    private static Guest guest(NpcEntity npc, @Nullable Newcomer who, int leaves, boolean own, boolean signed) {
+        List<Skill> skills = new ArrayList<>();
+        for (ProfessionSkill one : npc.getProfessionSkills()) {
+            // Somebody who came for one job takes no other.
+            if (who == null || one.profession() == OpenJobs.job(who)) skills.add(new Skill(one.profession().name(), one.level()));
+        }
+        List<Integer> traits = new ArrayList<>();
+        for (PersonalityTraits.Trait trait : PersonalityTraits.of(npc.personality())) traits.add(trait.ordinal());
+        return new Guest(npc.getUUID(), npc.getDisplayName().getString(), who == null ? -1 : who.ordinal(), leaves, own, signed, skills, traits);
+    }
+
+    /** Every job the Mayor sells, or that can be given with a token that is there already. */
+    private static List<JobLine> jobs(ServerPlayer player, VillageManager village, VillageLetters letters) {
+        var prices = MayorShop.jobPrices(village, player);
+        List<JobLine> out = new ArrayList<>();
+        for (Profession job : VillagerJobManager.eligibleProfessions()) {
+            boolean free = letters.isPaid(job.name()) || !carried(player, village, job).isEmpty();
+            Integer price = prices.get(job);
+            if (price != null || free) out.add(new JobLine(job.name(), price == null ? -1 : price, OpenJobs.isOpen(village, job), free,
+                    VillagerJobManager.workplaceRefusal(village, job, null) == null));
+        }
+        return out;
     }
 }

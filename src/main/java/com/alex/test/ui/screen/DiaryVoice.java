@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -49,14 +50,19 @@ final class DiaryVoice {
     /** The smallest deck for things said now and then, so that even a short list does not come back within a week. */
     private static final int SMALLEST_DECK = 8;
 
-    private final Lean work, people, main;
+    /** How it writes at the line being written: a child writes as a child ({@link #as}), whoever it grew up to be. */
+    private Lean work, people, main;
     /** Its second-strongest lean, mixed in now and then (round 15); PLAIN when it has none. */
-    private final Lean second;
-    private final Profession job;
+    private Lean second;
+    /** The job it had when the line was written. */
+    private Profession job;
     /** Round 17: the same for this villager on every load. */
     private final long number;
     /** What kind of diary writer it is, for life; null for a child. */
-    @Nullable private final DiaryCharacter character;
+    @Nullable private DiaryCharacter character;
+    /** The same as a grown-up. */
+    private final Lean grownWork, grownPeople, grownMain, grownSecond;
+    private final DiaryCharacter grownCharacter;
 
     // Round 20: habits for life, from the lasting number.
     /** One in this many lines may get an ending of its own (terse 7, plain 5, wordy 3). */
@@ -77,8 +83,12 @@ final class DiaryVoice {
     private Mood mood = Mood.PLAIN;
     private boolean raining;
     private boolean workStarted;
+    /** The page tells of work although it has no job: an old page, from when it had one the book does not know. */
+    private boolean hadWork;
     /** A death, a kidnapping or a lost raid: no character words at all; a day without food: no jokes. */
     private boolean sadDay, hungryDay;
+    /** From here on no jokes and nothing cheerful: somebody close is lost, or with the kidnappers ({@link #quiet(boolean)}). */
+    private boolean quiet;
     /** It felt miserable today; {@code feel} = how it felt at bedtime (null while the day is still going). */
     private boolean misery;
     @Nullable private String feel;
@@ -96,38 +106,54 @@ final class DiaryVoice {
     @Nullable private String haulName;
     private int haulCount;
     private boolean afterMeal;
+    /** At this line it is in the middle of its work. */
+    private boolean atWork;
+    /** Raiders came, somebody is free again, it was knocked down: it goes to bed without a joke. */
+    private boolean bigDay;
 
     DiaryVoice(float[] leanings, Profession job, int number) {
-        this.job = job;
         this.number = number;
         long habits = mix(number * 0x632BE59BD9B4E019L + 17L);
         int wordiness = (int) Math.floorMod(habits, 3L);
         this.endingEvery = wordiness == 0 ? 7 : wordiness == 1 ? 5 : 3;
         this.counter = Math.floorMod(habits >>> 8, 4L) == 0;
         this.greets = Math.floorMod(habits >>> 16, 2L) == 0;
-        if (job == Profession.CHILD) {
-            work = people = main = Lean.CHILD;
-            second = Lean.PLAIN;
-            character = null;
-            return;
-        }
         float drive = (leanings[0] - 0.90f) / 0.10f;
         float social = (leanings[1] - 0.85f) / 0.15f;
         float pace = (leanings[2] - 1.00f) / 0.20f;
         Lean driveLean = Math.abs(drive) < LEANS_AT ? Lean.PLAIN : drive > 0 ? Lean.HARD : Lean.EASY;
         Lean paceLean = Math.abs(pace) < LEANS_AT ? Lean.PLAIN : pace > 0 ? Lean.QUICK : Lean.STEADY;
-        work = driveLean != Lean.PLAIN ? driveLean : paceLean;
-        people = Math.abs(social) < LEANS_AT ? Lean.PLAIN : social > 0 ? Lean.CHATTY : Lean.QUIET;
+        grownWork = driveLean != Lean.PLAIN ? driveLean : paceLean;
+        grownPeople = Math.abs(social) < LEANS_AT ? Lean.PLAIN : social > 0 ? Lean.CHATTY : Lean.QUIET;
         // Strongest and second-strongest of the three.
         float[] size = {Math.abs(drive), Math.abs(social), Math.abs(pace)};
-        Lean[] leans = {driveLean, people, paceLean};
+        Lean[] leans = {driveLean, grownPeople, paceLean};
         int first = 0;
         for (int i = 1; i < 3; i++) if (size[i] > size[first]) first = i;
         int next = first == 0 ? 1 : 0;
         for (int i = 0; i < 3; i++) if (i != first && size[i] > size[next]) next = i;
-        main = size[first] < LEANS_AT ? Lean.PLAIN : leans[first];
-        second = size[next] < LEANS_AT ? Lean.PLAIN : leans[next];
-        character = DiaryCharacter.of(mix(number * 0x2545F4914F6CDD1DL + 5L), false, people == Lean.QUIET, driveLean == Lean.EASY);
+        grownMain = size[first] < LEANS_AT ? Lean.PLAIN : leans[first];
+        grownSecond = size[next] < LEANS_AT ? Lean.PLAIN : leans[next];
+        grownCharacter = DiaryCharacter.of(mix(number * 0x2545F4914F6CDD1DL + 5L), false, grownPeople == Lean.QUIET, driveLean == Lean.EASY);
+        as(job);
+    }
+
+    /** From here on it writes as somebody of this job: a page tells every line by the job of its moment (diary polish round 2). */
+    void as(Profession job) {
+        // In a new job the first work of the day is still to come.
+        if (job != this.job) workStarted = hadWork = false;
+        this.job = job;
+        boolean child = job == Profession.CHILD;
+        work = child ? Lean.CHILD : grownWork;
+        people = child ? Lean.CHILD : grownPeople;
+        main = child ? Lean.CHILD : grownMain;
+        second = child ? Lean.PLAIN : grownSecond;
+        character = child ? null : grownCharacter;
+    }
+
+    /** It did work in the time this page says it had no job: the words may speak of work then. */
+    void hadWork() {
+        hadWork = true;
     }
 
     Lean main() { return main; }
@@ -150,7 +176,13 @@ final class DiaryVoice {
         mood = Mood.PLAIN;
         raining = false;
         workStarted = false;
+        hadWork = false;
         praisedWork = false;
+        quiet = false;
+        atWork = false;
+        firstJob = false;
+        costlyWin = false;
+        bigDay = false;
         setDay(false, false, false, false, false, null);
         facts(0L, 0, null, 0, false);
     }
@@ -158,8 +190,30 @@ final class DiaryVoice {
     /** Nothing makes a day bright on which somebody died, was taken, or the raiders won. */
     void setMood(Mood mood) {
         if (mood == Mood.BRIGHT && sadDay) return;
-        this.mood = mood;
+        // It went to bed content: a trouble on the way says so itself, the lines after it do not sigh.
+        if (mood == Mood.GLUM && !sadDay && "GOOD".equals(feel)) mood = Mood.PLAIN;
+        // The end of some trouble does not end this.
+        this.mood = quiet ? Mood.GLUM : mood;
     }
+
+    void atWork(boolean atWork) {
+        this.atWork = atWork;
+    }
+
+    void bigDay(boolean bigDay) {
+        this.bigDay = bigDay;
+    }
+
+    /**
+     * Somebody close died or was carried off in the last days, or is with the kidnappers right now: everyday lines have
+     * serious wordings of their own ({@link DiaryQuietWords}), the others leave out their cheerful ones (diary polish round 3).
+     */
+    void quiet(boolean quiet) {
+        this.quiet = quiet;
+        if (quiet) mood = Mood.GLUM;
+    }
+
+    boolean isQuiet() { return quiet; }
 
     void setRaining(boolean raining) {
         this.raining = raining;
@@ -277,26 +331,70 @@ final class DiaryVoice {
         List<String> options = new ArrayList<>(List.of(lines(words.of(main))));
         // A child's book is a child's.
         if (main != Lean.CHILD) options.addAll(List.of(lines(words.plain())));
-        return options.isEmpty() ? "" : options.get((int) Math.floorMod(hash(0x0C0FE12L, 1L), (long) options.size()));
+        if (options.isEmpty()) return "";
+        long roll = hash(0x0C0FE12L, 1L);
+        String mine = options.get((int) Math.floorMod(roll, (long) options.size()));
+        if (fitsJob(mine)) return mine;
+        // Only one about work it does not have makes room for another.
+        List<String> others = options.stream().filter(this::fitsJob).toList();
+        return others.isEmpty() ? mine : others.get((int) Math.floorMod(roll, (long) others.size()));
     }
 
     /** Today's wording of {@code line} out of all the lists, one already on this page only when there is no other. */
     private String pick(String line, String[]... lists) {
         Set<String> all = new LinkedHashSet<>();
-        for (String[] list : lists) for (String option : list) if (!option.isBlank()) all.add(option);
+        for (String[] list : lists) for (String option : list) if (!option.isBlank() && fitsJob(option)) all.add(option);
+        // Every one of them speaks of work: then the line itself is about it.
+        if (all.isEmpty()) for (String[] list : lists) for (String option : list) if (!option.isBlank()) all.add(option);
         int size = all.size();
         if (size == 0) return "";
         List<String> options = new ArrayList<>(all);
         int[] deck = deck(line, size);
         int place = place(line, size);
         String today = options.get(deck[place]);
-        if (used.add(today)) return today;
+        if (fitsQuiet(today) && fitsNow(today) && used.add(today)) return today;
         // Half the deck away, so it is neither yesterday's nor tomorrow's card.
         for (int i = 0; i < size; i++) {
             String other = options.get(deck[(place + size / 2 + i) % size]);
-            if (used.add(other)) return other;
+            if (fitsQuiet(other) && fitsNow(other) && used.add(other)) return other;
         }
         return today;
+    }
+
+    /** Words (lower case, English) the line being picked must not hold; unlike {@link #without} this leaves the deck its size. */
+    private String[] avoid = {};
+
+    private boolean fitsNow(String option) {
+        return avoid.length == 0 || without(new String[]{option}, avoid).length > 0;
+    }
+
+    /** English, like all such words: another language keeps all its options. */
+    private static final java.util.regex.Pattern CHEERFUL = java.util.regex.Pattern.compile("(?i)!|\\b(lovely|wonderful|perfect|bliss|delicious|delight\\w*"
+            + "|yum\\w*|hooray|yay|ha|happy|happi\\w+|fun|funny|jok\\w+|laugh\\w*|giggl\\w*|grin\\w*|smil\\w*|humm?\\w*|sang|sing|singing|songs?|whistl\\w*"
+            + "|treat\\w*|feast|enjoy\\w*|great|best|favourite|treasure|luck\\w*|proud|stories|of all things|hurrah|glorious|brilliant|cheerful|good mood)\\b");
+
+    /** Jokes in plain clothes, among the lines that have no words of their own for such a day (diary polish, after the review). */
+    private static final java.util.regex.Pattern JOKES = java.util.regex.Pattern.compile("(?i)\\b(opinions?|pleased|surpris\\w+|admire|yawn\\w*|slippers|furniture"
+            + "|cow on my|my shadow|cheer me|combed|my stomach (and i|got)|were a soup|a prize|break a sweat|half asleep|who knew|nod to myself|tools won't mind|chests felt"
+            + "|look at that|in that order|feet (agree|knew|know)|my toes|hard feelings|talk with myself|come to me|terms with my|breaks seriously|also a move|i followed"
+            + "|something clever|on my face|ears went red|a story\\.|write down|butter on|loaves instead|loudly|don't agree|not even hurry|best price|counted the goods"
+            + "|out of rock|good team|empty sky|break from each other|small idea|counted noses|would have moved|breathed in|elbows?|made of clouds|a coat|a blanket"
+            + "|do all the voices|made up half|nearly put myself|in my socks|made of stone|a good face|a good time|a nice evening|trod on|spun round|every evening better"
+            + "|their mistake|the wrong village|nobody fell asleep|haircut|a good chin|like the mayor|eyebrows|brave target|talk to the arrows|nap all day|no more sleep for them"
+            + "|have a job|sitting on them|good morning, big)");
+
+    /** On a quiet day nothing cheerful, as far as the words show it. */
+    private boolean fitsQuiet(String option) {
+        return !quiet || !CHEERFUL.matcher(option).find() && !JOKES.matcher(option).find();
+    }
+
+    /** The words made for a quiet day: said as they are. */
+    private String quietly(String line, DiaryWords.W words, String... not) {
+        boolean before = quiet;
+        quiet = false;
+        String said = v("quiet." + line, main, words, not);
+        quiet = before;
+        return said;
     }
 
     /**
@@ -308,7 +406,7 @@ final class DiaryVoice {
         if (options.length == 0) return null;
         int size = oneIn <= 1 ? options.length : Math.max(options.length * oneIn, SMALLEST_DECK);
         int card = deck(line, size)[place(line, size)];
-        return card < options.length && used.add(options[card]) ? options[card] : null;
+        return card < options.length && fitsJob(options[card]) && fitsQuiet(options[card]) && used.add(options[card]) ? options[card] : null;
     }
 
     /** A few of the block's options that stay this villager's for life (round 20). */
@@ -343,6 +441,16 @@ final class DiaryVoice {
         return left.length == 0 ? one(line, block) : capitals(pick(line, left));
     }
 
+    /** English, like all such words: another language keeps all its options. */
+    private static final java.util.regex.Pattern WORK_WORDS =
+            java.util.regex.Pattern.compile("(?i)\\b(work|working|worked|worker|workday|jobs?|tools?)\\b");
+
+    /** Whether somebody without a job, or a child, can write this: nothing about work it does not have. */
+    private boolean fitsJob(String option) {
+        boolean works = job != Profession.CHILD && (job != Profession.NONE || hadWork);
+        return works || !WORK_WORDS.matcher(option).find();
+    }
+
     private static final String[] NOTHING = {}, BED_WORDS = {"bed", "blanket", "pillow"},
             ONCE_MORE = {"still", "again", "another", "one more", "by now"},
             // An evening out of somebody who may have no home.
@@ -350,6 +458,8 @@ final class DiaryVoice {
             // Who works at night goes to bed in the morning.
             NIGHT_WORDS = {"night", "morning", "moon", "stars", "evening"},
             HOUSE_WORDS = {"bed", "blanket", "pillow", "my house", "the house", "my door", "the door", "the floor"};
+
+    private static final String[] OWN_ROOF_WORDS = {"home", "bed", "my own four walls"};
 
     /** What a villager without a bed does not write about. */
     private String[] noBed() {
@@ -393,7 +503,7 @@ final class DiaryVoice {
 
     /** Whether its character has a word to say at all on this page and in this mood. */
     private boolean inCharacter() {
-        if (character == null || sadDay) return false;
+        if (character == null || sadDay || quiet) return false;
         return !(hungryDay && character == DiaryCharacter.JOKER);
     }
 
@@ -438,8 +548,26 @@ final class DiaryVoice {
 
     private String remarked(String line, DiaryCharacterWords.Say kind) {
         String remark = remark(kind);
-        return remark == null || line.contains(remark) ? line : line + " " + remark;
+        return remark == null || echoes(line, remark) ? line : line + " " + remark;
     }
+
+    /** Words that may stand in two sentences side by side without anybody noticing. */
+    private static final Set<String> SMALL_WORDS = Set.of("that", "this", "with", "have", "just", "what", "when", "them", "they", "then", "than", "were", "will",
+            "would", "from", "some", "there", "their", "about", "could", "more", "into", "your", "it's", "that's", "didn't", "don't", "today");
+
+    /** "Off to bed. So much to tell." needs no second "So much to tell!", and "a good day" no "a good one": no word of any weight twice. */
+    private static boolean echoes(String line, String more) {
+        if (line.contains(more)) return true;
+        Set<String> said = new HashSet<>(List.of(WORD_ENDS.split(line.toLowerCase(Locale.ROOT))));
+        for (String word : WORD_ENDS.split(more.toLowerCase(Locale.ROOT))) {
+            if (word.length() >= 4 && !SMALL_WORDS.contains(word) && said.contains(word)) return true;
+        }
+        return false;
+    }
+
+    private static final String[] ON_WITH_WORK = {"back to work", "work's waiting", "things to do", "back to it", "on i go"};
+
+    private static final java.util.regex.Pattern WORD_ENDS = java.util.regex.Pattern.compile("[^\\p{L}\\p{N}']+");
 
     /**
      * At most one add-on after a line: a remark in its character; else a fact of the day (always for a villager that
@@ -448,22 +576,24 @@ final class DiaryVoice {
      */
     private String addOn(String line, @Nullable Topic topic, @Nullable DiaryCharacterWords.Say kind, @Nullable Fact fact) {
         String remark = kind == null ? null : remark(kind);
-        if (remark != null && !line.contains(remark)) return line + " " + remark;
+        if (remark != null && !echoes(line, remark)) return line + " " + remark;
         if (fact != null) {
             String said = maybe(fact.deck(), counter ? 1 : 2, lines(fact.block()));
-            if (said != null && !line.contains(said)) return line + " " + capitals(said);
+            if (said != null && !echoes(line, said)) return line + " " + capitals(said);
         }
         if (mood != Mood.GLUM) {
             String pet = maybe("pet", 20, few("pet", DiaryMoreWords.pet(), 2));
-            if (pet != null && !line.contains(pet)) return line + " " + pet;
+            if (pet != null && !echoes(line, pet)) return line + " " + pet;
         }
         if (topic == null) return line;
         Lean lean = second != Lean.PLAIN && roll(4) == 0 ? second : main;
         String block = mood == Mood.GLUM ? DiaryMoreWords.glumEnd(topic) : mood == Mood.BRIGHT ? DiaryMoreWords.brightEnd(topic)
                 : DiaryMoreWords.leanEnd(lean, topic);
         String end = maybe("end." + topic + "." + (mood == Mood.PLAIN ? lean : mood), endingEvery, lines(block));
+        // "Then back to work" in the middle of its work, not at the tavern; "now, back to it" not after supper.
+        if (end != null && (topic == Topic.PEOPLE && !atWork || topic == Topic.FOOD && ticks > 11_000L)) end = fits(end, ON_WITH_WORK);
         // "Bed. Out like a light." needs no second "Out like a light."
-        return end == null || line.contains(end) ? line : line + " " + end;
+        return end == null || echoes(line, end) ? line : line + " " + end;
     }
 
     // ---------------------------------------------------------------------
@@ -475,14 +605,20 @@ final class DiaryVoice {
         return switch (kind) {
             case "WAKE" -> wake(detail);
             case "SLEEP" -> sleep();
-            case "SLEEP_AGAIN" -> capitals(pick("sleep_again", homeless ? without(lines(DiaryWords.sleepAgain()), "bed")
+            case "SLEEP_AGAIN" -> quiet ? quietly("sleep_again", DiaryQuietWords.sleepAgain())
+                    : capitals(pick("sleep_again", homeless ? without(lines(DiaryWords.sleepAgain()), "bed")
                     : lines(DiaryWords.sleepAgain())));
             case "HOME" -> addOn(mood == Mood.GLUM ? one("home.glum", DiaryWords.homeGlum()) : v("home", either(work, people), DiaryWords.home()),
                     null, DiaryCharacterWords.Say.HOME,
                     ticks > 13_000L ? new Fact("fact.home_late", DiaryMoreWords.factHomeLate()) : null);
             case "WORK" -> workLine();
+            case "DRILL" -> v("drill", either(work, people), DiaryDayWords.drill());
+            case "RANGE" -> v("range", either(work, people), DiaryDayWords.range());
+            case "STUDY" -> v("study", either(work, people), DiaryDayWords.study());
+            case "SPELLS" -> v("spells", either(work, people), DiaryDayWords.spells());
             case "EAT" -> addOn(v("eat", main, DiaryWords.eat()), Topic.FOOD, null, mealFact());
             case "FREE" -> {
+                if (quiet) yield quietly("free", DiaryQuietWords.free());
                 String own = own(DiaryCharacterWords.Own.FREE, character == DiaryCharacter.NATURE ? 2 : 3);
                 yield own != null ? own : addOn(v("free", main, DiaryWords.free()), Topic.REST, DiaryCharacterWords.Say.REST, null);
             }
@@ -528,10 +664,12 @@ final class DiaryVoice {
         // From 10:00 on: who works at night sleeps by day, so no words about the night or the morning.
         if (ticks > 4_000L) {
             if (night.equals("BROKEN") || night.equals("NONE")) return one("wake_short", DiaryWords.wakeShort());
+            if (quiet) return quietly("wake", DiaryQuietWords.wake());
             return outside ? one("wake_later_out", DiaryWords.wakeLaterOutside()) : one("wake_later", DiaryWords.wakeLater());
         }
         if (night.equals("BROKEN")) return v("wake_broken", main, DiaryWords.wakeBroken());
         if (night.equals("NONE")) return v("wake_none", main, DiaryWords.wakeNone());
+        if (quiet) return quietly("wake", DiaryQuietWords.wake());
         Fact fact = ticks < -1_000L ? new Fact("fact.up_early", DiaryMoreWords.factUpEarly())
                 : ticks > 1_000L ? new Fact("fact.slept_in", DiaryMoreWords.factSleptIn()) : null;
         if (!outside && fact == null) {
@@ -541,7 +679,7 @@ final class DiaryVoice {
         // Slept in: nothing about an early start. Up in the dark: nothing about the sun. Neither is its usual hour.
         String[] odd = fact == null ? new String[0]
                 : ticks > 0L ? new String[]{"early", "first thing", "before any", "nobody about", "asleep", "usual", "as always", "rooster", "birds", "the sun", "the light",
-                        "one jump", "in one go", "in a flash", "no lying", "lie around"}
+                        "one jump", "in one go", "in a flash", "no lying", "lie around", "before i was ready", "went by fast", "dressed. out"}
                 : new String[]{"usual", "as always", "rooster", "birds", "the sun", "the light"};
         DiaryWords.W words = outside ? DiaryWords.wakeOutside() : DiaryWords.wake();
         String line = capitals(pick(outside ? "wake_out" : "wake", without(lines(words.of(main)), odd), without(lines(words.plain()), odd)));
@@ -551,7 +689,7 @@ final class DiaryVoice {
         }
         if (greets && !outside && mood != Mood.GLUM) {
             String hello = maybe("hello", 3, few("hello", DiaryMoreWords.hello(), 5));
-            if (hello != null) line = hello + " " + line;
+            if (hello != null && !echoes(line, hello)) line = hello + " " + line;
         }
         return line;
     }
@@ -574,11 +712,15 @@ final class DiaryVoice {
         return line;
     }
 
+    /** Bedtime jokes among the plain lines: not after a raid, a rescue or in the sick bed. */
+    private static final String[] BED_JOKES = {"good part", "yawn ahead", "where they fell", "an agreement"};
+
     private String bedtimeLine() {
         boolean late = ticks > 16_500L;
-        String own = late ? null : own(DiaryCharacterWords.Own.SLEEP, 3);
+        String own = late || bigDay ? null : own(DiaryCharacterWords.Own.SLEEP, 3);
         if (own != null) return own;
         DiaryWords.W words = DiaryWords.sleep();
+        if (bigDay) return mood == Mood.GLUM ? one("sleep.glum", DiaryWords.sleepGlum()) : one("sleep.big", words.plain(), BED_JOKES);
         String[] odd = late ? new String[]{"usual", "proper hour", "early"} : new String[0];
         String line = switch (mood) {
             case GLUM -> one("sleep.glum", DiaryWords.sleepGlum());
@@ -610,6 +752,11 @@ final class DiaryVoice {
 
     /** Work: the job's own words first, then going back to it (character, rain, mood, lean). */
     private String workLine() {
+        // Who has no work writes this about looking for some.
+        if (quiet && job != Profession.NONE) {
+            workStarted = true;
+            return quietly(job.isDefender() ? "watch" : "work", DiaryQuietWords.work(job.isDefender()));
+        }
         String[] first = lines(DiaryWords.jobFirst(job));
         String line;
         if (!workStarted && first.length > 0) {
@@ -642,6 +789,7 @@ final class DiaryVoice {
      * {@code badly} = and that is nothing good, so no praise either.
      */
     String ate(String food, boolean felt, boolean badly) {
+        if (quiet) return quietly("ate", DiaryQuietWords.ate(food));
         String[] praise = badly ? new String[]{"hit the spot", "treated", "enjoyed", "lovely", "savoured", "good", "yum", "happy"} : new String[0];
         DiaryWords.W words = DiaryWords.ate(food);
         String line = capitals(pick("ate", without(lines(words.of(main)), praise), without(lines(words.plain()), praise)));
@@ -653,6 +801,7 @@ final class DiaryVoice {
      * {@code badly} = how it tasted follows and is nothing good, so no praise.
      */
     String meal(List<String> foods, int firstCount, boolean badly) {
+        if (quiet) return quietly("ate", DiaryQuietWords.ate(DiaryNames.list(foods)));
         String[] praise = badly ? new String[]{"good", "yum", "no regrets", "why not", "feast"} : NOTHING;
         if (foods.size() == 1) {
             if (firstCount >= 3) return one("meal.many", DiaryWords.mealMany(foods.get(0), firstCount), praise);
@@ -669,6 +818,7 @@ final class DiaryVoice {
      */
     String mealsOfDay(int sittings, List<String> foods, String feeling, boolean badly) {
         String times = DiaryNames.times(sittings);
+        if (quiet) return quietly("meal_day", DiaryQuietWords.mealDay(times, DiaryNames.list(foods))) + (feeling.isEmpty() ? "" : " " + feeling);
         String[] praise = badly ? new String[]{"proper meals", "best", "don't mind", "why look", "stay the same", "want more", "happy", "fine by me", "i like", "no fuss"} : new String[0];
         DiaryWords.W words = foods.size() == 1 ? DiaryDayWords.mealDaySame(times, foods.get(0)) : DiaryDayWords.mealDay(times, DiaryNames.list(foods));
         String line = capitals(pick(foods.size() == 1 ? "meal.day_same" : "meal.day",
@@ -688,6 +838,11 @@ final class DiaryVoice {
     /** After the same food again: the favourite it would love to have. */
     String wish(String food) {
         return one("meal.wish", DiaryDayWords.mealWish(food));
+    }
+
+    /** One of the day's foods it has had too often lately. */
+    String mealBoring(String food) {
+        return one("meal.day_boring", job == Profession.CHILD ? DiaryDayWords.mealBoringChild(food) : DiaryDayWords.mealBoring(food));
     }
 
     String mealSpoiled(String food) {
@@ -710,7 +865,10 @@ final class DiaryVoice {
             case NO_BED -> v("sorted.bed", main, DiaryMoreWords.sortedBed());
             case STARVING, NO_FOOD, FOOD_UNREACHABLE -> v("sorted.food", main, DiaryMoreWords.sortedFood(when));
             case UNHAPPY -> v("sorted.low", main, DiaryMoreWords.sortedLow(when));
-            default -> v("sorted.work", work != Lean.PLAIN ? work : people, DiaryMoreWords.sortedWork(when));
+            default -> noSchool(reason, job) ? one("sorted.school", DiaryMoreWords.sortedSchool(when))
+                    // The rest of its work went on all the while: no rest, and nothing to come back to.
+                    : DiaryTroubleWords.isSideTool(reason, job) ? one("sorted.tool_side", DiaryTroubleWords.sortedSideTool(when))
+                    : v("sorted.work", work != Lean.PLAIN ? work : people, DiaryMoreWords.sortedWork(when));
         };
     }
 
@@ -718,10 +876,12 @@ final class DiaryVoice {
     // People, and the evening
     // ---------------------------------------------------------------------
 
-    /** A chat with one villager: {@code flag} NEW (first time ever), FRIEND (one it talks with most), or "-". */
+    /** A chat with one villager: {@code flag} NEW (first time ever), SECOND, FRIEND (one it talks with most), or "-". */
     String talked(String name, String flag) {
         if (flag.equals("NEW")) return met(List.of(name));
-        return chat(flag.equals("FRIEND") ? v("friend", people, DiaryWords.friend(name)) : v("talked", either(people, work), DiaryWords.talked(name)));
+        if (quiet) return named(flag.equals("FRIEND") ? quietly("friend", DiaryQuietWords.friend(name)) : quietly("talked", DiaryQuietWords.talked(name)), name);
+        if (flag.equals("SECOND")) return named(chat(v("second", people, DiaryWeekWords.second(name))), name);
+        return named(chat(flag.equals("FRIEND") ? v("friend", people, DiaryWords.friend(name)) : v("talked", either(people, work), DiaryWords.talked(name))), name);
     }
 
     private String chat(String line) {
@@ -730,16 +890,18 @@ final class DiaryVoice {
 
     /** Round 13: villagers met for the first time in one part of the day, as one entry. */
     String met(List<String> names) {
-        if (names.size() == 1) return chat(v("met", people, DiaryWords.met(names.get(0))));
-        if (names.size() == 2) return v("met2", people, DiaryWords.met2(names.get(0), names.get(1)));
-        return v("met3", people, DiaryWords.met3(names.get(0), names.get(1)));
+        if (names.size() == 1) {
+            return named(quiet ? quietly("met", DiaryQuietWords.met(names.get(0))) : chat(v("met", people, DiaryWords.met(names.get(0)))), names.get(0));
+        }
+        if (names.size() == 2) return named(v("met2", people, DiaryWords.met2(names.get(0), names.get(1))), names.get(0), names.get(1));
+        return named(v("met3", people, DiaryWords.met3(names.get(0), names.get(1))), names.get(0), names.get(1));
     }
 
     /** Round 13: chats with several villagers in one part of the day, as one entry. */
     String chatted(List<String> names) {
         if (names.size() == 1) return talked(names.get(0), "-");
-        if (names.size() == 2) return chat(v("chat2", people, DiaryWords.chat2(names.get(0), names.get(1))));
-        return chat(v("chat3", people, DiaryWords.chat3(names.get(0), names.get(1))));
+        if (names.size() == 2) return named(chat(v("chat2", people, DiaryWords.chat2(names.get(0), names.get(1)))), names.get(0), names.get(1));
+        return named(chat(v("chat3", people, DiaryWords.chat3(names.get(0), names.get(1)))), names.get(0), names.get(1));
     }
 
     /** The book it read at the library ({@code READ kind}); null for a kind that has no words. */
@@ -780,6 +942,15 @@ final class DiaryVoice {
     String chose(String plan, String reason, String wanted) {
         // It found no bed today: no evening at a home it may not have.
         if (homeless && (plan.equals("HOME") || reason.equals("CHILD"))) return one("chose.no_home", DiaryWords.choseNoHome());
+        if (quiet) {
+            String said = switch (reason) {
+                // What it wanted and did not get, and the Bard's own evening, have plain words already.
+                case "PLAYING", "COULD_NOT_REACH", "FULL" -> null;
+                case "EARLY" -> quietly("early", DiaryQuietWords.early(), homeless ? new String[]{"bed", "home"} : NOTHING);
+                default -> plan.equals("BARD") ? null : quietly("evening." + plan, DiaryQuietWords.evening(plan));
+            };
+            if (said != null) return said;
+        }
         return switch (reason) {
             case "PLAYING" -> one("chose.playing", DiaryWords.chosePlaying());
             case "CHILD" -> one("chose.child", DiaryWords.choseChild());
@@ -829,12 +1000,14 @@ final class DiaryVoice {
     // ---------------------------------------------------------------------
 
     /** Kinds of trouble that share the villager's feeling words; null = not trouble (its own reason words). */
-    enum Trouble { TOOL, WEAK_TOOL, SUPPLY, FOOD, FOOD_REACH, STARVE, BED, PLACE, MISSING, REACH, FAR, PAUSED, DUG_OUT, FULL, PACK, LOW }
+    enum Trouble { TOOL, WEAK_TOOL, SUPPLY, FOOD, FOOD_REACH, STARVE, BED, PLACE, MISSING, REACH, FAR, PAUSED, DUG_OUT, FULL, PACK, LOW,
+        /** Since diary polish round 4: words in {@link DiaryTroubleWords}. */
+        LADDERS, LADDER_SPOT, PIT, PIT_FULL, IRON, COPPER, MEND_IRON, MEND_COPPER, PUMPKIN, MATERIALS, BLOCKS }
 
     @Nullable
     private static Trouble troubleOf(WorkReason reason) {
         return switch (reason) {
-            case NEEDS_AXE, NEEDS_PICKAXE, NEEDS_HOE, NEEDS_SHOVEL, NEEDS_SHEARS, NEEDS_BUCKET, NEEDS_SWORD, NEEDS_LEAD -> Trouble.TOOL;
+            case NEEDS_AXE, NEEDS_PICKAXE, NEEDS_HOE, NEEDS_SHOVEL, NEEDS_SHEARS, NEEDS_BUCKET, NEEDS_SWORD, NEEDS_LEAD, NEEDS_BRUSH -> Trouble.TOOL;
             case WEAK_AXE, WEAK_AXE_SWITCHED_OFF -> Trouble.WEAK_TOOL;
             case NEEDS_SEEDS, NEEDS_BONE_MEAL, NO_INGREDIENTS, NEEDS_ANIMAL_FEED, NEEDS_BOOKS, NEEDS_LAPIS, NEEDS_FUEL, PLAYERS_FOOD -> Trouble.SUPPLY;
             case NO_FOOD -> Trouble.FOOD;
@@ -851,9 +1024,32 @@ final class DiaryVoice {
             case STORAGE_FULL -> Trouble.FULL;
             case PACK_FULL -> Trouble.PACK;
             case UNHAPPY -> Trouble.LOW;
+            case NEEDS_LADDERS -> Trouble.LADDERS;
+            case DIG_SITE_LADDER_BLOCKED -> Trouble.LADDER_SPOT;
+            case DIG_SITE_DUG_OUT -> Trouble.PIT;
+            case DIG_SITE_FULL -> Trouble.PIT_FULL;
+            case NEEDS_IRON -> Trouble.IRON;
+            case NEEDS_COPPER -> Trouble.COPPER;
+            case GOLEM_MEND_NEEDS_IRON -> Trouble.MEND_IRON;
+            case GOLEM_MEND_NEEDS_COPPER -> Trouble.MEND_COPPER;
+            case NEEDS_PUMPKIN -> Trouble.PUMPKIN;
+            case NEEDS_MATERIALS -> Trouble.MATERIALS;
+            case BUILD_NEEDS_BLOCKS -> Trouble.BLOCKS;
             default -> null;
         };
     }
+
+    /** What is not true of a trouble on a day with finished work: such cards are passed over, the deck stays as it is. */
+    private static String[] notWithWork(Trouble kind) {
+        return switch (kind) {
+            case FAR -> new String[]{"i'd have started already"};
+            case LOW -> new String[]{"couldn't bring myself to work", "just couldn't", "can't get going"};
+            default -> NOTHING;
+        };
+    }
+
+    /** What is not true of a mine that is growing back as well. */
+    private static final String[] GROWING_BACK = {"finished with each other", "any more", "no more", "given all", "is done"};
 
     /** Whether this reason is trouble the villager asks the player for help with. */
     static boolean isTrouble(WorkReason reason) {
@@ -864,44 +1060,67 @@ final class DiaryVoice {
     static boolean keepsTrying(WorkReason reason) {
         Trouble kind = troubleOf(reason);
         return kind != null && switch (kind) {
-            case TOOL, WEAK_TOOL, SUPPLY, FOOD, FOOD_REACH, REACH, FULL, PACK -> true;
+            case TOOL, WEAK_TOOL, SUPPLY, FOOD, FOOD_REACH, REACH, FULL, PACK, LADDERS, IRON, COPPER, MEND_IRON, MEND_COPPER,
+                    PUMPKIN, MATERIALS, BLOCKS -> true;
             default -> false;
         };
     }
 
     /**
      * The villager's own words about it, then the ask (what, and where); {@code streak} = pages in a row it has
-     * had this trouble. Null when the reason is not trouble.
+     * had this trouble, {@code askDay} the same where an old book only counts roughly: the ask stands on the first of them
+     * and then on every third (diary polish round 4), the right page always has it. {@code worked}: the page holds finished work of this job. {@code growingBack}: the mine or pit is dug
+     * out and grows back on the same page, so there is nothing to ask for. Null when the reason is not trouble.
      */
     @Nullable
-    String trouble(WorkReason reason, int streak) {
+    String trouble(WorkReason reason, int streak, int askDay, boolean worked, boolean growingBack) {
         Trouble kind = troubleOf(reason);
         if (kind == null) return null;
-        Lean lean = switch (kind) {
-            case TOOL, WEAK_TOOL, SUPPLY, PLACE, MISSING, REACH, FAR, PAUSED, DUG_OUT, FULL, PACK -> work != Lean.PLAIN ? work : people;
-            default -> main;
+        // In days of mourning in plain words: "plenty of places to nap" is for other days.
+        Lean lean = quiet ? Lean.PLAIN : switch (kind) {
+            case FOOD, FOOD_REACH, STARVE, BED, LOW -> main;
+            default -> work != Lean.PLAIN ? work : people;
         };
         // The first night without a bed is not one more of them.
         String[] not = kind == Trouble.BED && firstNight ? ONCE_MORE : NOTHING;
-        String feel = v("t." + kind, lean, DiaryMoreWords.trouble(kind), not);
-        String still = streak >= 3 ? one("still.days", DiaryMoreWords.stillDays(streak)) + " "
+        DiaryWords.W partly = worked ? DiaryTroubleWords.partly(kind, reason, job) : null;
+        avoid = growingBack ? GROWING_BACK : worked ? notWithWork(kind) : NOTHING;
+        String feel = noSchool(reason, job) ? one("t.school", DiaryMoreWords.troubleSchool())
+                : DiaryTroubleWords.isSideTool(reason, job) ? one("t.tool_side", DiaryEventWords.oneToolShort())
+                : partly != null ? v("part." + kind, lean, partly) : v("t." + kind, lean, DiaryMoreWords.trouble(kind, job), not);
+        avoid = NOTHING;
+        String still = streak >= 3 ? one("still.days", DiaryMoreWords.stillDays(DiaryNames.number(streak))) + " "
                 : streak == 2 ? one("still.again", DiaryMoreWords.stillAgain()) + " " : "";
-        return still + feel + " " + DiaryMoreWords.ask(reason);
+        return still + feel + (growingBack || askDay % 3 != 1 ? "" : " " + askFor(reason, job));
     }
 
     /** Just the ask, for the right page's step line. */
-    static String askFor(WorkReason reason) {
-        return DiaryMoreWords.ask(reason);
+    static String askFor(WorkReason reason, Profession job) {
+        if (noSchool(reason, job)) return DiaryMoreWords.askSchool();
+        String ask = DiaryTroubleWords.ask(reason);
+        return ask != null ? ask : DiaryMoreWords.ask(reason);
     }
 
-    /** The three common waits, in its own words (diary characters round 3); null for any other reason. */
+    /** A child's place to work is a school. */
+    private static boolean noSchool(WorkReason reason, Profession job) {
+        return job == Profession.CHILD && reason == WorkReason.NO_WORKPLACE;
+    }
+
+    /**
+     * The common waits, in its own words (diary characters round 3); null for any other reason. {@code worked}: the page
+     * holds finished work of this job.
+     */
     @Nullable
-    String waiting(WorkReason reason) {
-        Lean lean = work != Lean.PLAIN ? work : people;
+    String waiting(WorkReason reason, boolean worked) {
+        Lean lean = quiet ? Lean.PLAIN : work != Lean.PLAIN ? work : people;
         return switch (reason) {
             case NO_TREES -> v("wait.no_trees", lean, DiaryNewsWords.waitTrees());
             case MINE_REGROWING -> v("wait.mine_regrowing", lean, DiaryNewsWords.waitMine());
             case RANCH_FULL -> v("wait.ranch_full", lean, DiaryNewsWords.waitRanch());
+            case NO_WORK -> worked ? one("wait.nothing_more", DiaryEventWords.nothingMore()) : null;
+            // Farmers and Miners have words of their own for it.
+            case WORK_TAKEN -> job == Profession.FARMER || job == Profession.MINER ? null : one("wait.work_taken", DiaryEventWords.workTaken());
+            case WAITING_FOR_MERCHANT -> one("wait.no_merchant", DiaryEventWords.noMerchant());
             default -> null;
         };
     }
@@ -916,15 +1135,33 @@ final class DiaryVoice {
      */
     @Nullable
     String news(String code, String who, String name, String name2, @Nullable String name3) {
+        // Somebody is free, or its own child is born: glad, whatever else the day holds.
+        boolean before = quiet;
+        if (code.equals("FREED") || code.equals("BIRTH") && who.equals("SELF")) quiet = false;
         String said = newsLine(code, who, name, name2, name3);
+        quiet = before;
         return said == null || code.equals("BUILDING") ? said : named(said, name, name2, name3 == null ? "" : name3);
+    }
+
+    /** {@link #closeRank} of somebody who is not close. */
+    static final int NOBODY_CLOSE = 4;
+
+    /** How close somebody in the news is ({@code DiaryFamily.closeness}): 0 its child, 1 a parent, 2 of its house, 3 a friend. */
+    static int closeRank(String who) {
+        return switch (who) {
+            case "CHILD" -> 0;
+            case "PARENT" -> 1;
+            case "HOUSEMATE" -> 2;
+            case "FRIEND" -> 3;
+            default -> NOBODY_CLOSE;
+        };
     }
 
     @Nullable
     private String newsLine(String code, String who, String name, String name2, @Nullable String name3) {
         boolean self = who.equals("SELF"), fight = who.equals("FIGHT");
-        // Honest diary round 4: about its own child, a parent, or somebody of its house.
-        boolean close = who.equals("CHILD") || who.equals("PARENT") || who.equals("HOUSEMATE");
+        // Honest diary round 4: about its own child, a parent, somebody of its house, or a friend.
+        boolean close = closeRank(who) < NOBODY_CLOSE;
         // What it was doing at that moment. Books from before 12-28 say FIGHT or HIDE without having looked: those get the
         // words that fit anybody.
         boolean asleep = who.equals("ASLEEP"), hiding = who.equals("HIDING"), fighting = who.equals("FIGHTING");
@@ -993,13 +1230,24 @@ final class DiaryVoice {
             case "COMFORT" -> nobody ? one("moment.comfort", DiaryMomentWords.comfortSomebody())
                     : v("moment.comfort", main, DiaryMomentWords.comfort(name));
             case "DREAM" -> one("moment.dream", DiaryMomentWords.dream());
-            case "STORY" -> nobody || about == null ? null : v("moment.story", main, DiaryMomentWords.story(name, about));
+            case "STORY" -> nobody || about == null ? null : quiet ? quietly("story", DiaryQuietWords.story(name, about))
+                    : v("moment.story", main, DiaryMomentWords.story(name, about));
             case "HEARD" -> nobody || about == null ? null : one("moment.heard", DiaryMomentWords.heard(name, about));
             case "TUCKED" -> nobody ? null : v("moment.tucked", main, DiaryMomentWords.tucked(name));
             case "GOLEM" -> v("moment.golem", main, DiaryMomentWords.golem(nobody ? null : name));
+            case "GOLEM_HELP" -> one("moment.golem_help", DiaryMomentWords.golemHelp());
+            case "GOLEM_WOKE" -> one("moment.golem_woke", DiaryMomentWords.golemWoke());
+            case "TUG" -> one("moment.tug", DiaryMomentWords.tug());
+            case "GOLEM_WATCHED" -> one("moment.golem_watched", DiaryMomentWords.golemWatched());
+            case "SNOWBALLS" -> one("moment.snowballs", DiaryMomentWords.snowballs());
+            case "CARRIED" -> one("moment.carried", DiaryMomentWords.carried());
+            case "GOLEM_LUNCH" -> one("moment.golem_lunch", DiaryMomentWords.golemLunch());
+            case "GOLEM_MUSIC" -> one("moment.golem_music", DiaryMomentWords.golemMusic());
+            case "SNOW" -> one("moment.snow", DiaryMomentWords.madeSnow());
             case "MOURN" -> nobody ? v("moment.mourn_raid", main, DiaryMomentWords.mournRaid())
                     : v("moment.mourn", main, DiaryMomentWords.mourn(name));
             case "ALONE" -> one("moment.alone", nobody ? DiaryMomentWords.aloneNobody() : DiaryMomentWords.alone(name));
+            case "SAVED" -> nobody ? null : v("moment.saved", main, DiaryQuietWords.saved(name));
             default -> null;
         };
         return line == null || nobody ? line : named(line, name);
@@ -1088,10 +1336,23 @@ final class DiaryVoice {
      */
     @Nullable
     String did(String kind, int count, @Nullable Item item, boolean evening) {
+        String block = didWords(kind, count, item);
+        if (block == null) return null;
+        String line = one("did." + kind + (count == 1 ? ".one" : kind.equals("DISH") && count < 5 ? ".few" : ""), block);
+        return evening ? remarked(line, DiaryCharacterWords.Say.DONE) : line;
+    }
+
+    /** Whether {@link #did} has words for it. */
+    static boolean tells(String kind, int count, @Nullable Item item) {
+        return didWords(kind, count, item) != null;
+    }
+
+    @Nullable
+    private static String didWords(String kind, int count, @Nullable Item item) {
         if (count <= 0) return null;
         boolean single = count == 1;
         String n = DiaryNames.number(count), times = DiaryNames.times(count);
-        String block = switch (kind) {
+        return switch (kind) {
             case "TREES" -> single ? DiaryDayWords.trees1() : DiaryDayWords.trees(n);
             case "HARVEST" -> single ? DiaryDayWords.harvest1() : DiaryDayWords.harvest(n);
             case "PLANTED" -> single ? DiaryDayWords.planted1() : DiaryDayWords.planted(n);
@@ -1104,7 +1365,7 @@ final class DiaryVoice {
             case "MILKED" -> single ? DiaryDayWords.milked1() : DiaryDayWords.milked(n);
             case "EGGS" -> single ? DiaryDayWords.eggs1() : DiaryDayWords.eggs(n);
             case "HIDES" -> single ? DiaryDayWords.hides1() : DiaryDayWords.hides(times);
-            case "FED" -> single ? DiaryDayWords.fed1() : DiaryDayWords.fed(n);
+            case "FED" -> single ? DiaryDayWords.fed1() : DiaryDayWords.fed(n, times);
             case "STRAYS" -> single ? DiaryDayWords.strays1() : DiaryDayWords.strays(n);
             case "DUG" -> single ? DiaryDayWords.dug1() : DiaryDayWords.dug(n);
             case "ORE" -> single ? DiaryDayWords.ore1() : DiaryDayWords.ore(n);
@@ -1136,14 +1397,11 @@ final class DiaryVoice {
             case "BRUSHED" -> single ? DiaryDayWords.brushed1() : DiaryDayWords.brushed(n);
             // Golem Sculptor: golems woken, ingots hammered into hurt ones, practice stones.
             case "GOLEMS" -> single ? DiaryDayWords.golems1() : DiaryDayWords.golems(n);
-            case "MENDED" -> single ? DiaryDayWords.mended1() : DiaryDayWords.mended(n);
+            case "MENDED" -> single ? DiaryDayWords.mended1() : DiaryDayWords.mended(n, times);
             case "CARVED" -> single ? DiaryDayWords.carved1() : DiaryDayWords.carved(n);
             case "MADE" -> single ? DiaryDayWords.pots1() : DiaryDayWords.pots(n);
             default -> null;
         };
-        if (block == null) return null;
-        String line = one("did." + kind + (single ? ".one" : kind.equals("DISH") && count < 5 ? ".few" : ""), block);
-        return evening ? remarked(line, DiaryCharacterWords.Say.DONE) : line;
     }
 
     /** A merchant comes every few days: about one visit in three is worth a line (honest diary round 6), the others none. */
@@ -1172,11 +1430,58 @@ final class DiaryVoice {
         };
     }
 
-    /** About one page in four without trouble: a dream, a list, a joke, a rhyme; each one at most once in seven weeks. */
+    /** A look back over the seven pages before this one: {@code PAST WEEK HAUL item count / MET people / FRIEND name pages / EVENING plan evenings / PAGES}. */
     @Nullable
-    String special() {
-        if (!inCharacter() || hungryDay || mood == Mood.GLUM) return null;
-        String said = fits(maybe("special", 4, lines(DiaryCharacterWords.special(character))), homeless ? HOUSE_WORDS : NOTHING);
+    String week(String[] past) {
+        String kind = past.length > 3 ? past[3] : "", first = past.length > 4 ? past[4] : "", second = past.length > 5 ? past[5] : "";
+        return switch (kind) {
+            case "HAUL" -> {
+                Item item = DiaryPage.itemOf(first);
+                yield item == null ? null : one("past.week_haul", DiaryWeekWords.weekHaul(DiaryNames.amount(item, DiaryPage.parseInt(second))));
+            }
+            case "MET" -> one("past.week_met", DiaryWeekWords.weekMet(DiaryNames.number(DiaryPage.parseInt(first))));
+            case "FRIEND" -> named(one("past.week_friend", DiaryWeekWords.weekFriend(first, DiaryNames.number(DiaryPage.parseInt(second)))), first);
+            case "EVENING" -> {
+                int evenings = DiaryPage.parseInt(second);
+                // Three evenings of seven are no "I live there".
+                avoid = evenings >= 5 ? NOTHING : new String[]{"i live at", "when it gets late"};
+                String said = one("past.week_evening", DiaryWeekWords.weekEvening(planWords(first), DiaryNames.number(evenings)));
+                avoid = NOTHING;
+                yield said;
+            }
+            case "PAGES" -> main == Lean.CHILD ? one("past.week_child", DiaryWeekWords.weekPagesChild()) : one("past.week", DiaryWeekWords.weekPages());
+            default -> null;
+        };
+    }
+
+    /**
+     * The one line of a quiet day that names somebody ({@code PAST LOST / AWAY / HELD name days who}), or null for another kind.
+     */
+    @Nullable
+    String missing(String kind, String name, String who) {
+        String line = switch (kind) {
+            case "LOST" -> quietly("lost." + who, DiaryQuietWords.lost(who, name), homeOf(who));
+            case "AWAY" -> quietly("away." + who, DiaryQuietWords.away(who, name), homeOf(who));
+            case "HELD" -> quietly("held", DiaryQuietWords.held(name));
+            default -> null;
+        };
+        return line == null ? null : named(line, name);
+    }
+
+    /** Who lost its own bed since does not write about a home. */
+    private String[] homeOf(String who) {
+        return who.equals("HOUSEMATE") ? noHome() : NOTHING;
+    }
+
+    /**
+     * About one page in four without trouble: a dream, a list, a joke, a rhyme; each one at most once in seven weeks.
+     * {@code byDay}: it is written between four in the morning and the evening, so nothing about the night in it.
+     */
+    @Nullable
+    String special(boolean byDay) {
+        if (!inCharacter() || hungryDay || bigDay || mood == Mood.GLUM) return null;
+        toBedByDay |= byDay;
+        String said = fits(maybe("special", 4, lines(DiaryCharacterWords.special(character))), atBedtime(homeless ? HOUSE_WORDS : NOTHING));
         return said == null ? null : capitals(said);
     }
 
@@ -1187,12 +1492,31 @@ final class DiaryVoice {
     /** A new memory ({@code FELT topic}), or null for one the diary leaves out (other lines already say it). */
     @Nullable
     String felt(String topic) {
+        if (quiet) {
+            String said = switch (topic) {
+                case "WORK_DONE" -> quietly("work_done", DiaryQuietWords.workDone());
+                case "SKILL_UP" -> job == Profession.CHILD ? null : quietly("better", DiaryQuietWords.better(DiaryWeekWords.skill(job)));
+                case "RAIN" -> quietly("rain", DiaryQuietWords.rain());
+                case "STORM" -> quietly("storm", DiaryQuietWords.storm());
+                default -> null;
+            };
+            if (said != null) return said;
+        }
         if (topic.equals("SCHOOL_DAY") && job == Profession.TEACHER) return one("f.school_teacher", DiaryMoreWords.feltSchoolTeacher());
+        // Who fights for a living has words of its own about it.
+        if (topic.equals("DANGER") && job.isDefender()) return one("f.danger_fighter", DiaryTroubleWords.dangerFighter());
+        if (topic.equals("INJURY") && job.isDefender()) return one("f.injury_fighter", DiaryTroubleWords.injuryFighter());
+        // Better at what: the work it has (diary polish round 7).
+        if (topic.equals("SKILL_UP")) {
+            if (job == Profession.RELIC_HUNTER) return one("f.proud_dig", DiaryWeekWords.proudDig());
+            String skill = DiaryWeekWords.skill(job);
+            if (skill != null) return v("f.skill_of", main, DiaryWeekWords.better(skill));
+        }
         DiaryWords.W words = DiaryMoreWords.felt(topic);
         if (words == null) return null;
         Lean lean = switch (topic) {
             case "WORK_DONE" -> work;
-            case "CARED_FOR", "LONELY", "CROWDED", "MAYOR_VISIT", "TRADED" -> people;
+            case "CARED_FOR", "LONELY", "MAYOR_VISIT", "TRADED" -> people;
             default -> main;
         };
         String line = v("f." + topic, lean, words);
@@ -1203,13 +1527,68 @@ final class DiaryVoice {
         };
     }
 
+    /**
+     * It was somewhere far too full: about one time in three, null for the others (a village with a small storage room writes it
+     * every day). {@code kind} = the building ({@code CrowdingSense}); null in books from before diary polish round 4.
+     */
+    @Nullable
+    String crowded(@Nullable String kind) {
+        // It is always a joke about elbows.
+        if (quiet) return null;
+        String place = kind == null ? null : DiaryTroubleWords.crowdedPlace(kind);
+        DiaryWords.W words = place == null ? DiaryMoreWords.felt("CROWDED") : DiaryTroubleWords.crowdedIn(place);
+        List<String> options = new ArrayList<>(List.of(lines(words.of(people))));
+        for (String option : lines(words.plain())) if (!options.contains(option)) options.add(option);
+        String said = maybe(place == null ? "f.crowded" : "f.crowded_in", 3, options.toArray(new String[0]));
+        // Who squeezes a child at school is no taller than it is.
+        if ("SCHOOL".equals(kind)) said = fits(said, "big people");
+        return said == null ? null : capitals(said);
+    }
+
     /** The day's haul passed a good amount of one thing. */
     String haul(String item, int count) {
+        if (quiet) return quietly("haul", DiaryQuietWords.haul(count + " " + item));
         return v("haul", either(work, people), DiaryMoreWords.haul(count, item));
     }
 
+    /** ... of several: the two it put away most of; {@code more}: there were others, too. */
+    String haul(String item, int count, String item2, int count2, boolean more) {
+        String things = DiaryTroubleWords.haulOf(count, item, count2, item2, more);
+        return quiet ? quietly("haul", DiaryQuietWords.haul(things)) : v("haul_many", either(work, people), DiaryTroubleWords.haulMany(things));
+    }
+
     /** What the day held, for the bedtime thought: the strongest moment wins, the first one here. */
-    enum Moment { NONE, LOSS, CAUGHT, FREE, RAID_LOST, RAID_WON, BIRTH, STARVING, NO_BED, BIG_HAUL, GOOD_THING }
+    enum Moment {
+        NONE, LOSS, CAUGHT, FREE,
+        /** Somebody close is free again (diary polish round 3). */
+        BACK,
+        RAID_LOST, RAID_WON,
+        /** Somebody got it back on its feet; raiders came, and the page does not know how it ended. */
+        SAVED, RAID,
+        /** The first page of a newborn, and of one who moved here. */
+        BORN, CAME,
+        /** It grew up itself. */
+        GREW,
+        PARENT, BIRTH, CHILD_GREW, STARVING, NO_BED, HURT, MOVED, NEW_JOB, BIG_HAUL, GOOD_THING;
+
+        /** Its title and last thought are in {@link DiaryEventWords}. */
+        boolean isEvent() {
+            return DiaryEventWords.title(this) != null;
+        }
+
+        /** Nothing against a joke on such a day. */
+        boolean isEveryday() {
+            return this == NONE || this == GOOD_THING || this == BIG_HAUL;
+        }
+
+        /** Whether it is told on a quiet day too, instead of the quiet title and goodnight. */
+        boolean onQuietDay() {
+            return switch (this) {
+                case LOSS, CAUGHT, FREE, BACK, RAID_LOST, PARENT, STARVING, NO_BED -> true;
+                default -> false;
+            };
+        }
+    }
 
     /**
      * Its last thought at bedtime, from the day's strongest moment, else a friend it talked with ({@code friend},
@@ -1219,9 +1598,14 @@ final class DiaryVoice {
     String bedtime(Moment moment, String feel, String lostName, @Nullable String friend, boolean trouble) {
         boolean ordinary = moment == Moment.GOOD_THING || moment == Moment.NONE;
         boolean low = isLow(feel);
-        // A good haul does not make a low day a good one.
-        if (low && moment == Moment.BIG_HAUL) moment = Moment.NONE;
-        String own = ordinary && !low && !trouble ? own(DiaryCharacterWords.Own.THOUGHT, 2) : null;
+        if (quiet && !moment.onQuietDay() && !feel.equals("HUNGRY")) return quietly("night", DiaryQuietWords.night(), atBedtime(noBed()));
+        // A good haul does not make a low day a good one, nor does a new roof.
+        if (low && (moment == Moment.BIG_HAUL || moment.isEvent() && moment != Moment.SAVED && moment != Moment.RAID && moment != Moment.HURT
+                && moment != Moment.PARENT)) moment = Moment.NONE;
+        if (moment.isEvent()) return one("night." + moment, DiaryEventWords.night(moment), atBedtime(moment == Moment.NEW_JOB && firstJob ? FIRST_JOB : noBed()));
+        // Won, but not everybody is there to see it.
+        if (moment == Moment.RAID_WON && (sadDay || costlyWin)) return quietly("night", DiaryQuietWords.night(), atBedtime(noBed()));
+        String own = ordinary && !low && !trouble && !bigDay ? own(DiaryCharacterWords.Own.THOUGHT, 2) : null;
         if (own != null) return own;
         String thought = switch (moment) {
             case RAID_WON -> one("night.raid_won", DiaryMoreWords.nightRaidWon(), atBedtime());
@@ -1229,14 +1613,14 @@ final class DiaryVoice {
             case LOSS -> named(one("night.loss", DiaryMoreWords.nightLoss(lostName), atBedtime()), lostName);
             case CAUGHT -> named(one("night.caught", DiaryMomentWords.nightCaught(lostName), atBedtime()), lostName);
             case FREE -> one("night.free", DiaryMomentWords.nightFree(), atBedtime());
+            case BACK -> named(quietly("back", DiaryQuietWords.nightBack(lostName), atBedtime()), lostName);
             case BIRTH -> one("night.birth", DiaryMoreWords.nightBirth(), atBedtime());
             case STARVING -> v("night.hungry", main, DiaryMoreWords.nightHungry(), atBedtime(noBed()));
             case NO_BED -> one("night.no_bed", DiaryMoreWords.nightNoBed(), atBedtime(firstNight ? ONCE_MORE : NOTHING));
             case BIG_HAUL -> v("night.haul", work, DiaryMoreWords.nightHaul(), atBedtime());
-            case GOOD_THING, NONE -> friend != null && !low
-                    ? v("night.friend", people, DiaryMoreWords.nightFriend(friend), atBedtime()) : feelWords(feel);
+            default -> friend != null && !low ? v("night.friend", people, DiaryMoreWords.nightFriend(friend), atBedtime()) : feelWords(feel, moment);
         };
-        boolean sad = moment == Moment.RAID_LOST || moment == Moment.LOSS || moment == Moment.CAUGHT;
+        boolean sad = quiet || moment == Moment.RAID_LOST || moment == Moment.LOSS || moment == Moment.CAUGHT;
         if (!sad) {
             String[] byes = few("bye", DiaryMoreWords.bye(), 8);
             String bye = maybe("bye", 2, without(byes, atBedtime(homeless ? new String[]{"candle"} : NOTHING)));
@@ -1245,20 +1629,57 @@ final class DiaryVoice {
         return thought;
     }
 
-    private String feelWords(String feel) {
+    private String feelWords(String feel, Moment moment) {
         return switch (feel) {
             case "HUNGRY" -> one("feel.hungry", DiaryMoreWords.feelHungry(), atBedtime(noBed()));
             case "LOW" -> v("feel.low", main, DiaryMoreWords.feelLow(), atBedtime(noBed()));
             case "GOOD" -> v("feel.good", main, DiaryMoreWords.feelGood(), atBedtime());
-            default -> v("feel.ok", main, DiaryMoreWords.feelOk(), atBedtime());
+            default -> {
+                // Something good stands on the page: not "nothing special".
+                avoid = moment == Moment.GOOD_THING || bigDay ? NOTHING_MUCH : NOTHING;
+                String said = v("feel.ok", main, DiaryMoreWords.feelOk(), atBedtime());
+                avoid = NOTHING;
+                yield said;
+            }
         };
     }
 
+    private static final String[] NOTHING_MUCH = {"nothing", "ordinary", "just another", "like any other", "like the others", "plain", "not much", "everyday",
+            "normal day", "so-so", "middling", "enough news", "needs a story", "like most", "just a day", "neither here", "as days go", "one of many", "as usual", "in the middle"};
+
+    /** Its first work ever: nothing was there before that it could look back on. */
+    private static final String[] FIRST_JOB = {"old things", "again", "change"};
+    private boolean firstJob, costlyWin;
+
+    /** The raid was won, and it bowed its head all the same. */
+    void costlyWin() {
+        costlyWin = true;
+    }
+
+    void firstJob(boolean first) {
+        firstJob = first;
+    }
+
+    /** What a raid's title may not say: no stories to tell of a lost one, and who hid from it did not fight. */
+    private String[] notOfRaid(boolean lost) {
+        String[] fought = job.isDefender() ? NOTHING : new String[]{"fighting", "shields"};
+        if (!lost) return fought;
+        String[] both = java.util.Arrays.copyOf(fought, fought.length + 1);
+        both[fought.length] = "stories";
+        return both;
+    }
+
     /**
-     * What the day's title may name, null for each it does not know: who it lost, who is held, the one it first talked
-     * with today (not when there were more), what it put away most of ("oak logs").
+     * What the day's title may name, null for each it does not know: who it lost, who is held, who is free again, the one it
+     * first talked with today (not when there were more), what it put away most of ("oak logs"), where it spent the evening
+     * ({@code CHOSE plan}).
+     *
+     * @param firstWeek the book is less than a week old: everybody it talks with is new
+     * @param over      nothing more comes on this page: it went to bed, or the day is over
+     * @param brief     a page of only a few lines
      */
-    record About(@Nullable String lost, @Nullable String caught, @Nullable String met, @Nullable String haul) {}
+    record About(@Nullable String lost, @Nullable String caught, @Nullable String back, @Nullable String met, @Nullable String haul,
+                 @Nullable String evening, boolean firstWeek, boolean over, boolean brief) {}
 
     /** The longest title that names something: a longer one would be cut on a normal page. */
     private static final int LONGEST_NAMED_TITLE = 27;
@@ -1277,22 +1698,27 @@ final class DiaryVoice {
                  long workedHours, About about) {
         // No happy title over a day it was sad, miserable, or went to bed low.
         if (sadDay && moment == Moment.BIRTH
-                || (sadDay || misery || low()) && (moment == Moment.GOOD_THING || moment == Moment.BIG_HAUL)) moment = Moment.NONE;
+                || (sadDay || misery || low()) && (moment == Moment.GOOD_THING || moment == Moment.BIG_HAUL)
+                || bigDay && moment == Moment.BIG_HAUL) moment = Moment.NONE;
         String name = moment == Moment.LOSS && about.lost() != null ? namedTitle("loss", about.lost(), DiaryMoreWords.titleLossOf(about.lost()))
-                : moment == Moment.CAUGHT && about.caught() != null ? namedTitle("caught", about.caught(), DiaryMoreWords.titleCaughtOf(about.caught())) : null;
+                : moment == Moment.CAUGHT && about.caught() != null ? namedTitle("caught", about.caught(), DiaryMoreWords.titleCaughtOf(about.caught()))
+                : moment == Moment.BACK && about.back() != null ? namedTitle("back", about.back(), DiaryQuietWords.titleBackOf(about.back())) : null;
         if (name != null) return name;
+        if (quiet && !moment.onQuietDay() && moment != Moment.RAID_WON && moment != Moment.RAID) return quietly("title", DiaryQuietWords.title());
         String block = switch (moment) {
             case RAID_WON, RAID_LOST -> DiaryMoreWords.titleRaid();
             case LOSS -> DiaryMoreWords.titleLoss();
             case CAUGHT -> DiaryMomentWords.titleCaught();
             case FREE -> DiaryMomentWords.titleFree();
+            case BACK -> DiaryQuietWords.titleBack();
             case BIRTH -> DiaryMoreWords.titleBirth();
             case STARVING -> DiaryMoreWords.titleHungry();
             case NO_BED -> DiaryMoreWords.titleNoBed();
-            default -> null;
+            default -> DiaryEventWords.title(moment);
         };
         if (block == null && storm) block = DiaryMoreWords.titleStorm();
-        if (block == null && trouble) block = DiaryMoreWords.titleTrouble();
+        // Something was wrong, but it went to bed content all the same: the day is not named after its trouble.
+        if (block == null && trouble && low()) block = DiaryMoreWords.titleTrouble();
         if (block == null && moment == Moment.BIG_HAUL) {
             name = about.haul() == null ? null : namedTitle("haul", about.haul(), DiaryMoreWords.titleHaulOf(about.haul()));
             if (name != null) return name;
@@ -1303,11 +1729,36 @@ final class DiaryVoice {
         if (block == null && metSomeone) {
             name = about.met() == null ? null : namedTitle("met", about.met(), DiaryMoreWords.titleMetOf(about.met()));
             if (name != null) return name;
-            block = DiaryMoreWords.titleMet();
+            // In a town somebody is new every other day: only at first is the day about it (diary polish round 7).
+            if (about.firstWeek()) block = DiaryMoreWords.titleMet();
         }
-        boolean child = job == Profession.CHILD;
+        boolean child = job == Profession.CHILD, heavy = sadDay || misery || low();
         if (block == null && moment == Moment.GOOD_THING) block = child ? DiaryMoreWords.titleGoodChild() : DiaryMoreWords.titleGood();
-        if (block == null && workedHours >= 8) block = child ? DiaryMoreWords.titleSchool() : DiaryMoreWords.titleWork();
-        return block == null ? null : one("title", block, moment == Moment.NO_BED && firstNight ? ONCE_MORE : NOTHING);
+        if (block == null && about.evening() != null && about.over() && !heavy) {
+            String said = fits(maybe("title.evening_" + about.evening(), 2, lines(DiaryWeekWords.titleEvening(about.evening()))), homeless ? OWN_ROOF_WORDS : NOTHING);
+            if (said != null) return capitals(said);
+        }
+        if (block == null && workedHours >= 8) {
+            block = child ? DiaryMoreWords.titleSchool() : job.isDefender() ? DiaryMoreWords.titleWatch() : DiaryMoreWords.titleWork();
+        }
+        if (block == null && about.over()) {
+            // An ordinary day has a title, too; not while more may happen (diary polish round 7).
+            if (sadDay) return quietly("title", DiaryQuietWords.title(), "missing");
+            if (heavy) return one("title.heavy", DiaryWeekWords.titleHeavy());
+            // Somebody was caught and came free again, or it lay in the sick bed: no title that calls it a day like any other.
+            avoid = bigDay ? NOTHING_MUCH : NOTHING;
+            String said = child ? one("title.ordinary", DiaryWeekWords.titleOrdinaryChild())
+                    : about.brief() ? capitals(pick("title.short", lines(DiaryWeekWords.titleShort()), lines(DiaryWeekWords.titleOrdinary())))
+                    : one("title.ordinary", DiaryWeekWords.titleOrdinary());
+            avoid = NOTHING;
+            return said;
+        }
+        return block == null ? null : one("title", block, switch (moment) {
+            case NO_BED -> firstNight ? ONCE_MORE : NOTHING;
+            case NEW_JOB -> firstJob ? FIRST_JOB : NOTHING;
+            case RAID_LOST -> notOfRaid(true);
+            case RAID_WON -> notOfRaid(costlyWin || sadDay);
+            default -> NOTHING;
+        });
     }
 }

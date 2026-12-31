@@ -23,7 +23,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -32,7 +31,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -89,8 +87,7 @@ public final class StuckWatch {
     public record PendingCatch(Kind kind, String reason, @Nullable NavGraph graph, String spotLine,
                                String walkerState, @Nullable List<BlockPos> route, int wpIndex,
                                @Nullable BlockPos goal, float speed, boolean smoothed, int repaths,
-                               int recoveries, String job, List<BlockPos> minecraftPath, int minecraftNext,
-                               double x, double y, double z, @Nullable BlockPos feet) {}
+                               int recoveries, String job, double x, double y, double z, @Nullable BlockPos feet) {}
 
     /** One catch: what it knew, the black box copy and where its report went. */
     public static final class StuckCatch {
@@ -229,21 +226,12 @@ public final class StuckWatch {
             spot = "(could not read: " + e + ")";
         }
         String walker = move == null || npc == null ? "no walk" : move.debugState(npc);
-        List<BlockPos> mcPath = new ArrayList<>();
-        int mcNext = -1;
-        if (npc != null) {
-            Path path = npc.getNavigation().getPath();
-            if (path != null) {
-                for (int i = 0; i < path.getNodeCount(); i++) mcPath.add(path.getNodePos(i));
-                mcNext = path.getNextNodeIndex();
-            }
-        }
         var activity = model.brain().currentActivity();
         String job = activity == null ? "none" : activity.name() + " (" + activity.getClass().getSimpleName() + ")";
         return new PendingCatch(kind, reason, graph, spot, walker,
                 move == null ? null : move.waypoints(), move == null ? -1 : move.currentWaypointIndex(),
                 model.moveGoal(), model.moveSpeed(), model.moveSmoothed(), model.stuckRepaths(),
-                model.stuckRecoveryCount(), job, List.copyOf(mcPath), mcNext,
+                model.stuckRecoveryCount(), job,
                 npc == null ? 0 : npc.getX(), npc == null ? 0 : npc.getY(), npc == null ? 0 : npc.getZ(),
                 npc == null ? null : NavGraph.feetCell(npc));
     }

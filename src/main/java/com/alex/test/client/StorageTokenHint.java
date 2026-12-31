@@ -22,7 +22,7 @@ public final class StorageTokenHint {
     private static String managed(@javax.annotation.Nullable ItemFrameTokenRegistry.TokenType type) {
         if (type == null) return null;
         return switch (type) {
-            case STORAGE, TWO_BED_HOUSE, FOUR_BED_HOUSE, SIX_BED_HOUSE, BARRACKS, MAGE_TOWER, MINE, TOWN_HALL, BUTCHERY, RANCH, DIG_SITE, TAVERN, KITCHEN, FORGE, INFIRMARY, MAP_ROOM, GOLEM_WORKSHOP, SCHOOL, LIBRARY, STALL ->
+            case STORAGE, TWO_BED_HOUSE, FOUR_BED_HOUSE, SIX_BED_HOUSE, BARRACKS, MAGE_TOWER, MINE, TOWN_HALL, BUTCHERY, RANCH, DIG_SITE, TAVERN, KITCHEN, FORGE, INFIRMARY, MAP_ROOM, GOLEM_WORKSHOP, SCHOOL, LIBRARY, STALL, ARCHERY_RANGE, WATCHTOWER ->
                     com.alex.test.village.building.BuildingRequirements.displayName(type);
             default -> null;
         };
@@ -31,7 +31,7 @@ public final class StorageTokenHint {
     @SubscribeEvent
     public static void onRenderGui(RenderGuiEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen != null || minecraft.player == null
+        if (minecraft.options.hideGui || minecraft.screen != null || minecraft.player == null
                 || !(minecraft.hitResult instanceof EntityHitResult hit)
                 || !(hit.getEntity() instanceof ItemFrame frame)
                 || minecraft.player.distanceToSqr(frame) >= 64.0

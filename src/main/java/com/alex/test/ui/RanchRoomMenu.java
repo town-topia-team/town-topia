@@ -62,7 +62,7 @@ import java.util.function.Predicate;
  * <p>The snapshot is sent when the screen opens and again once a second while the screen is open
  * and something changed (an animal walked, a baby was born, the pen was scanned again).
  */
-public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     /** {@link Beast#leader} of an animal tied to a fence post by a lead (no player name has a '#'). */
     public static final String FENCE_POST = "#fence";
@@ -179,10 +179,6 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         buffer.writeVarInt(mayorId);
     }
 
-    public static String titleFor(RanchBuilding ranch) {
-        return ranch.getDisplayName();
-    }
-
     // =========================================================================
     // Snapshot
     // =========================================================================
@@ -295,6 +291,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         buffer.writeVarInt(snapshot.milkWanted());
         writeStatus(buffer, snapshot.status());
         buffer.writeCollection(snapshot.keepers(), (buf, keeper) -> {
+            buf.writeInt(keeper.entityId());
             buf.writeUtf(keeper.name());
             buf.writeVarInt(keeper.doing().ordinal());
             buf.writeUtf(keeper.kind() == null ? "" : EntityType.getKey(keeper.kind()).toString());
@@ -383,10 +380,11 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
     private static RanchKeepers.Keeper readKeeper(FriendlyByteBuf buf) {
         RanchKeepers.Doing[] doings = RanchKeepers.Doing.values();
         RanchKeepers.Lead[] leads = RanchKeepers.Lead.values();
+        int entityId = buf.readInt();
         String name = buf.readUtf();
         RanchKeepers.Doing doing = doings[Math.min(doings.length - 1, Math.max(0, buf.readVarInt()))];
         String kind = buf.readUtf();
-        return new RanchKeepers.Keeper(name, doing, kind.isEmpty() ? null : EntityType.byString(kind).orElse(null),
+        return new RanchKeepers.Keeper(entityId, name, doing, kind.isEmpty() ? null : EntityType.byString(kind).orElse(null),
                 buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
                 buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
                 leads[Math.min(leads.length - 1, Math.max(0, buf.readVarInt()))], buf.readVarInt());
@@ -453,6 +451,8 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
     }
 
     public UUID frameId() { return frameId; }
+    /** The gate is this place's door. */
+    @Override public BlockPos doorPos() { return gatePos; }
     public BlockPos gatePos() { return gatePos; }
     public Snapshot snapshot() { return snapshot; }
     public int version() { return version; }

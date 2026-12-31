@@ -79,6 +79,9 @@ public final class ClericMoves {
             case CLERIC_RESCUE_WORK, DOWN_TENDED, CLERIC_EXAMINE, CLERIC_PRAYER_BLESS -> 72;
             case PATIENT_TAKE -> 84;
             case DOWN_FALL -> 30;
+            case DOWN_LIFTED_A, DOWN_LIFTED_B -> 24;
+            case DOWN_CARRIED_A, DOWN_CARRIED_B -> 40;
+            case DOWN_LAID_A, DOWN_LAID_B -> 18;
             case CLERIC_BED_TEND_L, CLERIC_BED_TEND_R, PATIENT_BED_TENDED_L, PATIENT_BED_TENDED_R -> 136;
             case CLERIC_BED_TEND_F, PATIENT_BED_TENDED_F -> 112;
             case CLERIC_BED_FEED, PATIENT_BED_SIGH -> 92;
@@ -106,7 +109,8 @@ public final class ClericMoves {
                     last == CLERIC_TEND_TAKE || last == CLERIC_TEND_WRAP || last == CLERIC_TEND_PRESS;
             case PATIENT_HOLD, PATIENT_UP -> last == PATIENT_KNEEL || last == PATIENT_HOLD;
             case CLERIC_RESCUE_UP -> last == CLERIC_RESCUE_WORK;
-            case DOWN_HOLD -> last == DOWN_FALL;
+            // Taken up, carried and laid down take the long way in, on the same tick as the golem's own (tools/cleric, Carried.LATE).
+            case DOWN_HOLD -> last == DOWN_FALL || last == DOWN_LAID_A || last == DOWN_LAID_B;
             case DOWN_TENDED -> last == DOWN_HOLD;
             case DOWN_UP -> last == DOWN_TENDED;
             case PATIENT_BED_LOOK, PATIENT_BED_SIGH, PATIENT_BED_TRY, PATIENT_BED_OUT -> last.isPatientInBed() && last != PATIENT_BED_OUT;

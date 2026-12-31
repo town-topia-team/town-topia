@@ -4,28 +4,25 @@ import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.DigSiteRoomPayloads;
-import com.alex.test.network.MayorBuildingPayloads;
 import com.alex.test.ui.DigSiteRoomMenu;
 import com.alex.test.ui.DigSiteRoomMenu.Cell;
 import com.alex.test.ui.DigSiteRoomMenu.Count;
 import com.alex.test.ui.DigSiteRoomMenu.Snapshot;
-import com.alex.test.ui.DigSiteRoomMenu.Worker;
-import com.alex.test.ui.screen.mayor.MayorStatsScreen;
+import com.alex.test.village.golem.AncientFinds;
+import com.alex.test.village.golem.GolemKind;
+import com.alex.test.village.golem.GolemPart;
+import com.alex.test.village.golem.ancient.AncientDig;
 import com.alex.test.village.villagers.relichunter.DigSiteBook;
 import com.alex.test.village.villagers.relichunter.RelicFinds;
 import com.alex.test.village.villagers.relichunter.RelicHunterBalance;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -53,109 +50,86 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * One Dig Site (redone 12-21 to match {@link RanchRoomScreen}): a view of the real pit that turns, with
- * its rim, fence, ladder, workshop and the villagers at work; beside it the site's state and three tabs:
- * Site (how deep to dig, the one setting; the workshop; who is here), Finds (today, yesterday, rare) and
- * Collection (what the whole village ever found, with the missing pieces greyed).
+ * A Dig Site (12-19; since 12-29 as {@link WorkRoomScreen} shows a place): the pit with its rim, fence, ladder, workshop and
+ * the villagers at work. Its tabs: how deep to dig (the one setting), the workshop and who is here; what would help; the finds
+ * of today, yesterday and the rare ones; and the village's collection with the missing pieces greyed.
  *
- * <p>The site is drawn as a block of earth cut out of the world, as deep as its deepest hole: the real
- * blocks of the ground under the fence make its sides. What is inside the earth is never drawn
- * ({@link RoomSchematicView#addBuried}). Buttons and hover texts are {@code Hit}s rebuilt every frame, so
- * drawing and clicking cannot disagree.
+ * <p>The site is drawn as a block of earth cut out of the world, as deep as its deepest hole: the real blocks of the ground
+ * under the fence make its sides. What is inside the earth is never drawn ({@link RoomSchematicView#addBuried}).
  */
-public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoomMenu> {
-    private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 204, CARD_H = 40, TAB_H = 16;
-    private static final int LINE = 10, INFO_H = 27, DEPTH_H = 38, STEP = 16, SLOT = 20, BAR_W = 4, SCROLL_STEP = 14;
+public final class DigSiteRoomScreen extends WorkRoomScreen<DigSiteRoomMenu> {
+    private static final int TAB_SITE = 0, TAB_TIPS = 1, TAB_FINDS = 2;
+    private static final int CARD_H = 28;
+    private static final int DELVER = 0xFFC98A4B, DRUID = 0xFF5DAE8B, WATER = 0xFF3F76E4, ENTRANCE = StorageUi.ACCENT;
 
-    private static final int HUNTER = 0xFFE0B45C;
-    private static final int DRUID = 0xFF5DAE8B;
-    private static final int WATER = 0xFF3F76E4;
-    private static final int IDLE = 0xFF6B7275;
-    /** Laid over a piece of the collection nobody has found. */
-    private static final int MISSING = 0xC0222222;
+    public DigSiteRoomScreen(DigSiteRoomMenu menu, Inventory inventory, Component title) { super(menu, inventory, title); }
 
-    /** Never above 1: the view multiplies colours with it, and past 255 they wrap round. */
-    private static final float[] HOVER_TINT = {1f, 0.88f, 0.55f};
-    /** Steeper than the other rooms' view: this one looks down into a hole. */
-    private static final double START_PITCH = Math.toRadians(55);
-
-    private final RoomSchematicView view = new RoomSchematicView(new RoomSchematicView.Styler() {
-        @Override public float[] tint(BlockPos target, boolean hovered) {
-            return hovered ? HOVER_TINT : RoomSchematicView.NO_TINT;
-        }
-        @Override public int boxColor(BlockPos target, int base, boolean hovered) {
-            return hovered ? RoomSchematicView.lighten(base) : base;
-        }
-    }, START_PITCH);
-
-    private record Hit(int x, int y, int width, int height, @Nullable Runnable action, List<Component> tooltip) {}
-
-    /** Rebuilt each frame while drawing; the last drawn lies on top. */
-    private final List<Hit> hits = new ArrayList<>();
-    private int hitTop = Integer.MIN_VALUE, hitBottom = Integer.MAX_VALUE;
-
-    private int seenVersion;
-    /** The blocks the last build queued, so a build where only villagers moved keeps the recorded blocks. */
-    @Nullable private List<Object> builtBlocks;
-    private boolean pitShown;
-    /** Hover texts of the view's targets, made with it. */
-    private final Map<BlockPos, List<Component>> viewTips = new LinkedHashMap<>();
-
-    /** 0 the site, 1 its finds, 2 the village's collection. */
-    private int tab;
-    private int scroll, contentHeight;
-    private boolean draggingBar;
-
-    public DigSiteRoomScreen(DigSiteRoomMenu menu, Inventory inventory, Component title) {
-        super(menu, inventory, title);
-        imageWidth = 600;
-        imageHeight = 350;
-        titleLabelY = -1000;
-        inventoryLabelY = -1000;
-        seenVersion = menu.version();
-        buildSite();
-    }
-
-    @Override protected void init() {
-        imageWidth = Math.min(600, width - 16);
-        imageHeight = Math.min(350, height - 16);
-        super.init();
-    }
+    private Snapshot site() { return menu.snapshot(); }
 
     // =========================================================================
     // The pit
     // =========================================================================
 
-    /**
-     * Queues the site's real blocks: the rim's ground, the fence or walls round it with what stands
-     * there, the entrance, of every hole its floor, what hangs in it and the blocks its sides show, and
-     * the ground under the fence down to the deepest floor.
-     */
-    private void buildSite() {
-        Snapshot site = menu.snapshot();
-        ClientLevel world = Minecraft.getInstance().level;
-        BlockPos gate = new BlockPos(site.gateX(), site.rimY(), site.gateZ());
-        viewTips.clear();
-        pitShown = !site.pit().isEmpty() && inView(site);
-        if (!pitShown) {
-            view.clear();
-            view.finish();
-            builtBlocks = null;
-            return;
-        }
+    @Override Item token() { return ModItems.DIG_SITE.get(); }
+    @Override Item jobToken() { return ModItems.RELIC_HUNTER_TOKEN.get(); }
 
+    @Override void drawWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        RoomWalls.earth(graphics, x, y, width, height, headH);
+    }
+
+    @Override String placeName() { return ""; }
+
+    @Override List<Key> keys() {
+        List<Key> keys = new ArrayList<>(List.of(new Key(ENTRANCE, Tr.s("screen.dynamicvillages.dig_site.map.gate", "Entrance")),
+                new Key(DELVER, Tr.s("screen.dynamicvillages.dig_site.map.hunter", "Delver"))));
+        if (site().workers().stream().anyMatch(DigSiteRoomMenu.Worker::druid)) keys.add(new Key(DRUID, Tr.s("screen.dynamicvillages.dig_site.map.druid", "Druid")));
+        return keys;
+    }
+
+    @Override Model model() { return new Model(List.of(), List.of(), Set.of()); }
+    @Override Set<BlockPos> used() { return Set.of(); }
+    @Override List<Worker> workers() { return List.of(); }
+    @Override void describe(@Nullable ClientLevel world) {}
+    @Override boolean drawsItself() { return true; }
+    /** Steeper than the rooms: this one looks down into a hole. */
+    @Override double startPitch() { return Math.toRadians(55); }
+
+    @Override String unseenWords() {
+        // Opened from the Mayor the server may have the site loaded and this game not.
+        return hasSite(Minecraft.getInstance().level) ? Tr.s("screen.dynamicvillages.dig_site.no_pit", "No pit to show.")
+                : Tr.s("screen.dynamicvillages.dig_site.not_loaded", "Too far away to see the pit.");
+    }
+
+    /** The server sent the pit and this game has all of it loaded too. */
+    private boolean hasSite(@Nullable ClientLevel world) {
+        Snapshot site = site();
+        if (!site.loaded() || world == null || !world.isLoaded(menu.doorPos())) return false;
+        for (Cell cell : site.pit()) {
+            if (!world.isLoaded(new BlockPos(cell.x(), site.rimY(), cell.z()))) return false;
+        }
+        return true;
+    }
+
+    /**
+     * The site's real blocks: the rim's ground, the fence or walls round it with what stands there, the entrance, of every hole
+     * its floor, what hangs in it and the blocks its sides show, and the ground under the fence down to the deepest floor.
+     */
+    @Override @Nullable Own own(@Nullable ClientLevel world) {
+        Snapshot site = site();
+        if (site.pit().isEmpty() || !hasSite(world)) return null;
+        BlockPos gate = menu.doorPos();
         int ground = site.rimY() - 1;
-        Set<BlockPos> inside = new LinkedHashSet<>();
         Set<BlockPos> rimFeet = new LinkedHashSet<>();
         for (Cell cell : site.rim()) rimFeet.add(new BlockPos(cell.x(), site.rimY(), cell.z()));
-        inside.addAll(rimFeet);
+        Set<BlockPos> inside = new LinkedHashSet<>(rimFeet);
         List<Cell> holes = new ArrayList<>(site.pit());
         holes.addAll(site.otherHoles());
-        int lowest = ground;
+        int deepest = ground;
         for (Cell cell : holes) {
             inside.add(new BlockPos(cell.x(), site.rimY(), cell.z()));
-            lowest = Math.min(lowest, ground - cell.depth());
+            deepest = Math.min(deepest, ground - cell.depth());
         }
+        int lowest = deepest;
         List<BlockPos> doors = RoomSchematicView.doorCells(world, gate);
         Set<BlockPos> doorway = new HashSet<>();
         for (BlockPos door : doors) {
@@ -184,12 +158,12 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             put(world, blocks, door, gate);
             if (world.getBlockState(door.above()).getBlock() instanceof DoorBlock) put(world, blocks, door.above(), gate);
         }
-        viewTips.put(gate, Tr.lines("screen.dynamicvillages.dig_site.map.gate", "Entrance"));
+        tip(gate, Tr.lines("screen.dynamicvillages.dig_site.map.gate", "Entrance"));
         for (BlockPos piece : furniture) {
             boolean station = isStation(world.getBlockState(piece));
             put(world, blocks, piece, station ? piece : null);
             put(world, blocks, piece.below(), null);
-            if (station) viewTips.put(piece, stationTip(world.getBlockState(piece)));
+            if (station) tip(piece, stationTip(world.getBlockState(piece)));
         }
         for (BlockPos post : edge) {
             put(world, blocks, post, null);
@@ -201,7 +175,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             Cell cell = holes.get(i);
             BlockPos floor = new BlockPos(cell.x(), ground - cell.depth(), cell.z());
             for (int y = ground; y >= floor.getY(); y--) put(world, blocks, floor.atY(y), floor);
-            viewTips.put(floor, columnTip(site, cell, i < pitSize));
+            tip(floor, columnTip(site, cell, i < pitSize));
         }
         // The sides, after every floor: a step's side is the next column's own floor block.
         for (Cell cell : holes) {
@@ -220,88 +194,76 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             for (int y = ground; y >= lowest; y--) put(world, blocks, top.atY(y), null);
         }
 
-        // Only villagers moved: keep the recorded blocks, as recording them again is slow.
         List<Object> key = new ArrayList<>(blocks.keySet());
         for (Map.Entry<BlockPos, BlockPos> entry : blocks.entrySet()) {
             key.add(entry.getValue());
             key.add(world.getBlockState(entry.getKey()));
         }
-        if (key.equals(builtBlocks)) view.clearKeepingBlocks();
-        else view.clear();
-        builtBlocks = key;
+        tip(menu.framePos(), List.of(Tr.c("screen.dynamicvillages.dig_site.tip.token", "Dig Site token"),
+                Tr.c("screen.dynamicvillages.ranch.tip.token.desc", "Right click it to open this window").withColor(StorageUi.MUTED)));
+        List<BlockPos> fence = edge;
+        stationsSeen = furniture.stream().filter(piece -> isStation(world.getBlockState(piece))).toList();
+        return new Own(key, view -> {
+            Set<BlockPos> outline = new HashSet<>(inside);
+            outline.addAll(fence);
+            outline.add(gate);
+            view.centerOn(outline);
+            for (Map.Entry<BlockPos, BlockPos> entry : blocks.entrySet()) {
+                BlockPos pos = entry.getKey();
+                view.addDraw(world, pos, 0, entry.getValue());
+                if (pos.getY() > ground) continue;
+                for (Direction dir : Direction.values()) {
+                    BlockPos next = pos.relative(dir);
+                    boolean within = inside.contains(next.atY(site.rimY())) || border.contains(next.atY(ground));
+                    if (dir != Direction.UP && within && !blocks.containsKey(next)) view.addBuried(next);
+                }
+            }
 
-        Set<BlockPos> outline = new HashSet<>(inside);
-        outline.addAll(edge);
-        outline.add(gate);
-        view.centerOn(outline);
-        for (Map.Entry<BlockPos, BlockPos> entry : blocks.entrySet()) {
-            BlockPos pos = entry.getKey();
-            view.addDraw(world, pos, 0, entry.getValue());
-            if (pos.getY() > ground) continue;
-            for (Direction dir : Direction.values()) {
-                BlockPos next = pos.relative(dir);
-                boolean within = inside.contains(next.atY(site.rimY())) || border.contains(next.atY(ground));
-                if (dir != Direction.UP && within && !blocks.containsKey(next)) view.addBuried(next);
+            // What the mouse meets. The earth has no text, but lies in front of what is behind it.
+            Set<BlockPos> earth = new LinkedHashSet<>(border);
+            for (BlockPos feet : rimFeet) earth.add(feet.below());
+            for (BlockPos piece : furniture) earth.add(piece.below());
+            for (BlockPos top : earth) view.addBox(top.getX(), lowest, top.getZ(), top.getX() + 1, ground + 1, top.getZ() + 1, 0, top, null, 0, false);
+            for (BlockPos post : fence) view.addBlockBox(post, 0, 1, null, null);
+            for (BlockPos piece : furniture) view.addBlockBox(piece, 0, 1, blocks.get(piece), null);
+            for (BlockPos door : doors) {
+                view.addBlockBox(door, 0, blocks.containsKey(door.above()) ? 2 : 1, gate, null);
+                view.addBox(door.getX() + 0.14, door.getY() + 0.01, door.getZ() + 0.14, door.getX() + 0.86, door.getY() + 0.05, door.getZ() + 0.86,
+                        ENTRANCE, gate, null, 0, true);
             }
-        }
-
-        // What the mouse meets. The earth has no text, but lies in front of what is behind it.
-        Set<BlockPos> earth = new LinkedHashSet<>(border);
-        for (BlockPos feet : rimFeet) earth.add(feet.below());
-        for (BlockPos piece : furniture) earth.add(piece.below());
-        for (BlockPos top : earth) {
-            view.addBox(top.getX(), lowest, top.getZ(), top.getX() + 1, ground + 1, top.getZ() + 1, 0, top, null, 0, false);
-        }
-        for (BlockPos post : edge) view.addBlockBox(post, 0, 1, null, null);
-        for (BlockPos piece : furniture) view.addBlockBox(piece, 0, 1, blocks.get(piece), null);
-        for (BlockPos door : doors) {
-            view.addBlockBox(door, 0, blocks.containsKey(door.above()) ? 2 : 1, gate, null);
-        }
-        for (Cell cell : holes) {
-            BlockPos floor = new BlockPos(cell.x(), ground - cell.depth(), cell.z());
-            view.addBox(floor.getX(), lowest, floor.getZ(), floor.getX() + 1, floor.getY() + 1, floor.getZ() + 1,
-                    0, floor, null, 0, false);
-            if (!world.getFluidState(floor).isEmpty()) {
-                view.addBox(floor.getX(), floor.getY(), floor.getZ(), floor.getX() + 1, floor.getY() + 0.88,
-                        floor.getZ() + 1, WATER, floor, null, 0, true);
-            }
-            for (int y = ground; y > floor.getY(); y--) {
-                BlockPos rung = floor.atY(y);
-                BlockState state = world.getBlockState(rung);
-                if (!(state.getBlock() instanceof LadderBlock)) continue;
-                VoxelShape shape = state.getShape(world, rung);
-                if (shape.isEmpty()) continue;
-                AABB box = shape.bounds();
-                view.addBox(rung.getX() + box.minX, y, rung.getZ() + box.minZ, rung.getX() + box.maxX, y + 1,
-                        rung.getZ() + box.maxZ, 0, floor, null, 0, false);
-            }
-        }
-        for (Worker worker : site.workers()) addWorker(world, worker);
-        view.finish();
+            for (Cell cell : holes) addHole(view, world, new BlockPos(cell.x(), ground - cell.depth(), cell.z()), lowest, ground);
+            addToken(view, world, menu.framePos(), menu.framePos());
+            for (DigSiteRoomMenu.Worker worker : site.workers()) addWorker(view, world, worker);
+        });
     }
 
-    /** The server sent the pit and this game has all of it loaded too. */
-    private static boolean inView(Snapshot site) {
-        ClientLevel world = Minecraft.getInstance().level;
-        if (!site.loaded() || world == null || !world.isLoaded(new BlockPos(site.gateX(), site.rimY(), site.gateZ()))) return false;
-        for (Cell cell : site.pit()) {
-            if (!world.isLoaded(new BlockPos(cell.x(), site.rimY(), cell.z()))) return false;
+    /** One hole's floor for the mouse, the water on it and the rungs above it. */
+    private static void addHole(RoomSchematicView view, ClientLevel world, BlockPos floor, int lowest, int ground) {
+        view.addBox(floor.getX(), lowest, floor.getZ(), floor.getX() + 1, floor.getY() + 1, floor.getZ() + 1, 0, floor, null, 0, false);
+        if (!world.getFluidState(floor).isEmpty()) {
+            view.addBox(floor.getX(), floor.getY(), floor.getZ(), floor.getX() + 1, floor.getY() + 0.88, floor.getZ() + 1, WATER, floor, null, 0, true);
         }
-        return true;
+        for (int y = ground; y > floor.getY(); y--) {
+            BlockPos rung = floor.atY(y);
+            BlockState state = world.getBlockState(rung);
+            if (!(state.getBlock() instanceof LadderBlock)) continue;
+            VoxelShape shape = state.getShape(world, rung);
+            if (shape.isEmpty()) continue;
+            AABB box = shape.bounds();
+            view.addBox(rung.getX() + box.minX, y, rung.getZ() + box.minZ, rung.getX() + box.maxX, y + 1, rung.getZ() + box.maxZ, 0, floor, null, 0, false);
+        }
     }
 
-    /** Queues a block unless it is air or already there (a floor keeps its own hover). */
+    /** Remembers a block unless it is air or already there (a floor keeps its own hover). */
     private static void put(ClientLevel world, Map<BlockPos, BlockPos> blocks, BlockPos pos, @Nullable BlockPos target) {
         if (!blocks.containsKey(pos) && !world.getBlockState(pos).isAir()) blocks.put(pos, target);
     }
 
     /** The villager itself, live, with its colour under it; a plain figure when it is not loaded here. */
-    private void addWorker(ClientLevel world, Worker worker) {
-        BlockPos target = feetOf(worker);
-        int color = worker.druid() ? DRUID : HUNTER;
-        List<Component> tip = viewTips.computeIfAbsent(target, at -> new ArrayList<>());
-        tip.add(Component.literal(worker.name()));
-        tip.add(Component.literal(roleName(worker)).withStyle(ChatFormatting.GRAY));
+    private void addWorker(RoomSchematicView view, ClientLevel world, DigSiteRoomMenu.Worker worker) {
+        BlockPos target = targetOf(worker.entityId());
+        int color = worker.druid() ? DRUID : DELVER;
+        tip(target, wordsOf(worker));
         Entity entity = world.getEntity(worker.entityId());
         if (entity instanceof NpcEntity && view.addEntity(worker.entityId(), entity.getType(), target, color)) return;
         double x = worker.x() + 0.5, y = worker.y(), z = worker.z() + 0.5;
@@ -310,11 +272,6 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         view.addShadowFootprint(x - 0.25, y, z - 0.25, x + 0.25, z + 0.25);
     }
 
-    private static BlockPos feetOf(Worker worker) {
-        return new BlockPos(worker.x(), worker.y(), worker.z());
-    }
-
-    /** Something placed in the yard rather than the fence or wall round it. */
     private static boolean isFurniture(BlockState state) {
         return isStation(state) || state.hasBlockEntity();
     }
@@ -324,18 +281,38 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
                 || state.getBlock() instanceof GrindstoneBlock;
     }
 
+    /** The crafting table and the furnace, or the grindstones, to light up. */
+    private List<BlockPos> stations(boolean grindstone) {
+        return stationsSeen.stream().filter(pos -> {
+            ClientLevel world = Minecraft.getInstance().level;
+            return world != null && world.getBlockState(pos).getBlock() instanceof GrindstoneBlock == grindstone;
+        }).toList();
+    }
+
+    /** Tables, furnaces and grindstones the last look at the rim found. */
+    private List<BlockPos> stationsSeen = List.of();
+
     // =========================================================================
     // Wording
     // =========================================================================
 
     private static String blocks(int n) {
-        return n == 1 ? Tr.s("screen.dynamicvillages.dig_site.one_block", "1 block")
-                : Tr.s("screen.dynamicvillages.dig_site.blocks", "%s blocks", n);
+        return n == 1 ? Tr.s("screen.dynamicvillages.dig_site.one_block", "1 block") : Tr.s("screen.dynamicvillages.dig_site.blocks", "%s blocks", n);
     }
 
-    private static String roleName(Worker worker) {
-        return worker.druid() ? Tr.s("screen.dynamicvillages.dig_site.map.druid", "Druid")
-                : Tr.s("screen.dynamicvillages.dig_site.map.hunter", "Delver");
+    private static String roleName(DigSiteRoomMenu.Worker worker) {
+        return worker.druid() ? Tr.s("screen.dynamicvillages.dig_site.map.druid", "Druid") : Tr.s("screen.dynamicvillages.dig_site.map.hunter", "Delver");
+    }
+
+    /** Where in the site somebody is. */
+    private String placeOf(DigSiteRoomMenu.Worker worker) {
+        int deep = site().rimY() - worker.y();
+        return deep <= 0 ? Tr.s("screen.dynamicvillages.dig_site.here.rim", "Up on the rim") : Tr.s("screen.dynamicvillages.dig_site.here.pit", "In the pit, %s down", deep);
+    }
+
+    private List<Component> wordsOf(DigSiteRoomMenu.Worker worker) {
+        return List.of(Component.literal(worker.name()), Component.literal(roleName(worker)).withColor(StorageUi.MUTED),
+                Component.literal(placeOf(worker)).withColor(StorageUi.MUTED));
     }
 
     private static List<Component> columnTip(Snapshot site, Cell cell, boolean pit) {
@@ -372,20 +349,15 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     private static String statusLine(Snapshot site) {
         if (!site.valid()) return Tr.s("screen.dynamicvillages.dig_site.status.invalid", "Not working right now");
         if (site.druidHere()) return Tr.s("screen.dynamicvillages.dig_site.status.druid", "A druid is growing the pit back");
+        if (site.loaded() && site.dugOut() && site.ladderBlocked()) return Tr.s("screen.dynamicvillages.dig_site.status.ladder_blocked", "The ladder spot is blocked");
         if (site.loaded() && site.dugOut()) return Tr.s("screen.dynamicvillages.dig_site.status.dug_out", "Dug out: waiting for a druid");
         if (site.hunters() > 0) return Tr.s("screen.dynamicvillages.dig_site.status.working", "Being dug");
         return Tr.s("screen.dynamicvillages.dig_site.status.free", "No Delver here now");
     }
 
     private static int statusColor(Snapshot site) {
-        if (!site.valid()) return StorageUi.DENIED;
-        if (site.druidHere()) return DRUID;
-        if (site.loaded() && site.dugOut()) return StorageUi.GOLD;
-        return site.hunters() > 0 ? StorageUi.ACCENT : IDLE;
+        return !site.valid() ? StorageUi.DENIED : !site.druidHere() && site.loaded() && site.dugOut() ? StorageUi.GOLD : StorageUi.TEXT;
     }
-
-    private static String resetLabel() { return Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"); }
-    private static String mayorLabel() { return Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"); }
 
     private static ItemStack stack(String id) {
         ResourceLocation key = ResourceLocation.tryParse(id);
@@ -400,277 +372,158 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     /** Why the last change was refused, or that this player may only look. */
     private String shownMessage() {
         if (!menu.message().isEmpty() || menu.rights().mayChange()) return menu.message();
-        return Tr.s("screen.dynamicvillages.dig_site.claim_look_only",
-                "Look only: %s has not let you change this Dig Site.", menu.rights().ownerName());
+        return Tr.s("screen.dynamicvillages.dig_site.claim_look_only", "Look only: %s has not let you change this Dig Site.", menu.rights().ownerName());
     }
 
-    private void setDepth(int depth) {
-        if (!menu.rights().mayChange()) return;
-        int next = DigSiteBook.clampDepth(depth);
-        if (next == menu.snapshot().depthLimit()) return;
-        menu.showDepthLimit(next);
-        PacketDistributor.sendToServer(new DigSiteRoomPayloads.SetDepth(menu.frameId(), next));
+    /** The button that changes the depth, or null for a player who may only look. */
+    @Nullable private Runnable step(int by) {
+        int next = site().depthLimit() + by;
+        if (!menu.rights().mayChange() || next < RelicHunterBalance.MIN_DEPTH || next > site().fullLimit()) return null;
+        // Asked again when clicked: two clicks can come before the next frame.
+        return () -> {
+            int depth = DigSiteBook.clampDepth(site().depthLimit() + by);
+            if (depth == site().depthLimit()) return;
+            menu.showDepthLimit(depth);
+            PacketDistributor.sendToServer(new DigSiteRoomPayloads.SetDepth(menu.frameId(), depth));
+        };
     }
 
     // =========================================================================
-    // Layout
+    // Tips
     // =========================================================================
 
-    private int viewLeft() { return leftPos + PAD + 1; }
-    private int viewTop() { return topPos + HEADER_H + 1; }
-    private int viewRight() { return sideLeft() - 7; }
-    private int viewBottom() { return topPos + imageHeight - PAD - FOOTER_H - 1; }
-    private int sideLeft() { return leftPos + imageWidth - PAD - SIDE_W; }
-    private int sideTop() { return topPos + HEADER_H; }
-    private int sideBottom() { return topPos + imageHeight - PAD; }
-    private int contentX() { return sideLeft() + 6; }
-    private int fullWidth() { return SIDE_W - 12; }
-    private int tabY() { return sideTop() + 6 + CARD_H + 6; }
-    private int bandTop() { return tabY() + TAB_H + 6; }
-    private int bandBottom() { return sideBottom() - (shownMessage().isEmpty() ? 6 : 28); }
-    private int bandHeight() { return bandBottom() - bandTop(); }
-    private int scrollMax() { return Math.max(0, contentHeight - bandHeight()); }
-    private int bandWidth() { return fullWidth() - (scrollMax() > 0 ? BAR_W + 4 : 0); }
-    private int barX() { return contentX() + fullWidth() - BAR_W; }
+    @Override List<Tip> tips() {
+        Snapshot site = site();
+        List<Tip> tips = new ArrayList<>();
+        if (!site.valid()) {
+            tips.add(new Tip(true, Items.OAK_FENCE, Tr.s("screen.dynamicvillages.dig_site.status.invalid", "Not working right now"),
+                    Tr.s("screen.dynamicvillages.dig_site.note.invalid", "Something about the pit or the fence round it has changed. Check that the ring is closed and nothing blocks the entrance."), List.of()));
+            return tips;
+        }
+        if (site.hunters() == 0) {
+            tips.add(new Tip(false, jobToken(), Tr.s("screen.dynamicvillages.dig_site.status.free", "No Delver here now"),
+                    Tr.s("screen.dynamicvillages.dig_site.tips.free.how", "Give a Delver Token to a villager without a job. A Delver at rest or at another site is not counted here."), List.of()));
+        } else if (site.hunters() < site.places()) {
+            tips.add(new Tip(false, jobToken(), Tr.s("screen.dynamicvillages.dig_site.tips.room", "Room for more Delvers"),
+                    Tr.s("screen.dynamicvillages.dig_site.tips.room.how", "%1$s of %2$s places are taken. More Delvers dig the pit faster.", site.hunters(), site.places()), List.of()));
+        }
+        if (site.loaded() && site.dugOut() && !site.druidHere() && site.ladderBlocked()) {
+            tips.add(new Tip(false, Items.LADDER, Tr.s("screen.dynamicvillages.dig_site.tips.ladder_blocked", "The ladder spot is blocked"),
+                    Tr.s("screen.dynamicvillages.dig_site.tips.ladder_blocked.how", "The ground right beside the top of the pit's ladder must be flat and empty. Take away the block that stands there, or fill the ground back in."), List.of()));
+        } else if (site.loaded() && site.dugOut() && !site.druidHere()) {
+            tips.add(new Tip(false, ModItems.DRUID_TOKEN.get(), Tr.s("screen.dynamicvillages.dig_site.tips.dug_out", "Nothing is left to dig"),
+                    site.depthLimit() < site.fullLimit() ? Tr.s("screen.dynamicvillages.dig_site.tips.dug_out.how", "A druid grows the pit back up. Without one, let the Delvers dig deeper.")
+                            : Tr.s("screen.dynamicvillages.dig_site.tips.dug_out.deepest", "Only a druid can grow the pit back up."), List.of()));
+        }
+        if (!site.workshop()) {
+            tips.add(new Tip(false, Items.CRAFTING_TABLE, Tr.s("screen.dynamicvillages.dig_site.tips.workshop", "No workshop"),
+                    Tr.s("screen.dynamicvillages.dig_site.tips.workshop.how", "Put a crafting table and a furnace on the flat ground inside the ring. The Delver makes ladders, bricks and pots there."), stations(false)));
+        }
+        if (site.depthLimit() < AncientFinds.FROM_DEPTH && AncientFinds.count(site.golemPieces()) < GolemKind.IRON.parts.size()) {
+            tips.add(new Tip(false, Items.CARVED_PUMPKIN, Tr.s("screen.dynamicvillages.dig_site.tips.shallow", "Too shallow for the old golem"),
+                    Tr.s("screen.dynamicvillages.dig_site.tips.shallow.how", "Its pieces lie from %s blocks below the rim. Let the Delvers dig deeper to find them.", AncientFinds.FROM_DEPTH), List.of()));
+        }
+        if (!site.grindstone()) {
+            tips.add(new Tip(false, Items.GRINDSTONE, Tr.s("screen.dynamicvillages.dig_site.tips.grindstone", "A grindstone would help"),
+                    Tr.s("screen.dynamicvillages.dig_site.tips.grindstone.how", "The Delver crushes spare stone into gravel, sand and flint at one inside the ring. It is not needed."), List.of()));
+        }
+        return tips;
+    }
 
     // =========================================================================
-    // Drawing
+    // The panel
     // =========================================================================
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int x = leftPos, y = topPos;
-        graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
-        graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
-        graphics.renderFakeItem(new ItemStack(ModItems.DIG_SITE.get()), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
-        int resetX = leftPos + imageWidth - PAD - headerWidth(resetLabel());
-        headerButton(graphics, resetX, Items.COMPASS, resetLabel(), view::resetCamera, mouseX, mouseY);
-        if (menu.mayorId() >= 0) {
-            headerButton(graphics, resetX - 6 - headerWidth(mayorLabel()), Items.WRITABLE_BOOK, mayorLabel(),
-                    this::backToMayor, mouseX, mouseY);
-        }
-
-        view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        view.render(graphics, font);
-        if (!pitShown) {
-            // Opened from the Mayor the server may have the site loaded and this game not.
-            String note = inView(menu.snapshot())
-                    ? Tr.s("screen.dynamicvillages.dig_site.no_pit", "No pit to show.")
-                    : Tr.s("screen.dynamicvillages.dig_site.not_loaded", "Too far away to see the pit.");
-            graphics.drawCenteredString(font, trim(note, viewRight() - viewLeft() - 8), (viewLeft() + viewRight()) / 2,
-                    (viewTop() + viewBottom()) / 2 - 4, StorageUi.MUTED);
-        }
-        renderKey(graphics);
-
-        graphics.fill(sideLeft(), sideTop(), sideLeft() + SIDE_W, sideBottom(), StorageUi.PANEL_DARK);
-        renderSidePanel(graphics, mouseX, mouseY);
+    @Override List<Tab> tabs(List<Tip> tips) {
+        return List.of(new Tab(Items.IRON_SHOVEL, Tr.s("screen.dynamicvillages.dig_site.tab.site", "Site"), null),
+                new Tab(Items.BELL, Tr.s("screen.dynamicvillages.tavern.tab.tips", "Tips"), tips.isEmpty() ? null : tips.size() + ""),
+                new Tab(Items.BRUSH, Tr.s("screen.dynamicvillages.dig_site.tab.finds", "Finds"), null),
+                new Tab(Items.ARMS_UP_POTTERY_SHERD, Tr.s("screen.dynamicvillages.dig_site.tab.collection", "Collection"), null));
     }
 
-    private void headerButton(GuiGraphics graphics, int x, Item icon, String label, Runnable action, int mouseX, int mouseY) {
-        int y = topPos + 4, width = headerWidth(label);
-        boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 20);
-        graphics.fill(x, y, x + width, y + 20, hover ? StorageUi.BUTTON_HOVER_BORDER : StorageUi.PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + width - 1, y + 19, hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
-        int content = x + (width - 20 - font.width(label)) / 2;
-        graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + 20, y + 6, StorageUi.TEXT, false);
-        hit(x, y, width, 20, action, List.of());
+    @Override void renderStatus(GuiGraphics graphics, int x, int y, int width) {
+        Snapshot site = site();
+        tokenCard(graphics, statusLine(site), statusColor(site),
+                Tr.s("screen.dynamicvillages.dig_site.places", "Delvers: %1$s of %2$s", site.hunters(), site.places()), site.hunters() > 0 ? StorageUi.ACCENT : StorageUi.MUTED,
+                site.loaded() ? Tr.s("screen.dynamicvillages.dig_site.size", "%1$s tiles, %2$s deep", site.pit().size(), site.deepest()) : "",
+                Tr.lines("screen.dynamicvillages.dig_site.card.tip",
+                        "One Delver for every 16 tiles of pit.\nThey brush the earth and cut the stone.\nWhen nothing is left to dig, a druid\ngrows the pit back up to the dig line."), x, y, width);
     }
 
-    private int headerWidth(String label) { return 26 + font.width(label); }
-
-    /** Back to the Mayor's page of this Dig Site. */
-    private void backToMayor() {
-        MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-        PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+    @Override int footHeight(int tab) {
+        return tab != TAB_SITE || shownMessage().isEmpty() ? 0 : font.split(Component.literal(shownMessage()), SIDE_W - 14).size() * LINE + 6;
     }
 
-    /** Whose colour is whose under the view, with the camera controls when there is room. */
-    private void renderKey(GuiGraphics graphics) {
-        int x = viewLeft(), y = viewBottom() + 5;
-        x = keyEntry(graphics, x, y, HUNTER, Tr.s("screen.dynamicvillages.dig_site.map.hunter", "Delver"));
-        x = keyEntry(graphics, x, y, DRUID, Tr.s("screen.dynamicvillages.dig_site.map.druid", "Druid"));
-        String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate \u2022 Right-drag: pan \u2022 Scroll: zoom");
-        if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
-        }
+    @Override void renderFoot(GuiGraphics graphics, int tab, int x, int y, int width, int mouseX, int mouseY) {
+        graphics.fill(x, y, x + width, y + 1, StorageUi.PANEL_BORDER);
+        drawNote(graphics, shownMessage(), x + 2, y + 4, width - 4, StorageUi.DENIED);
     }
 
-    private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
-        if (x + 11 + font.width(label) > viewRight()) return x;
-        graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
-        return x + 11 + font.width(label) + 10;
-    }
-
-    /** A clickable or hoverable area, cut to the part of the scrolling band on screen. */
-    private void hit(int x, int y, int width, int height, @Nullable Runnable action, List<Component> tooltip) {
-        int top = Math.max(y, hitTop), bottom = Math.min(y + height, hitBottom);
-        if (bottom > top) hits.add(new Hit(x, top, width, bottom - top, action, tooltip));
-    }
-
-    private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
-        Snapshot site = menu.snapshot();
-        int x = contentX(), y = sideTop() + 6, width = fullWidth();
-        StorageUi.row(graphics, x, y, width, CARD_H, false, false);
-        graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, statusColor(site));
-        graphics.renderFakeItem(new ItemStack(Items.BRUSH), x + 8, y + 12);
-        graphics.drawString(font, trim(statusLine(site), width - 36), x + 30, y + 6,
-                site.valid() ? StorageUi.TEXT : StorageUi.DENIED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.places", "Delvers: %1$s of %2$s",
-                site.hunters(), site.places()), width - 36), x + 30, y + 17, StorageUi.MUTED, false);
-        if (site.loaded()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.size", "%1$s tiles, %2$s deep",
-                    site.pit().size(), blocks(site.deepest())), width - 36), x + 30, y + 28, StorageUi.MUTED, false);
-        }
-        hit(x, y, width, CARD_H, null, Tr.lines("screen.dynamicvillages.dig_site.card.tip",
-                "One Delver for every 16 tiles of pit.\nThey brush the earth and cut the stone.\nWhen nothing is left to dig, a druid\ngrows the pit back up to the dig line."));
-
-        // The last tab has the longest name.
-        int small = 58;
-        tabButton(graphics, 0, x, small, Tr.s("screen.dynamicvillages.dig_site.tab.site", "Site"), mouseX, mouseY);
-        tabButton(graphics, 1, x + small + 2, small, Tr.s("screen.dynamicvillages.dig_site.tab.finds", "Finds"), mouseX, mouseY);
-        tabButton(graphics, 2, x + 2 * (small + 2), width - 2 * (small + 2),
-                Tr.s("screen.dynamicvillages.dig_site.tab.collection", "Collection"), mouseX, mouseY);
-
-        scroll = Mth.clamp(scroll, 0, scrollMax());
-        int bandTop = bandTop(), bandBottom = bandBottom();
-        int hoverY = mouseY >= bandTop && mouseY < bandBottom ? mouseY : Integer.MIN_VALUE / 2;
-        int top = bandTop - scroll;
-        hitTop = bandTop;
-        hitBottom = bandBottom;
-        graphics.enableScissor(sideLeft(), bandTop, sideLeft() + SIDE_W, bandBottom);
-        int end;
-        try {
-            end = tab == 0 ? renderSite(graphics, site, x, top, bandWidth(), mouseX, hoverY)
-                    : tab == 1 ? renderFinds(graphics, site, x, top, bandWidth(), mouseX, hoverY)
-                    : renderCollection(graphics, site, x, top, bandWidth(), mouseX, hoverY);
-        } finally {
-            graphics.disableScissor();
-            hitTop = Integer.MIN_VALUE;
-            hitBottom = Integer.MAX_VALUE;
-        }
-        contentHeight = end - top;
-        if (scrollMax() > 0) {
-            StorageUi.scrollbar(graphics, barX(), bandTop, bandHeight(), Math.min(scroll, scrollMax()), scrollMax(), bandHeight());
-        }
-        if (!shownMessage().isEmpty()) {
-            drawNote(graphics, shownMessage(), x, bandBottom + 4, width, StorageUi.DENIED, sideBottom() - 2);
-        }
-    }
-
-    private void tabButton(GuiGraphics graphics, int index, int x, int width, String label, int mouseX, int mouseY) {
-        boolean hover = tab != index && StorageUi.inside(mouseX, mouseY, x, tabY(), width, TAB_H);
-        StorageUi.segment(graphics, font, x, tabY(), width, TAB_H, trim(label, width - 4), tab == index, hover);
-        hit(x, tabY(), width, TAB_H, () -> {
-            if (tab != index) scroll = 0;
-            tab = index;
-        }, List.of());
+    @Override int renderPage(GuiGraphics graphics, int tab, List<Tip> tips, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
+        return switch (tab) {
+            case TAB_SITE -> renderSite(graphics, site(), x, y, width, mouseX, mouseY, hoverY);
+            case TAB_TIPS -> tips.isEmpty() ? drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.tips.none", "Nothing is missing. The Delvers have all they need."), x + 1, y, width - 2, StorageUi.MUTED)
+                    : renderTips(graphics, tips, x, y, width);
+            case TAB_FINDS -> renderFinds(graphics, site(), x, y, width, mouseX, hoverY);
+            default -> renderCollection(graphics, site(), x, y, width, mouseX, hoverY);
+        };
     }
 
     /** The depth to dig to, the workshop, and who is at the site. */
-    private int renderSite(GuiGraphics graphics, Snapshot site, int x, int y, int width, int mouseX, int mouseY) {
-        if (!site.valid()) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.note.invalid",
-                    "Something about the pit or the fence round it has changed. Check that the ring is closed and nothing blocks the entrance."),
-                    x, y, width, StorageUi.MUTED, Integer.MAX_VALUE) + 6;
-        }
-
-        int depth = site.depthLimit();
-        List<Component> depthTip = Tr.lines("screen.dynamicvillages.dig_site.depth.tip",
+    private int renderSite(GuiGraphics graphics, Snapshot site, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
+        List<Component> words = Tr.lines("screen.dynamicvillages.dig_site.depth.tip",
                 "The deepest the Delvers dig, from %1$s\nto %2$s blocks below the rim. Use it to stop\nshort of caves or stone you want to keep.\nA pit already deeper is not filled in.",
                 RelicHunterBalance.MIN_DEPTH, site.fullLimit());
-        StorageUi.row(graphics, x, y, width, DEPTH_H, false, false);
-        hit(x, y, width, DEPTH_H, null, depthTip);
-        int plusX = x + width - 6 - STEP, valueW = 54, minusX = plusX - valueW - STEP;
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.depth", "Dig down to"), minusX - x - 10),
-                x + 6, y + 8, StorageUi.TEXT, false);
-        stepButton(graphics, minusX, y + 4, "-", depth > RelicHunterBalance.MIN_DEPTH, () -> setDepth(depth - 1),
-                depthTip, mouseX, mouseY);
-        String value = trim(blocks(depth), valueW - 4);
-        graphics.drawString(font, value, minusX + STEP + (valueW - font.width(value) + 1) / 2, y + 8, StorageUi.TEXT, false);
-        stepButton(graphics, plusX, y + 4, "+", depth < site.fullLimit(), () -> setDepth(depth + 1),
-                depthTip, mouseX, mouseY);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.grown_back", "Druids refill it to %s deep",
-                blocks(site.digLine())), width - 12), x + 6, y + 25, StorageUi.MUTED, false);
-        y += DEPTH_H + 3;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.depth", "Dig down to"), x, y);
+        y = stepRow(graphics, "", blocks(site.depthLimit()), step(-1), step(1), words, x, y, width, mouseX, hoverY);
+        y = drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.grown_back", "Druids refill it to %s deep", blocks(site.digLine())), x + 2, y + 1, width - 4, StorageUi.MUTED);
 
-        y = infoCard(graphics, x, y, width, Items.CRAFTING_TABLE,
-                Tr.s("screen.dynamicvillages.dig_site.workshop", "Workshop"),
-                site.workshop() ? Tr.s("screen.dynamicvillages.dig_site.workshop.yes", "Table and furnace ready")
-                        : Tr.s("screen.dynamicvillages.dig_site.workshop.no", "Needs a table and a furnace"),
-                site.workshop() ? StorageUi.MUTED : StorageUi.GOLD, workshopTip(), mouseX, mouseY);
-        y = infoCard(graphics, x, y, width, Items.GRINDSTONE,
-                Tr.s("screen.dynamicvillages.dig_site.grindstone", "Grindstone"),
-                site.grindstone() ? Tr.s("screen.dynamicvillages.dig_site.grindstone.yes", "Grinds spare stone")
-                        : Tr.s("screen.dynamicvillages.dig_site.grindstone.no", "None, not needed"),
-                StorageUi.MUTED, grindstoneTip(), mouseX, mouseY);
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.workshop", "Workshop"), x, y + 5);
+        y = thing(graphics, Items.CRAFTING_TABLE, Tr.s("screen.dynamicvillages.dig_site.workshop.name", "Table and furnace"),
+                site.workshop() ? Tr.s("screen.dynamicvillages.dig_site.workshop.ready", "Ready") : Tr.s("screen.dynamicvillages.dig_site.workshop.missing", "Missing"),
+                false, !site.workshop(), workshopTip(), stations(false), x, y, width, mouseX, hoverY);
+        y = thing(graphics, Items.GRINDSTONE, Tr.s("screen.dynamicvillages.dig_site.grindstone", "Grindstone"),
+                site.grindstone() ? Tr.s("screen.dynamicvillages.dig_site.workshop.ready", "Ready") : Tr.s("screen.dynamicvillages.dig_site.grindstone.unneeded", "Not needed"),
+                !site.grindstone(), false, grindstoneTip(), stations(true), x, y, width, mouseX, hoverY);
 
         if (!site.loaded()) return y;
-        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.here", "Here now"), x, y + 8, List.of());
-        if (site.workers().isEmpty()) {
-            return drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.here.none", "Nobody."), x, y, width,
-                    StorageUi.MUTED, Integer.MAX_VALUE);
-        }
-        for (Worker worker : site.workers()) {
-            String role = roleName(worker);
-            graphics.fill(x, y, x + 8, y + 8, worker.druid() ? DRUID : HUNTER);
-            graphics.drawString(font, trim(worker.name(), width - 22 - font.width(role)), x + 13, y, StorageUi.TEXT, false);
-            graphics.drawString(font, role, x + width - font.width(role), y, StorageUi.MUTED, false);
-            y += LINE + 2;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.here", "Here now"), x, y + 5);
+        if (site.workers().isEmpty()) return drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.here.none", "Nobody."), x + 2, y, width - 4, StorageUi.MUTED);
+        for (DigSiteRoomMenu.Worker worker : site.workers()) {
+            y = personRow(graphics, worker.entityId(), worker.druid() ? ModItems.DRUID_TOKEN.get() : jobToken(), worker.name(), placeOf(worker),
+                    worker.druid() ? DRUID : StorageUi.ACCENT, wordsOf(worker), List.of(targetOf(worker.entityId())), x, y, width, mouseX, mouseY);
         }
         return y;
     }
 
-    private void stepButton(GuiGraphics graphics, int x, int y, String label, boolean enabled, Runnable action,
-                            List<Component> tooltip, int mouseX, int mouseY) {
-        boolean on = enabled && menu.rights().mayChange();
-        StorageUi.button(graphics, font, x, y, STEP, STEP, label, StorageUi.inside(mouseX, mouseY, x, y, STEP, STEP), on);
-        hit(x, y, STEP, STEP, on ? action : null, tooltip);
-    }
-
-    /** A row with an item, a name and one line under it. */
-    private int infoCard(GuiGraphics graphics, int x, int y, int width, Item icon, String name, String detail,
-                         int detailColor, List<Component> tooltip, int mouseX, int mouseY) {
-        StorageUi.row(graphics, x, y, width, INFO_H, false, StorageUi.inside(mouseX, mouseY, x, y, width, INFO_H));
-        graphics.renderFakeItem(new ItemStack(icon), x + 5, y + 5);
-        graphics.drawString(font, trim(name, width - 32), x + 27, y + 4, StorageUi.TEXT, false);
-        graphics.drawString(font, trim(detail, width - 32), x + 27, y + 15, detailColor, false);
-        hit(x, y, width, INFO_H, null, tooltip);
-        return y + INFO_H + 3;
-    }
-
     /** Today's and yesterday's finds as slots, then the rare ones with who found them. */
     private int renderFinds(GuiGraphics graphics, Snapshot site, int x, int y, int width, int mouseX, int mouseY) {
-        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.today", "Today"), x, y,
-                Tr.lines("screen.dynamicvillages.dig_site.today.tip",
-                        "Everything the Delvers found here\ntoday. Finds go to the village's storage."));
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.today", "Today"), "", Tr.lines("screen.dynamicvillages.dig_site.today.tip",
+                "Everything the Delvers found here\ntoday. Finds go to the village's storage."), x, y, width);
         y = slots(graphics, site.today(), Tr.s("screen.dynamicvillages.dig_site.today.none", "Nothing yet."), x, y, width, mouseX, mouseY);
-        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.yesterday", "Yesterday"), x, y,
-                Tr.lines("screen.dynamicvillages.dig_site.yesterday.tip", "Everything found here the day before."));
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.yesterday", "Yesterday"), "",
+                Tr.lines("screen.dynamicvillages.dig_site.yesterday.tip", "Everything found here the day before."), x, y, width);
         y = slots(graphics, site.yesterday(), Tr.s("screen.dynamicvillages.dig_site.yesterday.none", "Nothing found."), x, y, width, mouseX, mouseY);
 
-        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.rare", "Rare finds"), x, y,
-                Tr.lines("screen.dynamicvillages.dig_site.rare.tip",
-                        "The last %s rare finds at this site:\nmusic discs, emeralds and diamonds.", DigSiteBook.RARE_KEPT));
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.rare", "Rare finds"), "", Tr.lines("screen.dynamicvillages.dig_site.rare.tip",
+                "The last %s rare finds at this site:\nmusic discs, emeralds and diamonds.", DigSiteBook.RARE_KEPT), x, y, width);
         if (site.rare().isEmpty()) {
-            return drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.rare.none", "None yet. Keep digging!"),
-                    x, y, width, StorageUi.MUTED, Integer.MAX_VALUE);
+            return drawNote(graphics, Tr.s("screen.dynamicvillages.dig_site.rare.none", "None yet. Keep digging!"), x + 2, y, width - 4, StorageUi.MUTED);
         }
         for (DigSiteBook.Rare rare : site.rare()) {
             ItemStack stack = stack(rare.item());
-            StorageUi.row(graphics, x, y, width, INFO_H, false, StorageUi.inside(mouseX, mouseY, x, y, width, INFO_H));
-            graphics.renderFakeItem(stack, x + 5, y + 5);
-            graphics.drawString(font, trim(stack.getHoverName().getString(), width - 32), x + 27, y + 4, StorageUi.TEXT, false);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.rare.by", "%1$s, %2$s", rare.who(),
-                    when(site.day() - rare.day())), width - 32), x + 27, y + 15, StorageUi.MUTED, false);
-            hit(x, y, width, INFO_H, null, nameLines(stack));
-            y += INFO_H + 2;
+            WorkRoomLook.card(graphics, x, y, width, CARD_H);
+            graphics.renderFakeItem(stack, x + 5, y + 6);
+            graphics.drawString(font, trim(stack.getHoverName().getString(), width - 32), x + 27, y + 5, StorageUi.TEXT, false);
+            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.rare.by", "%1$s, %2$s", rare.who(), when(site.day() - rare.day())), width - 32),
+                    x + 27, y + 16, StorageUi.MUTED, false);
+            hit(x, y, width, CARD_H, null, nameLines(stack), List.of());
+            y += CARD_H + 2;
         }
-        return y - 2;
+        return y;
     }
 
-    /** How much of the collection the village has, then its three groups. */
+    /** How much of the collection the village has, then its groups. */
     private int renderCollection(GuiGraphics graphics, Snapshot site, int x, int y, int width, int mouseX, int mouseY) {
         Map<String, DigSiteBook.First> found = new HashMap<>();
         for (DigSiteBook.First first : site.collection()) found.put(first.item(), first);
@@ -678,66 +531,78 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         int all = sherds.size() + discs.size() + treasures.size();
         int have = Math.min(all, found.size());
 
-        StorageUi.row(graphics, x, y, width, INFO_H, false, false);
+        WorkRoomLook.card(graphics, x, y, width, CARD_H);
         String share = Tr.s("screen.dynamicvillages.dig_site.collection.share", "%1$s of %2$s", have, all);
         graphics.drawString(font, trim(have >= all ? Tr.s("screen.dynamicvillages.dig_site.collection.done", "Complete!")
                 : Tr.s("screen.dynamicvillages.dig_site.collection.found", "Found so far"), width - 20 - font.width(share)),
                 x + 6, y + 5, have >= all ? StorageUi.GOLD : StorageUi.TEXT, false);
         graphics.drawString(font, share, x + width - 6 - font.width(share), y + 5, StorageUi.MUTED, false);
-        int barWidth = width - 12;
-        graphics.fill(x + 6, y + 18, x + 6 + barWidth, y + 22, StorageUi.PANEL_DARK);
-        graphics.fill(x + 6, y + 18, x + 6 + barWidth * have / Math.max(1, all), y + 22,
-                have >= all ? StorageUi.GOLD : StorageUi.ACCENT);
-        hit(x, y, width, INFO_H, null, Tr.lines("screen.dynamicvillages.dig_site.collection.tip",
-                "Everything special the village's Delvers\nhave ever found, at any Dig Site. A piece\nstays here when the item is used or lost."));
-        y += INFO_H + 7;
+        WorkRoomLook.bar(graphics, x + 6, y + 17, width - 12, have / (double) Math.max(1, all), have >= all ? StorageUi.GOLD : StorageUi.ACCENT);
+        hit(x, y, width, CARD_H, null, Tr.lines("screen.dynamicvillages.dig_site.collection.tip",
+                "Everything special the village's Delvers\nhave ever found, at any Dig Site. A piece\nstays here when the item is used or lost."), List.of());
+        y += CARD_H + 6;
 
-        y = collectionGroup(graphics, site, found, Tr.s("screen.dynamicvillages.dig_site.collection.sherds", "Pottery sherds"),
-                sherds, x, y, width, mouseX, mouseY);
-        y = collectionGroup(graphics, site, found, Tr.s("screen.dynamicvillages.dig_site.collection.discs", "Music discs"),
-                discs, x, y, width, mouseX, mouseY);
-        return collectionGroup(graphics, site, found, Tr.s("screen.dynamicvillages.dig_site.collection.treasures", "Treasures"),
-                treasures, x, y, width, mouseX, mouseY) - 6;
+        y = collectionGroup(graphics, site, found, Tr.s("screen.dynamicvillages.dig_site.collection.sherds", "Pottery sherds"), sherds, x, y, width, mouseX, mouseY);
+        y = collectionGroup(graphics, site, found, Tr.s("screen.dynamicvillages.dig_site.collection.discs", "Music discs"), discs, x, y, width, mouseX, mouseY);
+        y = collectionGroup(graphics, site, found, Tr.s("screen.dynamicvillages.dig_site.collection.treasures", "Treasures"), treasures, x, y, width, mouseX, mouseY);
+        return golemPieces(graphics, site.golemPieces(), x, y, width, mouseX, mouseY);
+    }
+
+    /** The old golem in the ground: five places. Its pieces are no items, so they have no part in the counts above. */
+    private int golemPieces(GuiGraphics graphics, int have, int x, int y, int width, int mouseX, int mouseY) {
+        List<GolemPart> parts = GolemKind.IRON.parts;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.dig_site.collection.golem", "Old golem"), AncientFinds.count(have) + "/" + parts.size(),
+                Tr.lines("screen.dynamicvillages.dig_site.collection.golem.tip",
+                        "Pieces of an old golem lie in the ground,\nfrom %s blocks below the rim. With all of them\na Golem Sculptor can put it together.", AncientFinds.FROM_DEPTH), x, y, width);
+        int columns = columns(width);
+        for (int i = 0; i < parts.size(); i++) {
+            boolean found = (have & AncientFinds.bit(parts.get(i))) != 0;
+            List<Component> words = new ArrayList<>();
+            words.add(Tr.c("screen.dynamicvillages.dig_site.collection.golem.piece", "Old golem: %s", AncientDig.nameOf(parts.get(i))));
+            words.add((found ? Tr.c("screen.dynamicvillages.dig_site.collection.golem.found", "Dug up. The village keeps it safe.")
+                    : Tr.c("screen.dynamicvillages.dig_site.collection.missing", "Not found yet")).withColor(StorageUi.MUTED));
+            slot(graphics, new ItemStack(parts.get(i).isHead() ? Items.CARVED_PUMPKIN : Items.IRON_BLOCK), null, !found, words, i, columns, x, y, mouseX, mouseY);
+        }
+        return y + rows(parts.size(), columns) * WorkRoomLook.SLOT_STEP;
     }
 
     /** One group: its name, how many of it are found, and a slot for each piece, dimmed until found. */
-    private int collectionGroup(GuiGraphics graphics, Snapshot site, Map<String, DigSiteBook.First> found, String label,
-                                List<Item> items, int x, int y, int width, int mouseX, int mouseY) {
+    private int collectionGroup(GuiGraphics graphics, Snapshot site, Map<String, DigSiteBook.First> found, String label, List<Item> items,
+                                int x, int y, int width, int mouseX, int mouseY) {
         int have = 0;
         for (Item item : items) if (found.containsKey(id(item))) have++;
-        String share = have + "/" + items.size();
-        graphics.drawString(font, share, x + width - font.width(share), y, StorageUi.MUTED, false);
-        y = heading(graphics, trim(label, width - 8 - font.width(share)), x, y, List.of());
-        int columns = Math.max(1, (width + 1) / (SLOT + 1));
+        y = heading(graphics, label, have + "/" + items.size(), List.of(), x, y, width);
+        int columns = columns(width);
         for (int i = 0; i < items.size(); i++) {
             ItemStack stack = new ItemStack(items.get(i));
             DigSiteBook.First first = found.get(id(items.get(i)));
-            int sx = x + i % columns * (SLOT + 1), sy = y + i / columns * (SLOT + 1);
-            StorageUi.row(graphics, sx, sy, SLOT, SLOT, false, StorageUi.inside(mouseX, mouseY, sx, sy, SLOT, SLOT));
-            graphics.renderFakeItem(stack, sx + 2, sy + 2);
-            List<Component> tip = nameLines(stack);
+            List<Component> words = nameLines(stack);
             if (first == null) {
-                graphics.pose().pushPose();
-                graphics.pose().translate(0, 0, 200);
-                graphics.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, MISSING);
-                graphics.pose().popPose();
-                tip.add(Tr.c("screen.dynamicvillages.dig_site.collection.missing", "Not found yet").withStyle(ChatFormatting.DARK_GRAY));
-                if (items.get(i) == Items.AMETHYST_SHARD) {
-                    tip.add(Tr.c("screen.dynamicvillages.dig_site.collection.in_stone", "Only turns up in stone").withStyle(ChatFormatting.DARK_GRAY));
-                }
+                words.add(Tr.c("screen.dynamicvillages.dig_site.collection.missing", "Not found yet").withColor(StorageUi.MUTED));
+                if (items.get(i) == Items.AMETHYST_SHARD) words.add(Tr.c("screen.dynamicvillages.dig_site.collection.in_stone", "Only turns up in stone").withColor(StorageUi.MUTED));
             } else {
-                if (first.count() > 1) graphics.renderItemDecorations(font, stack, sx + 2, sy + 2, shortCount(first.count()));
                 String when = when(site.day() - first.day());
-                tip.add((first.who().isEmpty()
-                        ? Tr.c("screen.dynamicvillages.dig_site.collection.first_day", "First found: %s", when)
-                        : Tr.c("screen.dynamicvillages.dig_site.collection.first", "First found: %1$s, %2$s", first.who(), when))
-                        .withStyle(ChatFormatting.GRAY));
-                tip.add(Tr.c("screen.dynamicvillages.dig_site.found", "Found: %s", first.count()).withStyle(ChatFormatting.GRAY));
+                words.add((first.who().isEmpty() ? Tr.c("screen.dynamicvillages.dig_site.collection.first_day", "First found: %s", when)
+                        : Tr.c("screen.dynamicvillages.dig_site.collection.first", "First found: %1$s, %2$s", first.who(), when)).withColor(StorageUi.MUTED));
+                words.add(Tr.c("screen.dynamicvillages.dig_site.found", "Found: %s", first.count()).withColor(StorageUi.MUTED));
             }
-            hit(sx, sy, SLOT, SLOT, null, tip);
+            slot(graphics, stack, first == null || first.count() < 2 ? null : shortCount(first.count()), first == null, words, i, columns, x, y, mouseX, mouseY);
         }
-        int rows = (items.size() + columns - 1) / columns;
-        return y + rows * (SLOT + 1) + 6;
+        return y + rows(items.size(), columns) * WorkRoomLook.SLOT_STEP + 5;
+    }
+
+    private static int columns(int width) { return Math.max(1, (width - 2 + WorkRoomLook.SLOT_STEP - WorkRoomLook.SLOT) / WorkRoomLook.SLOT_STEP); }
+    private static int rows(int many, int columns) { return (many + columns - 1) / columns; }
+
+    /** Slot number {@code index} of a block of slots; {@code missing}: under a veil. */
+    private void slot(GuiGraphics graphics, ItemStack stack, @Nullable String count, boolean missing, List<Component> words, int index, int columns,
+                      int x, int y, int mouseX, int mouseY) {
+        int slotX = x + 1 + index % columns * WorkRoomLook.SLOT_STEP, slotY = y + index / columns * WorkRoomLook.SLOT_STEP;
+        if (!inSight(slotY, WorkRoomLook.SLOT)) return;
+        WorkRoomLook.slot(graphics, slotX, slotY, StorageUi.inside(mouseX, mouseY, slotX, slotY, WorkRoomLook.SLOT, WorkRoomLook.SLOT), 0);
+        DishView.item(graphics, font, stack, count, slotX, slotY, false);
+        if (missing) WorkRoomLook.veil(graphics, slotX, slotY);
+        hit(slotX, slotY, WorkRoomLook.SLOT, WorkRoomLook.SLOT, null, words, List.of());
     }
 
     private static String id(Item item) {
@@ -750,7 +615,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         lines.add(stack.getHoverName());
         ClientLevel world = Minecraft.getInstance().level;
         Component song = world == null ? null : RelicFinds.song(stack, world.registryAccess());
-        if (song != null) lines.add(song.copy().withStyle(ChatFormatting.GRAY));
+        if (song != null) lines.add(song.copy().withColor(StorageUi.MUTED));
         return lines;
     }
 
@@ -760,123 +625,17 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
                 : Tr.s("screen.dynamicvillages.dig_site.when.days", "%s days ago", ago);
     }
 
-    /** Finds as inventory slots, most first; the name and full count on hover. */
+    /** Finds as slots, most first; the name and full count on hover. */
     private int slots(GuiGraphics graphics, List<Count> counts, String none, int x, int y, int width, int mouseX, int mouseY) {
-        if (counts.isEmpty()) return drawNote(graphics, none, x, y, width, StorageUi.MUTED, Integer.MAX_VALUE) + 7;
-        int columns = Math.max(1, (width + 1) / (SLOT + 1));
+        if (counts.isEmpty()) return drawNote(graphics, none, x + 2, y, width - 4, StorageUi.MUTED) + 5;
+        int columns = columns(width);
         for (int i = 0; i < counts.size(); i++) {
             Count count = counts.get(i);
             ItemStack stack = stack(count.item());
-            int sx = x + i % columns * (SLOT + 1), sy = y + i / columns * (SLOT + 1);
-            StorageUi.row(graphics, sx, sy, SLOT, SLOT, false, StorageUi.inside(mouseX, mouseY, sx, sy, SLOT, SLOT));
-            graphics.renderFakeItem(stack, sx + 2, sy + 2);
-            if (count.count() > 1) graphics.renderItemDecorations(font, stack, sx + 2, sy + 2, shortCount(count.count()));
-            List<Component> tip = nameLines(stack);
-            tip.add(Tr.c("screen.dynamicvillages.dig_site.found", "Found: %s", count.count()).withStyle(ChatFormatting.GRAY));
-            hit(sx, sy, SLOT, SLOT, null, tip);
+            List<Component> words = nameLines(stack);
+            words.add(Tr.c("screen.dynamicvillages.dig_site.found", "Found: %s", count.count()).withColor(StorageUi.MUTED));
+            slot(graphics, stack, count.count() < 2 ? null : shortCount(count.count()), false, words, i, columns, x, y, mouseX, mouseY);
         }
-        int rows = (counts.size() + columns - 1) / columns;
-        return y + rows * (SLOT + 1) + 6;
-    }
-
-    private int heading(GuiGraphics graphics, String label, int x, int y, List<Component> tooltip) {
-        graphics.drawString(font, label, x, y, StorageUi.GOLD, false);
-        if (!tooltip.isEmpty()) hit(x, y - 1, font.width(label), 10, null, tooltip);
-        return y + 12;
-    }
-
-    private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color, int bottom) {
-        for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
-            if (y + font.lineHeight > bottom) break;
-            graphics.drawString(font, line, x, y, color, false);
-            y += LINE;
-        }
-        return y;
-    }
-
-    private String trim(String value, int width) {
-        return StorageUi.trim(font, value, width);
-    }
-
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildSite();
-        }
-        hits.clear();
-        view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        view.setHovered(view.isDragging() || draggingBar ? null : view.pick(mouseX, mouseY));
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
-        if (view.isDragging() || draggingBar) return;
-        Hit hit = hitAt(mouseX, mouseY);
-        List<Component> lines = hit != null ? hit.tooltip()
-                : view.hovered() == null ? List.of() : viewTips.getOrDefault(view.hovered(), List.of());
-        if (!lines.isEmpty()) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
-    }
-
-    /** The topmost area under the mouse: a button lies over the row it stands on. */
-    @Nullable private Hit hitAt(double mouseX, double mouseY) {
-        for (int i = hits.size() - 1; i >= 0; i--) {
-            Hit hit = hits.get(i);
-            if (StorageUi.inside(mouseX, mouseY, hit.x(), hit.y(), hit.width(), hit.height())) return hit;
-        }
-        return null;
-    }
-
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Everything is drawn in screen coordinates by renderBg.
-    }
-
-    // =========================================================================
-    // Input
-    // =========================================================================
-
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            Hit hit = hitAt(mouseX, mouseY);
-            if (hit != null && hit.action() != null) {
-                hit.action().run();
-                return true;
-            }
-            if (scrollMax() > 0 && StorageUi.inside(mouseX, mouseY, barX() - 2, bandTop(), BAR_W + 4, bandHeight())) {
-                draggingBar = true;
-                scrollToMouse(mouseY);
-                return true;
-            }
-        }
-        if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    /** Puts the middle of the scrollbar's thumb at the mouse. */
-    private void scrollToMouse(double mouseY) {
-        int thumb = Math.min(bandHeight(), Math.max(18, bandHeight() * bandHeight() / Math.max(1, contentHeight)));
-        double share = (mouseY - bandTop() - thumb / 2.0) / Math.max(1, bandHeight() - thumb);
-        scroll = Mth.clamp((int) Math.round(share * scrollMax()), 0, scrollMax());
-    }
-
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (draggingBar) {
-            scrollToMouse(mouseY);
-            return true;
-        }
-        if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-    }
-
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0) draggingBar = false;
-        view.endDrag(button);
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (view.zoomAt(mouseX, mouseY, scrollY)) return true;
-        if (scrollMax() > 0 && StorageUi.inside(mouseX, mouseY, sideLeft(), bandTop(), SIDE_W, bandHeight())) {
-            scroll = Mth.clamp(scroll + (scrollY < 0 ? SCROLL_STEP : -SCROLL_STEP), 0, scrollMax());
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return y + rows(counts.size(), columns) * WorkRoomLook.SLOT_STEP + 5;
     }
 }

@@ -163,6 +163,9 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
                 ? MerchantCatalog.professionsIn(village) : java.util.Set.of();
         MarketMemory market = level != null ? MarketMemory.get(level.getServer()) : null;
         long today = level != null ? MerchantPricing.today(level) : 0L;
+        // What the Builder's orders still need is held back too (shown in "Keeps N").
+        Map<Item, Integer> forOrders = village != null && level != null
+                ? com.alex.test.village.villagers.builder.project.BuildOrders.keptForOrders(village, level) : Map.of();
         // Only goods a merchant could ever ask for. Dirt, sand and other
         // things in storage are never sold, so they get no switch.
         List<SaleItem> rows = new ArrayList<>();
@@ -173,6 +176,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
             if (village != null) {
                 held += com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(village, item);
             }
+            held += forOrders.getOrDefault(item, 0);
             int count = stored.getOrDefault(item, 0);
             // Shown without a search when this village's own jobs could be
             // asked for it and there is some, or the player set it up.

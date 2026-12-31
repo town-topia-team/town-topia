@@ -19,8 +19,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
-import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
-import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.monster.AbstractIllager;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
@@ -242,9 +240,6 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         goalSelector.addGoal(0, new FloatGoal(this));
         goal = new ThiefGoal(this);
         goalSelector.addGoal(ThiefGoal.PRIORITY, goal);
-        // Wooden doors, as for a raid's other illagers; on the village map its walk opens them itself.
-        if (getNavigation() instanceof GroundPathNavigation ground) ground.setCanOpenDoors(true);
-        goalSelector.addGoal(2, new OpenDoorGoal(this, false));
     }
 
     @Override

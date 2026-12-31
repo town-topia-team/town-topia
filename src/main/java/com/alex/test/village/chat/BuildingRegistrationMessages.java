@@ -7,7 +7,7 @@ import com.alex.test.village.building.BuildingRequirements;
 import com.alex.test.village.building.BuildingSpace;
 import com.alex.test.village.building.MerchantStallBuilding;
 import com.alex.test.village.building.WatchtowerBuilding;
-import com.alex.test.village.stats.CrowdingBalance;
+import com.alex.test.village.stats.CrowdingWords;
 import com.alex.test.village.villagers.miner.OreHeights;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType;
 import net.minecraft.ChatFormatting;
@@ -57,7 +57,7 @@ public final class BuildingRegistrationMessages {
         int fits = space.fits();
         if (fits == 0 || beds <= fits) return null;
         return Tr.c("chat.dynamicvillages.building.crowded", "[Village] %1$s %2$s",
-                        CrowdingBalance.bedsLine(beds), CrowdingBalance.fixLine(space.lowTiles()))
+                        CrowdingWords.beds(beds), CrowdingWords.fix(space.lowTiles()))
                 .withStyle(ChatFormatting.GOLD);
     }
 
@@ -294,6 +294,8 @@ public final class BuildingRegistrationMessages {
                 : Tr.c("chat.dynamicvillages.building.range", "[Village] Your archery range is ready!"))
                 .withStyle(ChatFormatting.GREEN));
         messages.addAll(rangeStatus(range));
+        messages.add(Tr.c("chat.dynamicvillages.building.range.window",
+                "Right click the token to see the targets, the archers and what would help.").withStyle(ChatFormatting.GRAY));
         if (noArcher) {
             messages.add(Tr.c("chat.dynamicvillages.building.range.no_archer",
                     "Nobody will practise here yet. You need an archer: buy an Archer token from the Mayor.")
@@ -425,6 +427,8 @@ public final class BuildingRegistrationMessages {
                 : Tr.c("chat.dynamicvillages.building.tower.no_bell",
                         "No bell. Put a bell up there if you want the lookout to sound the alarm."))
                 .withStyle(ChatFormatting.GRAY));
+        messages.add(Tr.c("chat.dynamicvillages.building.tower.window",
+                "Right click the token to see the tower, who is on watch and what would help.").withStyle(ChatFormatting.GRAY));
         if (tower.getUnrailedEdges() > 0) {
             messages.add(railingLine(tower).withStyle(ChatFormatting.GOLD));
         }

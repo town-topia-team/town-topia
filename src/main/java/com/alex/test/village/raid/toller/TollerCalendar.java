@@ -31,6 +31,8 @@ public final class TollerCalendar {
     /** The day and the clock when it was asked last, and whether the clock stands still; not saved. */
     private long lastDay = NONE, lastClock = NONE;
     private boolean stands;
+    /** He does not wait for dusk this time ({@link #comesNow}); not saved. */
+    private boolean hurried;
 
     public Answer ask(Now now, DoubleSupplier dice) {
         // The day goes on while the clock stands (no daylight cycle): noon never comes, so any time is as good.
@@ -65,7 +67,7 @@ public final class TollerCalendar {
             return Answer.NOTHING;
         }
         // The night was skipped, or the clock set on: he does not miss it.
-        if (now.day() > tollDay || now.clock() >= TollerSchedule.DUSK && !stands) return now.free() ? Answer.RISE : Answer.NOTHING;
+        if (hurried || now.day() > tollDay || now.clock() >= TollerSchedule.DUSK && !stands) return now.free() ? Answer.RISE : Answer.NOTHING;
         int due = TollerSchedule.tolls(now.clock());
         if (due <= tolled) return Answer.NOTHING;
         // After a jump of the clock only the last of them sounds.
@@ -75,6 +77,7 @@ public final class TollerCalendar {
 
     /** He is here. The next day is set when it is decided. */
     public void risen() {
+        hurried = false;
         due = NONE;
         tollDay = NONE;
         tolled = 0;
@@ -83,6 +86,7 @@ public final class TollerCalendar {
 
     /** He could not come today after all. */
     public void waitsADay(long today) {
+        hurried = false;
         tollDay = NONE;
         tolled = 0;
         nextDay = TollerSchedule.waits(today);
@@ -99,6 +103,7 @@ public final class TollerCalendar {
 
     /** Off without an end (called off by an operator, no way to the village): a full gap, the step stays. */
     public void calledOff(long today, double dice) {
+        hurried = false;
         due = NONE;
         tollDay = NONE;
         tolled = 0;
@@ -132,6 +137,15 @@ public final class TollerCalendar {
         if (isTolling() || isAwaiting()) return;
         due = NONE;
         nextDay = day;
+    }
+
+    /** For trying it out: today is his day, and dusk for him whatever the clock says. The next {@link #ask} says RISE; all after it is as on a day of his own. */
+    public void comesNow(long day) {
+        due = NONE;
+        nextDay = day;
+        tollDay = day;
+        tolled = TollerSchedule.tolls(TollerSchedule.DUSK);
+        hurried = true;
     }
 
     /** He was due already and has only been put off. */

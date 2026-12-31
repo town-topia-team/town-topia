@@ -1,13 +1,10 @@
 package com.alex.test.village.golem;
 
 import com.alex.test.village.VillageManager;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.brain.StandClaims;
 import com.alex.test.village.golem.upgrade.GolemFitting;
 import com.alex.test.village.golem.walk.GolemNavigation;
-import com.alex.test.village.raid.WideMapWalk;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -44,7 +41,6 @@ final class GolemMendGoal extends Goal {
 
     private final IronGolem golem;
     private final VillageGolem own;
-    private final WideMapWalk wide;
     private Step step = Step.WALK;
     @Nullable private MendPlace place;
     @Nullable private GolemDoorCrossing crossing;
@@ -62,7 +58,6 @@ final class GolemMendGoal extends Goal {
     GolemMendGoal(IronGolem golem, VillageGolem own) {
         this.golem = golem;
         this.own = own;
-        this.wide = new WideMapWalk(golem, own::village);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
     }
 
@@ -117,7 +112,6 @@ final class GolemMendGoal extends Goal {
         ticks = 0;
         nearest = Double.MAX_VALUE;
         nearerAt = 0;
-        wide.drop();
         golem.getNavigation().stop();
     }
 
@@ -227,7 +221,7 @@ final class GolemMendGoal extends Goal {
         over = true;
     }
 
-    /** Walks there: far off on the village's own map for wide bodies, the last stretch on Minecraft's path. True once it is there. */
+    /** Walks there by the map; where there is none yet it waits for one. True once it is there. */
     private boolean walk(Vec3 to) {
         double dx = to.x - golem.getX(), dz = to.z - golem.getZ(), off = dx * dx + dz * dz;
         if (off < 1.0 && Math.abs(golem.getY() - to.y) < 0.8) return true;
@@ -242,15 +236,8 @@ final class GolemMendGoal extends Goal {
         }
         double pace = golem.getTarget() != null ? FLEES_AT : own.pace();
         GolemNavigation map = GolemNavigation.onTheMap(golem);
-        if (map == null && off > 9 * 9 && wide.tick(BlockPos.containing(to), pace, WideMapWalk.Goal.PLACE)) return false;
-        if (map != null || off <= 9 * 9) wide.drop();
         if (GolemVisitGoal.lastSteps(golem, to, pace)) return false;
-        if (map != null) {
-            if (golem.getNavigation().isDone() && ticks % 20 == 1) map.walkTo(to, pace);
-        } else if (golem.getNavigation().isDone() && ticks % 20 == 1) {
-            golem.getNavigation().moveTo(golem.getNavigation().createPath(GolemVisitGoal.before(to), 0), pace);
-            VanillaNavCount.note(VanillaNavCount.Site.GOLEM, golem);
-        }
+        if (map != null && golem.getNavigation().isDone() && ticks % 20 == 1) map.walkTo(to, pace);
         return false;
     }
 
@@ -276,7 +263,6 @@ final class GolemMendGoal extends Goal {
         crossing = null;
         if (own.move() == GolemMove.SIT || own.move() == GolemMove.FITTED) own.stop();
         fitting = null;
-        wide.drop();
         golem.getNavigation().stop();
         if (place != null && golem.level() instanceof ServerLevel level) StandClaims.release(level, place.seat(), golem.getUUID());
         place = null;

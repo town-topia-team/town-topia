@@ -7,10 +7,8 @@ import com.alex.test.entity.merchant.MerchantClipLengths;
 import com.alex.test.entity.merchant.MerchantFigure;
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
 import com.alex.test.village.NavGraph;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.BedMoves;
 import com.alex.test.village.brain.EveningSchedule;
 import com.alex.test.village.building.TavernBuilding;
@@ -504,7 +502,6 @@ public final class TravelerNight {
                 noteNoRoute(traveler, "a tavern spot", tile);
                 state.timer = TAVERN_WALK_GIVE_UP_TICKS;
             } else if (traveler.getNavigation().isDone()) {
-                VanillaNavCount.note(VanillaNavCount.Site.TAVERN, traveler);
                 traveler.walksOutside(Vec3.atBottomCenterOf(tile), WALK_SPEED);
             }
             return true;
@@ -741,7 +738,6 @@ public final class TravelerNight {
             state.pastimeIn = pause(random);
             return;
         }
-        // On the village map, the villagers' walker; Minecraft's path only off it.
         TravelerApproach.Result route = ROUTES.tick(traveler, village, to, STROLL_SPEED);
         if (route == TravelerApproach.Result.WALKING) return;
         if (dx * dx + dz * dz <= 2.25) {
@@ -750,7 +746,6 @@ public final class TravelerNight {
             // No map way to the spot: the stroll stops where it is.
             state.timer = STROLL_GIVE_UP_TICKS;
         } else if (traveler.getNavigation().isDone()) {
-            VanillaNavCount.note(VanillaNavCount.Site.STROLL, traveler);
             traveler.walksOutside(Vec3.atBottomCenterOf(to), STROLL_SPEED);
         }
     }
@@ -789,13 +784,12 @@ public final class TravelerNight {
     // -------------------------------------------------------------------------
 
     /**
-     * Leftovers step 4 ({@link WalkFeel#campMap}): a walk that is not on its map route
-     * (the map has none, or the route ended more than 1.5 blocks from the tile) and
-     * is still inside the village ends instead of trying Minecraft's path. Outside the
-     * village ({@link TravelerApproach.Result#USE_VANILLA}) Minecraft's path stays.
+     * A walk that is not on its map route (the map has none, or the route ended more than
+     * 1.5 blocks from the tile) and is still inside the village ends there. Outside the
+     * village ({@link TravelerApproach.Result#OFF_THE_MAP}) it goes on by the ground's own map.
      */
     private static boolean endsWithoutRoute(TravelerApproach.Result route) {
-        return WalkFeel.campMap && route != TravelerApproach.Result.USE_VANILLA;
+        return route != TravelerApproach.Result.OFF_THE_MAP;
     }
 
     private static void noteNoRoute(AbstractTravelerEntity traveler, String what, BlockPos tile) {
@@ -837,7 +831,6 @@ public final class TravelerNight {
             noteNoRoute(traveler, "its camp tile", slot);
             state.timer = MAX_WALK_TICKS;
         } else if (traveler.getNavigation().isDone()) {
-            VanillaNavCount.note(VanillaNavCount.Site.CAMP, traveler);
             traveler.walksOutside(Vec3.atBottomCenterOf(slot), WALK_SPEED);
         }
     }
@@ -960,7 +953,6 @@ public final class TravelerNight {
             state.timer = 0;
             return false;
         } else if (traveler.getNavigation().isDone()) {
-            VanillaNavCount.note(VanillaNavCount.Site.GUEST_BED, traveler);
             traveler.walksOutside(Vec3.atBottomCenterOf(side), WALK_SPEED);
         }
         return true;

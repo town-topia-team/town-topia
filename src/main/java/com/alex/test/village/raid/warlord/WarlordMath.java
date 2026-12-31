@@ -5,7 +5,7 @@ import com.alex.test.village.raid.RaidOmenMath;
 /**
  * The numbers of the Illager Warlord, the leader of the Bad Omen raid's last
  * wave: how tough it is at each omen level (1 to 5), how often it swings,
- * slams and charges, and how long it waits before it tries to get unstuck.
+ * slams and charges.
  * Times are in ticks (20 a second), distances in blocks.
  *
  * <p>No Minecraft types: unit-tested on a plain JVM.
@@ -73,15 +73,6 @@ public final class WarlordMath {
     public static final double ROAR_RADIUS = 24.0;
     /** The body stays this long for the death clip (2.5 s). */
     public static final int DEATH_HOLD_TICKS = 50;
-    /** No way to anyone for this long (30 s): it tries another route. */
-    public static final int NO_REACH_TICKS = 600;
-    /** Moved less than {@link #STUCK_MOVE} blocks in this long (60 s): it leaps. */
-    public static final int STUCK_TICKS = 1200;
-    public static final double STUCK_MOVE = 2.0;
-    /** No fight for this long (2 min): it glows, so it can be found. */
-    public static final int IDLE_GLOW_TICKS = 2400;
-    /** How far a leap may take it. */
-    public static final int LEAP_RANGE = 12;
     /** It pounds the same door at most this often (20 s). */
     public static final int POUND_COOLDOWN_TICKS = 400;
 

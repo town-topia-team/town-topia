@@ -479,11 +479,9 @@ public final class VillageManager {
         }
     }
 
-    public record SavedBedAssignment(UUID villagerId, UUID buildingId, BlockPos bedPos, boolean barracksCaptain) {
-        public SavedBedAssignment(UUID villagerId, UUID buildingId, BlockPos bedPos) {
-            this(villagerId, buildingId, bedPos, false);
-        }
-    }
+    /** {@code givenByPlayer}: a player chose this home, so a crowded house never sends the villager to another one. */
+    public record SavedBedAssignment(UUID villagerId, UUID buildingId, BlockPos bedPos, boolean barracksCaptain,
+                                     boolean givenByPlayer) {}
 
     // =========================================================================
     // Misc tick counters
@@ -1241,6 +1239,7 @@ public final class VillageManager {
         // Village log rows a building held back while it flipped (one a minute).
         buildings.tickBuildingRows(sl);
         beds.tickBarracksAssignments();
+        beds.tickCrowdedHouses();
         processPendingArmorStands(sl);
         mark = lap(TP_DIRTY_BUILDINGS, mark);
 
@@ -1756,6 +1755,12 @@ public final class VillageManager {
     // =========================================================================
     // Public building queries
     // =========================================================================
+
+    /** The door (its lower half) that a token in a frame here is for, as the room check finds it; null when there is none. */
+    @Nullable
+    public static BlockPos doorOf(Level level, BlockPos framePos, Direction facing) {
+        return VillageBuildings.findDoorNear(level, framePos.relative(facing.getOpposite()));
+    }
 
     /** Returns all currently registered buildings (valid or not). */
     /** A building's name as players know it ("Kitchen", "Merchant Stall"), from its token. */
@@ -3321,14 +3326,16 @@ public final class VillageManager {
         return beds.assignByPlayer(villagerId, house, bed);
     }
 
-    /** The Mage Tower screen's version of {@link #assignBedByPlayer}: mages only; the refusal, or "". */
-    public String assignTowerBedByPlayer(UUID villagerId, com.alex.test.village.building.MageTowerBuilding tower,
+    /** The Mage Tower screen's version of {@link #assignBedByPlayer}: mages only; null when it went through, else why not. */
+    @Nullable
+    public net.minecraft.network.chat.Component assignTowerBedByPlayer(UUID villagerId, com.alex.test.village.building.MageTowerBuilding tower,
                                          BlockPos bed) {
         return beds.assignTowerBedByPlayer(villagerId, tower, bed);
     }
 
-    /** A player gives a Town Hall bed to the Mayor ({@code mayorId} = its npc id); empty when it went through. */
-    public String assignHallBedByPlayer(UUID mayorId, TownHallBuilding hall, BlockPos bed) {
+    /** A player gives a Town Hall bed to the Mayor ({@code mayorId} = its npc id); null when it went through, else why not. */
+    @Nullable
+    public net.minecraft.network.chat.Component assignHallBedByPlayer(UUID mayorId, TownHallBuilding hall, BlockPos bed) {
         return beds.assignHallBedByPlayer(mayorId, hall, bed);
     }
 

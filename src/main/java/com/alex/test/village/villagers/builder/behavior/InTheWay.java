@@ -3,11 +3,13 @@ package com.alex.test.village.villagers.builder.behavior;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.project.BuildProjects;
 import com.alex.test.village.villagers.builder.project.BuildSite;
 import com.alex.test.village.villagers.builder.project.BuildStatus;
 import com.alex.test.village.villagers.builder.project.PutOff;
 import com.alex.test.village.villagers.builder.project.SiteTally;
+import com.alex.test.village.villagers.builder.project.TakeDown;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -41,6 +43,20 @@ final class InTheWay {
         if (room(village, project, pos) != null) return PutOff.ROOM;
         if (BuildSite.holdsAnything(level, pos)) return PutOff.HOLDS_SOMETHING;
         return level.getBlockState(pos).getDestroySpeed(level, pos) < 0 ? PutOff.TOO_HARD : null;
+    }
+
+    /**
+     * Taking down: what goes with his block here, or why it stays. No room of the village's is touched, this building's own
+     * neither: its token was hung again.
+     */
+    static TakeDown.Load takeDown(VillageManager village, BuildProjects.Project project, Blueprint blueprint, ServerLevel level,
+                                  BlockPos pos) {
+        TakeDown.Load load = TakeDown.load(level, project, blueprint, pos);
+        for (BlockPos at : load.cells()) {
+            if (!village.isProtectedRoomBlock(at)) continue;
+            for (Building building : village.getBuildings()) if (building.isNearRoom(at)) return TakeDown.Load.stays(PutOff.ROOM);
+        }
+        return load;
     }
 
     /** The building whose room (with its walls, floor and roof) this cell belongs to; not the order's own. */
@@ -101,6 +117,22 @@ final class InTheWay {
     static List<LivingEntity> bodies(ServerLevel level, BlockPos pos, BlockState wanted, NpcEntity builder) {
         if (wanted.getCollisionShape(level, pos).isEmpty()) return List.of();
         return level.getEntitiesOfClass(LivingEntity.class, new AABB(pos), body -> body != builder && !body.isSpectator());
+    }
+
+    /** Who stands on the block and would come down hard without it, the Builder himself aside. */
+    static List<LivingEntity> bodiesOn(ServerLevel level, BlockPos pos, NpcEntity builder) {
+        if (TakeDown.fall(level, pos) < TakeDown.DEEP) return List.of();
+        return level.getEntitiesOfClass(LivingEntity.class, topOf(pos), body -> body != builder && body.onGround() && !body.isSpectator());
+    }
+
+    /** He stands on it himself, high up. */
+    static boolean onItHimself(ServerLevel level, BlockPos pos, NpcEntity builder) {
+        return builder.getBoundingBox().intersects(topOf(pos)) && TakeDown.fall(level, pos) >= TakeDown.DEEP;
+    }
+
+    /** From inside a slab's cell to a little over the block. */
+    private static AABB topOf(BlockPos pos) {
+        return new AABB(pos.getX(), pos.getY() + 0.4, pos.getZ(), pos.getX() + 1, pos.getY() + 1.1, pos.getZ() + 1);
     }
 
     /** He stands in the cell himself; a shoulder over its edge does not count. */

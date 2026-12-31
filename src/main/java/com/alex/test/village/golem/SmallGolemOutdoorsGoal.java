@@ -56,7 +56,7 @@ public final class SmallGolemOutdoorsGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return ticks < GIVES_UP && own.mendPlace() == null && !golem.isLeashed() && golem.blockPosition().distManhattan(outside) > 1;
+        return ticks < GIVES_UP && own.mendPlace() == null && !own.isOnAnErrand() && !golem.isLeashed() && golem.blockPosition().distManhattan(outside) > 1;
     }
 
     @Override

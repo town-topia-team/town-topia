@@ -37,6 +37,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 /**
  * When the Toller comes to one village by himself: noon, a player is there, one far toll, one more each hour and nearer each time, and
  * at dusk he climbs out. The days and steps are {@link TollerCalendar}'s; here they meet the world. Asked by {@link RaidManager} once a second.
@@ -71,6 +73,8 @@ public final class TollerVisits {
     private static final long PAUSE_MOST = 2 * 60 * 20;
     /** He could come here at the last look, but for the day and the place: only then others wait for this village. Not saved. */
     private boolean mayCome;
+    /** Grown villagers at the last look. Not saved. */
+    private int grownNow;
     /** Nobody here is less than happy before this day. */
     private long spiritsUntil = Long.MIN_VALUE;
     private long omenPaid = Long.MIN_VALUE;
@@ -123,6 +127,32 @@ public final class TollerVisits {
     public void comesToday(ServerLevel level) {
         calendar.comesOn(village.raids().currentDay(level));
         dirty();
+    }
+
+    /** For trying it out: he comes at once, as on a day of his own (his step, his side, the days after it). Null, or why he cannot. */
+    @Nullable
+    public String comesNow(ServerLevel level) {
+        if (!Config.raidsEnabled()) return "raids are switched off: /villager raids on";
+        if (level.getDifficulty() == Difficulty.PEACEFUL) return "not on Peaceful";
+        if (village.getBellPos() == null || isAsleep(level, village) || village.isDormantOrReconciling()) return "this village has no Town Hall, or is asleep";
+        if (TollerRaid.isOn(village)) return "he is here already";
+        if (omenLevel > 0) return "a Bad Omen is bringing him already";
+        if (village.raids().stage() != RaidManager.Stage.IDLE || village.raids().isChallengeActive()) return "another raid is on in this village, or on its way";
+        if (!isFree(level)) return "he is at another village, or on his way to one";
+        village.raids().markMayorUsed();
+        looked = 0;
+        calendar.comesNow(village.raids().currentDay(level));
+        dirty();
+        return null;
+    }
+
+    /** How hard he comes to this village now, by himself. */
+    public int stepNow() {
+        return calendar.step(grownNow);
+    }
+
+    public int grownNow() {
+        return grownNow;
     }
 
     /** A village that is no more. */
@@ -277,6 +307,7 @@ public final class TollerVisits {
     }
 
     void ask(ServerLevel level, long day, long clock, int grown, boolean mayComeHere, boolean quiet) {
+        grownNow = grown;
         asked(level, day, clock, grown, mayComeHere, quiet);
         if (isExpected()) COMING.put(village.getVillageId(), level.dimension());
         else COMING.remove(village.getVillageId());

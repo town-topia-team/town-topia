@@ -8,8 +8,10 @@ import com.alex.test.village.building.HouseBuilding;
 import com.alex.test.village.building.MageTowerBuilding;
 import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.brain.GoHomeActivity;
+import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.BedBlock;
@@ -19,6 +21,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +46,8 @@ import java.util.UUID;
  * mid-rescan) only sends the villager elsewhere for that night. The claim ends
  * when the villager leaves the village, the house token is removed, or a
  * player moves it in the house screen, or a defender transfers to a barracks.
+ * And since 12-29 when too many live in the house and another one has room
+ * ({@link #tickCrowdedHouses}); never for a bed a player gave.
  * A house holds at most its token's
  * capacity in claims; its other beds stay free.
  *
@@ -62,6 +68,8 @@ final class VillageBeds {
     private final Map<UUID, SavedBedAssignment> savedBedAssignments = new LinkedHashMap<>();
     /** Persisted with the claim so an unloaded captain still holds its barracks place. */
     private final Set<UUID> barracksCaptains = new HashSet<>();
+    /** Whose home a player chose in the house screen: they stay there, crowded or not. Saved with the claim. */
+    private final Set<UUID> givenByPlayer = new HashSet<>();
     private record ResidentState(Profession profession, boolean resting) {}
     private Map<UUID, ResidentState> barracksRoster = Map.of();
     private boolean barracksAssignmentsQueued = true;
@@ -79,9 +87,16 @@ final class VillageBeds {
         assignedBedBuildings.clear();
         bedOwners.clear();
         barracksCaptains.clear();
+        givenByPlayer.clear();
         barracksRoster = Map.of();
         barracksAssignmentsQueued = true;
         nextRosterCheck = nextBarracksRetry = 0;
+        nextCrowdedLook = 0;
+        crowdedDay = Long.MIN_VALUE;
+        housesListed.clear();
+        housesToLookAt.clear();
+        housesForLater.clear();
+        noBedFound.clear();
     }
 
     // =========================================================================
@@ -93,14 +108,20 @@ final class VillageBeds {
         for (Map.Entry<UUID, BlockPos> entry : assignedBeds.entrySet()) {
             UUID buildingId = assignedBedBuildings.get(entry.getKey());
             if (buildingId == null) continue;
-            result.put(entry.getKey(), new SavedBedAssignment(entry.getKey(), buildingId, entry.getValue(),
-                    barracksCaptains.contains(entry.getKey())));
+            result.put(entry.getKey(), claim(entry.getKey(), buildingId, entry.getValue()));
         }
         return List.copyOf(result.values());
     }
 
+    /** The claim as it is saved, with what is known about its owner. */
+    private SavedBedAssignment claim(UUID villagerId, UUID buildingId, BlockPos bed) {
+        return new SavedBedAssignment(villagerId, buildingId, bed,
+                barracksCaptains.contains(villagerId), givenByPlayer.contains(villagerId));
+    }
+
     void rememberBedAssignments(Collection<SavedBedAssignment> assignments) {
         barracksCaptains.clear();
+        givenByPlayer.clear();
         assignedBeds.clear();
         assignedBedBuildings.clear();
         bedOwners.clear();
@@ -115,6 +136,7 @@ final class VillageBeds {
                     || bedOwners.putIfAbsent(assignment.bedPos().asLong(), assignment.villagerId()) != null) continue;
             savedBedAssignments.put(assignment.villagerId(), assignment);
             if (assignment.barracksCaptain()) barracksCaptains.add(assignment.villagerId());
+            if (assignment.givenByPlayer()) givenByPlayer.add(assignment.villagerId());
         }
         hydrateSavedBedAssignments();
         queueBarracksAssignments();
@@ -140,8 +162,7 @@ final class VillageBeds {
                 keep = true;
             } else if (building == null && buildingId != null && buildings.hasSavedMarker(buildingId)) {
                 // The house is waiting to be restored: park the claim until it is.
-                savedBedAssignments.put(villagerId, new SavedBedAssignment(villagerId, buildingId, bed,
-                        barracksCaptains.contains(villagerId)));
+                savedBedAssignments.put(villagerId, claim(villagerId, buildingId, bed));
                 keep = false;
             } else {
                 keep = isAssignableBedForBuilding(bed, buildingId);
@@ -179,6 +200,7 @@ final class VillageBeds {
             bedOwners.putIfAbsent(assignment.bedPos().asLong(), assignment.villagerId());
         }
         barracksCaptains.removeIf(id -> !assignedBeds.containsKey(id) && !savedBedAssignments.containsKey(id));
+        forgetLostGifts();
         if (changed) village.markPersistentDataDirty();
         hydrateSavedBedAssignments();
         queueBarracksAssignments();
@@ -229,7 +251,15 @@ final class VillageBeds {
             iterator.remove();
         }
 
-        if (changed) village.markPersistentDataDirty();
+        if (changed) {
+            forgetLostGifts();
+            village.markPersistentDataDirty();
+        }
+    }
+
+    /** A bed a player gave counts for that home only: with the claim gone, so is the wish. */
+    private void forgetLostGifts() {
+        givenByPlayer.removeIf(id -> !assignedBeds.containsKey(id) && !savedBedAssignments.containsKey(id));
     }
 
     private boolean isAssignableBedForBuilding(BlockPos bed, UUID buildingId) {
@@ -293,6 +323,9 @@ final class VillageBeds {
         if (pending != null && !pending.bedPos().equals(bed)) {
             bedOwners.remove(pending.bedPos().asLong(), villagerId);
         }
+        // Another bed in the house a player chose is still that house; any other home is not.
+        UUID oldHome = oldBuilding != null ? oldBuilding : pending != null ? pending.buildingId() : null;
+        if (!buildingId.equals(oldHome)) givenByPlayer.remove(villagerId);
         if (oldBed != null && !oldBed.equals(bed)) bedOwners.remove(oldBed.asLong(), villagerId);
         bedOwners.put(bed.asLong(), villagerId);
         ResidentState resident = barracksRoster.get(villagerId);
@@ -423,8 +456,7 @@ final class VillageBeds {
             else barracksCaptains.remove(model.npcId);
             if (captain != wasCaptain) {
                 if (savedBedAssignments.containsKey(model.npcId)) {
-                    savedBedAssignments.put(model.npcId, new SavedBedAssignment(model.npcId,
-                            claim.buildingId(), claim.bedPos(), captain));
+                    savedBedAssignments.put(model.npcId, claim(model.npcId, claim.buildingId(), claim.bedPos()));
                 }
                 queueBarracksAssignments();
                 village.markPersistentDataDirty();
@@ -624,7 +656,7 @@ final class VillageBeds {
         BlockPos bed = assignedBeds.get(villagerId);
         UUID buildingId = assignedBedBuildings.get(villagerId);
         if (bed != null && buildingId != null) {
-            return new SavedBedAssignment(villagerId, buildingId, bed, barracksCaptains.contains(villagerId));
+            return claim(villagerId, buildingId, bed);
         }
         return savedBedAssignments.get(villagerId);
     }
@@ -634,22 +666,35 @@ final class VillageBeds {
      * held the bed swaps into the villager's old bed in the same house, or
      * loses their claim and picks a free bed at bedtime. False when the house
      * is full and neither the villager nor the bed already belongs to it.
+     * The villager then stays in this house, however crowded it gets.
      */
     boolean assignByPlayer(UUID villagerId, HouseBuilding house, BlockPos bed) {
         if (!house.getAllBeds().contains(bed)) return false;
         UUID houseId = house.getItemFrameId();
         UUID previousOwner = bedOwners.get(bed.asLong());
-        if (villagerId.equals(previousOwner)) return true;
+        if (villagerId.equals(previousOwner)) {
+            if (givenByPlayer.add(villagerId)) {
+                savedBedAssignments.computeIfPresent(villagerId, (id, had) -> claim(id, had.buildingId(), had.bedPos()));
+                village.markPersistentDataDirty();
+            }
+            return true;
+        }
         if (previousOwner == null && !hasRoom(house, villagerId)) return false;
+        boolean ownerWasGiven = givenByPlayer.contains(previousOwner);
 
         BlockPos oldBed = assignedBeds.get(villagerId);
         boolean oldBedHere = oldBed != null && houseId.equals(assignedBedBuildings.get(villagerId));
         releaseBedFor(villagerId);
         if (previousOwner != null) {
             releaseBedFor(previousOwner);
-            if (oldBedHere) assignBed(previousOwner, houseId, oldBed);
+            if (oldBedHere) {
+                assignBed(previousOwner, houseId, oldBed);
+                // Only the beds changed: a player put it in this house as well.
+                if (ownerWasGiven) givenByPlayer.add(previousOwner);
+            }
         }
         assignBed(villagerId, houseId, bed);
+        givenByPlayer.add(villagerId);
         VillageManager.LOGGER.info("[VillageManager {}] Player gave bed {} to villager {}.",
                 village.shortId(), bed, villagerId.toString().substring(0, 8));
         return true;
@@ -658,20 +703,24 @@ final class VillageBeds {
     /**
      * A player gives a Mage Tower bed to a mage, as {@link #assignByPlayer}
      * does in a house: whoever held it swaps into the mage's old bed in this
-     * tower, or loses the claim and finds another bed. Returns the refusal,
-     * empty when it went through.
+     * tower, or loses the claim and finds another bed. Null when it went
+     * through, else why not.
      */
-    String assignTowerBedByPlayer(UUID villagerId, MageTowerBuilding tower, BlockPos bed) {
-        if (!tower.getBeds().contains(bed)) return "That bed is no longer part of the Mage Tower.";
+    @Nullable
+    net.minecraft.network.chat.Component assignTowerBedByPlayer(UUID villagerId, MageTowerBuilding tower, BlockPos bed) {
+        if (!tower.getBeds().contains(bed)) {
+            return com.alex.test.Tr.c("screen.dynamicvillages.beds.refused.no_part_tower", "That bed is no longer part of the Mage Tower.");
+        }
         VillagerModel model = village.getModel(villagerId);
         NpcEntity npc = model == null ? null : model.puppet();
-        if (npc == null || npc.getProfession() != Profession.MAGE) return "Only mages sleep in the Mage Tower.";
+        if (npc == null || npc.getProfession() != Profession.MAGE) {
+            return com.alex.test.Tr.c("screen.dynamicvillages.beds.refused.only_mages", "Only mages sleep in the Mage Tower.");
+        }
         UUID towerId = tower.getItemFrameId();
         UUID previousOwner = bedOwners.get(bed.asLong());
-        if (villagerId.equals(previousOwner)) return "";
+        if (villagerId.equals(previousOwner)) return null;
         if (previousOwner == null && !canClaimTower(tower, villagerId)) {
-            return "The tower is full: " + MageTowerBuilding.CAPACITY + " of " + MageTowerBuilding.CAPACITY
-                    + " mages sleep here. Move one of them instead.";
+            return com.alex.test.Tr.c("screen.dynamicvillages.beds.refused.tower_full", "The tower is full: %1$s of %1$s mages sleep here. Move one of them instead.", MageTowerBuilding.CAPACITY);
         }
         BlockPos oldBed = assignedBeds.get(villagerId);
         boolean oldBedHere = oldBed != null && towerId.equals(assignedBedBuildings.get(villagerId));
@@ -683,19 +732,22 @@ final class VillageBeds {
         assignBed(villagerId, towerId, bed);
         VillageManager.LOGGER.info("[VillageManager {}] Player gave Mage Tower bed {} to villager {}.",
                 village.shortId(), bed, villagerId.toString().substring(0, 8));
-        return "";
+        return null;
     }
 
     /**
      * A player gives {@code bed} in the Town Hall to the Mayor ({@code mayorId} = its npc id). Its old
      * hall bed comes free; anyone else holding this one (only a Mayor that is gone can) loses it.
-     * Empty when it went through, else why not.
+     * Null when it went through, else why not.
      */
-    String assignHallBedByPlayer(UUID mayorId, TownHallBuilding hall, BlockPos bed) {
-        if (!hall.getBeds().contains(bed)) return "That bed is no longer part of the Town Hall.";
-        if (!isAssignableBedForBuilding(bed, hall.getItemFrameId())) return "That bed cannot be used right now.";
+    @Nullable
+    net.minecraft.network.chat.Component assignHallBedByPlayer(UUID mayorId, TownHallBuilding hall, BlockPos bed) {
+        if (!hall.getBeds().contains(bed)) return com.alex.test.Tr.c("screen.dynamicvillages.hall.refused.no_part",
+                "That bed is no longer part of the Town Hall.");
+        if (!isAssignableBedForBuilding(bed, hall.getItemFrameId())) return com.alex.test.Tr.c("screen.dynamicvillages.hall.refused.unusable",
+                "That bed cannot be used right now.");
         UUID previousOwner = bedOwners.get(bed.asLong());
-        if (mayorId.equals(previousOwner)) return "";
+        if (mayorId.equals(previousOwner)) return null;
         if (previousOwner != null) {
             logHallDrop(previousOwner, bed, "a player gave the bed to the Mayor");
             releaseBedFor(previousOwner);
@@ -704,7 +756,223 @@ final class VillageBeds {
         assignBed(mayorId, hall.getItemFrameId(), bed);
         VillageManager.LOGGER.info("[VillageManager {}] Player gave Town Hall bed {} to the Mayor {}.",
                 village.shortId(), bed, mayorId.toString().substring(0, 8));
-        return "";
+        return null;
+    }
+
+    // =========================================================================
+    // Moving out of a crowded house ({@link HouseMoves} has the rules)
+    // =========================================================================
+
+    /** BrainData key: the village day it last changed house because its old one was crowded. */
+    private static final String TAG_MOVED_DAY = "HouseMovedDay";
+
+    private long nextCrowdedLook;
+    /** The village day the lists below are about. */
+    private long crowdedDay = Long.MIN_VALUE;
+    /** Houses that were on the list today; one put back late after a world load still gets its turn. */
+    private final Set<UUID> housesListed = new HashSet<>();
+    /** Houses still to be looked at in this round, one at a time. */
+    private final ArrayDeque<UUID> housesToLookAt = new ArrayDeque<>();
+    /** Crowded houses whose villagers were asleep, away or cut off just now: looked at again in a while. */
+    private final Set<UUID> housesForLater = new LinkedHashSet<>();
+    /** Villagers no bed was found for in this round. */
+    private final Set<UUID> noBedFound = new HashSet<>();
+
+    /**
+     * Once a day, who is too many in a crowded house moves to one that has a free bed and does not get crowded by it
+     * (user, 2026-12-29). Never the whole village at once: a look a second, each at one house and one villager (or all
+     * of that house, when they move together), and every village at its own tick of that second. A villager changes house
+     * at most once a day; the night watch, asleep all day, gets its turn at night.
+     */
+    void tickCrowdedHouses() {
+        ServerLevel level = village.getLevel();
+        if (level == null || village.getGraph() == null) return;
+        long now = level.getGameTime();
+        if (now < nextCrowdedLook) return;
+        nextCrowdedLook = now + HouseMoves.LOOK_EVERY
+                - Math.floorMod(now - village.getVillageId().hashCode(), HouseMoves.LOOK_EVERY);
+        boolean night = HouseMoves.isNightTime(VillageDays.ticksIntoDay(now));
+        if (!night && !HouseMoves.isTime(VillageDays.ticksIntoDay(now))
+                || village.isRestoringBuildings()) return;     // a pending map patch is no reason to wait: a busy village always has one
+
+        long day = VillageDays.dayIndex(level.getDayTime());
+        if (day != crowdedDay) {
+            crowdedDay = day;
+            housesListed.clear();
+            housesToLookAt.clear();
+            housesForLater.clear();
+            noBedFound.clear();
+        }
+        if (housesToLookAt.isEmpty()) {
+            for (Building building : buildings.all()) {
+                if (building instanceof HouseBuilding && housesListed.add(building.getItemFrameId())) {
+                    housesToLookAt.add(building.getItemFrameId());
+                }
+            }
+        }
+        if (housesToLookAt.isEmpty()) {
+            if (housesForLater.isEmpty()) return;
+            housesToLookAt.addAll(housesForLater);
+            housesForLater.clear();
+            noBedFound.clear();
+            nextCrowdedLook = now + (night ? HouseMoves.LOOK_AGAIN_AT_NIGHT : HouseMoves.LOOK_AGAIN);
+            return;
+        }
+
+        UUID houseId = housesToLookAt.peekFirst();
+        if (!(buildings.get(houseId) instanceof HouseBuilding house)) {
+            housesToLookAt.removeFirst();
+            return;
+        }
+        if (!house.isValid()) {
+            // Being rebuilt, or cut off: nobody can say yet how much room it has.
+            housesToLookAt.removeFirst();
+            housesForLater.add(houseId);
+            return;
+        }
+        Map<UUID, HouseMoves.Living> living = livingPerBuilding();
+        HouseMoves.Living here = living.getOrDefault(houseId, HouseMoves.Living.NOBODY);
+        if (HouseMoves.tooMany(house.getSpace().space(), here.all()) == 0) {
+            housesToLookAt.removeFirst();
+            return;
+        }
+        List<HouseBuilding> roomy = roomyHouses(living);
+        if (roomy.isEmpty()) {
+            // Nowhere to go today, unless a house is only being rebuilt or was not put back yet.
+            housesToLookAt.removeFirst();
+            if (village.isAnyBuildingOutOfSight() || buildings.all().stream()
+                    .anyMatch(building -> building instanceof HouseBuilding && !building.isValid())) housesForLater.add(houseId);
+            return;
+        }
+
+        Set<UUID> residents = houseClaims(houseId).keySet();
+        List<HouseMoves.Mover> movers = new ArrayList<>();
+        boolean later = false;
+        for (UUID id : residents) {
+            if (givenByPlayer.contains(id)) continue;
+            VillagerModel model = village.getModel(id);
+            if (noBedFound.contains(id) || model == null || !canMoveHouseNow(model)) {
+                later = true;
+                continue;
+            }
+            NpcEntity npc = model.puppet();
+            if (night && !model.brain().mayWorkNights(npc)) continue;
+            CompoundTag data = npc.getBrainData();
+            if (data.contains(TAG_MOVED_DAY) && data.getLong(TAG_MOVED_DAY) == day) continue;
+            movers.add(new HouseMoves.Mover(id, npc.getProfession() == Profession.CHILD,
+                    VillagerBrain.hasFamilyAmong(npc, residents)));
+        }
+        HouseMoves.Mover mover = HouseMoves.first(movers);
+        if (mover == null) {
+            housesToLookAt.removeFirst();
+            if (later) housesForLater.add(houseId);
+            return;
+        }
+
+        VillagerModel model = village.getModel(mover.id());
+        boolean lastPair = needsPair(living, houseId);
+        // To its family if it can, else where a grown-up lives already; the roomiest of those.
+        Map<HouseBuilding, Integer> wish = new HashMap<>();
+        for (HouseBuilding target : roomy) {
+            UUID targetId = target.getItemFrameId();
+            HouseMoves.Living there = living.getOrDefault(targetId, HouseMoves.Living.NOBODY);
+            if (!HouseMoves.mayGo(mover.child(), here, there, lastPair)) continue;
+            wish.put(target, VillagerBrain.hasFamilyAmong(model.puppet(), houseClaims(targetId).keySet()) ? 0
+                    : there.grownUps() > 0 ? 1 : 2);
+        }
+        // A family, and whoever must not go alone: everybody here at once, when all of them are up and free to go.
+        // Who belongs to whom is only known for children born since 2026-12-28: without that, all who live with a child do.
+        boolean family = mover.family() || here.children() > 0 && movers.stream().noneMatch(one -> one.child() && one.family());
+        if ((family || wish.isEmpty()) && movers.size() == residents.size()
+                && moveTogether(house, movers, roomy, living, day)) return;
+        roomy.removeIf(target -> !wish.containsKey(target));
+        roomy.sort(Comparator.comparing(wish::get));
+        for (HouseBuilding target : roomy) {
+            BlockPos bed = claimBedIn(model, target);
+            if (bed == null) continue;
+            model.puppet().getBrainData().putLong(TAG_MOVED_DAY, day);
+            VillageManager.LOGGER.info("[VillageManager {}] Villager {} moves from the crowded house at {} ({} living there, {} fit) "
+                            + "to bed {} in the house at {}.", village.shortId(), shortId(mover.id()), fmt(house.getDoorPos()),
+                    here.all(), house.getSpace().fits(), fmt(bed), fmt(target.getDoorPos()));
+            return;     // the same house again at the next look: more may be too many
+        }
+        noBedFound.add(mover.id());
+    }
+
+    /** Everybody in {@code house} to the first of {@code roomy} with a bed in reach for each and no crowd; false = nobody moved. */
+    private boolean moveTogether(HouseBuilding house, List<HouseMoves.Mover> movers, List<HouseBuilding> roomy,
+                                 Map<UUID, HouseMoves.Living> living, long day) {
+        int all = movers.size(), tried = 0;
+        for (HouseBuilding target : roomy) {
+            int there = living.getOrDefault(target.getItemFrameId(), HouseMoves.Living.NOBODY).all();
+            if (!HouseMoves.hasSpaceFor(all, target.getSpace().space(), there, target.getCapacity())) continue;
+            if (++tried > 5) return false;      // every bed is asked for every villager: not a whole city in one tick
+            if (!movers.stream().allMatch(mover -> {
+                VillagerModel model = village.getModel(mover.id());
+                return target.getAllBeds().stream().filter(bed -> canClaimIn(model, target, bed)).limit(all).count() == all;
+            })) continue;
+            for (HouseMoves.Mover mover : movers) {
+                VillagerModel model = village.getModel(mover.id());
+                if (claimBedIn(model, target) != null) model.puppet().getBrainData().putLong(TAG_MOVED_DAY, day);
+            }
+            VillageManager.LOGGER.info("[VillageManager {}] All {} villagers move together from the crowded house at {} ({} fit) "
+                    + "to the house at {}.", village.shortId(), all, fmt(house.getDoorPos()), house.getSpace().fits(), fmt(target.getDoorPos()));
+            return true;
+        }
+        return false;
+    }
+
+    /** Up, here and not on its way to bed: only then its home is changed. */
+    private boolean canMoveHouseNow(VillagerModel model) {
+        NpcEntity npc = model.puppet();
+        return npc != null && npc.isAlive() && !npc.isRemoved() && !village.isOnTrip(model.npcId)
+                && !model.isBrainSuspended() && !isResting(model)
+                && !(model.brain().currentActivity() instanceof GoHomeActivity);
+    }
+
+    /** Houses with a free bed that one more villager would not crowd, the most space for each first. */
+    private List<HouseBuilding> roomyHouses(Map<UUID, HouseMoves.Living> living) {
+        List<HouseBuilding> roomy = new ArrayList<>();
+        for (Building building : buildings.all()) {
+            if (!(building instanceof HouseBuilding house) || !house.isValid()) continue;
+            if (HouseMoves.hasSpaceForOneMore(house.getSpace().space(),
+                    living.getOrDefault(house.getItemFrameId(), HouseMoves.Living.NOBODY).all(), house.getCapacity())
+                    && house.getAllBeds().stream().anyMatch(bed -> !bedOwners.containsKey(bed.asLong()))) roomy.add(house);
+        }
+        roomy.sort(Comparator.comparingDouble((HouseBuilding house) -> -HouseMoves.spaceEach(house.getSpace().space(),
+                living.getOrDefault(house.getItemFrameId(), HouseMoves.Living.NOBODY).all())).thenComparing(Building::getItemFrameId));
+        return roomy;
+    }
+
+    /** {@link #claimsIn} of every building in one pass, and who of them is a grown-up or a child. */
+    private Map<UUID, HouseMoves.Living> livingPerBuilding() {
+        Map<UUID, HouseMoves.Living> living = new HashMap<>();
+        assignedBedBuildings.forEach((villager, building) -> {
+            if (assignedBeds.containsKey(villager)) countIn(living, building, villager);
+        });
+        for (SavedBedAssignment claim : savedBedAssignments.values()) {
+            if (!claim.buildingId().equals(assignedBedBuildings.get(claim.villagerId()))) {
+                countIn(living, claim.buildingId(), claim.villagerId());
+            }
+        }
+        return living;
+    }
+
+    private void countIn(Map<UUID, HouseMoves.Living> living, UUID building, UUID villager) {
+        VillagerModel model = village.getModel(villager);
+        NpcEntity npc = model == null ? null : model.puppet();
+        boolean child = npc != null && npc.getProfession() == Profession.CHILD;
+        living.put(building, living.getOrDefault(building, HouseMoves.Living.NOBODY).plus(npc != null && !child, child));
+    }
+
+    /** Births are on, and no house but {@code except} has two grown-ups, which a birth needs. */
+    private boolean needsPair(Map<UUID, HouseMoves.Living> living, @Nullable UUID except) {
+        if (!village.breeding().birthsEnabled()) return false;
+        for (Map.Entry<UUID, HouseMoves.Living> home : living.entrySet()) {
+            if (!home.getKey().equals(except) && home.getValue().pair()
+                    && buildings.get(home.getKey()) instanceof HouseBuilding) return false;
+        }
+        return true;
     }
 
     // =========================================================================
@@ -833,7 +1101,8 @@ final class VillageBeds {
             Building home = buildings.get(claim.buildingId());
             String homeName = home != null ? home.getDisplayName() : "unrestored building";
             lines.add("claims bed " + fmt(claim.bedPos()) + " in " + homeName
-                    + (savedBedAssignments.containsKey(villagerId) ? " (parked, waiting for the room to load)" : ""));
+                    + (savedBedAssignments.containsKey(villagerId) ? " (parked, waiting for the room to load)" : "")
+                    + (claim.givenByPlayer() ? " (given by a player: stays even when crowded)" : ""));
             if (keptHomeBed(villagerId) != null && !isClaimedBedGone(villagerId)) {
                 // requestBedFor: "their own bed or nothing".
                 lines.add("permanent home: only its own bed is tried");
@@ -952,28 +1221,61 @@ final class VillageBeds {
         return home.isValid() && !buildingContainsBed(home, bed);
     }
 
-    /** Claims the first free, reachable house bed, in {@code preferred} first; null when there is none. */
+    /**
+     * Claims the first free, reachable house bed: in {@code preferred} first, then in a house that does not get crowded
+     * by one more, then in any other (a bed in a full house beats none); null when there is none.
+     * {@link HouseMoves#rank} has the order.
+     */
     @Nullable
     private BlockPos claimFreeBed(VillagerModel model, @Nullable HouseBuilding preferred) {
         UUID villagerId = model.npcId;
-        List<Building> order = new java.util.ArrayList<>(buildings.all());
-        if (preferred != null && order.remove(preferred)) order.addFirst(preferred);
-        for (Building b : order) {
-            if (!(b instanceof HouseBuilding house) || !house.isValid()) continue;
+        Map<UUID, HouseMoves.Living> living = livingPerBuilding();
+        boolean child = model.brain().profession() == Profession.CHILD;
+        boolean needsPair = !child && needsPair(living, null);
+        Map<HouseBuilding, Integer> ranks = new LinkedHashMap<>();
+        Map<HouseBuilding, Float> space = new HashMap<>();
+        for (Building b : buildings.all()) {
+            if (!(b instanceof HouseBuilding house)) continue;
+            HouseMoves.Living there = living.getOrDefault(house.getItemFrameId(), HouseMoves.Living.NOBODY);
+            float size = house.getSpace().space();
+            // Twice the rank: a child goes to its own family first among houses that are as good.
+            int rank = 2 * HouseMoves.rank(child, HouseMoves.tooMany(size, there.all() + 1) > 0, there.grownUps() > 0,
+                    needsPair && HouseMoves.hasSpaceFor(2, size, there.all(), house.getCapacity())
+                            && house.getAllBeds().stream().filter(bed -> !bedOwners.containsKey(bed.asLong())).count() >= 2, needsPair);
+            if (child && VillagerBrain.hasFamilyAmong(model.puppet(), houseClaims(house.getItemFrameId()).keySet())) rank--;
+            ranks.put(house, house == preferred ? -2 : rank);
+            space.put(house, HouseMoves.spaceEach(size, there.all()));
+        }
+        List<HouseBuilding> order = new ArrayList<>(ranks.keySet());
+        order.sort(Comparator.comparing((HouseBuilding house) -> ranks.get(house))
+                .thenComparing(space::get, Comparator.reverseOrder()));
+        for (HouseBuilding house : order) {
+            if (!house.isValid()) continue;
             if (!hasRoom(house, villagerId)) continue;
-            for (BlockPos bed : house.getAllBeds()) {
-                if (!isAssignableBedForBuilding(bed, house.getItemFrameId())
-                        || bedOwners.containsKey(bed.asLong())
-                        || isBarracksBed(bed)
-                        || isSleptInByOther(model, bed)) continue;
-                if (reachableBedWalkTarget(model, bed) == null) continue;
-                assignBed(villagerId, house.getItemFrameId(), bed);
-                VillageManager.LOGGER.info("[VillageManager {}] Assigned house bed {} to villager {}.",
-                        village.shortId(), bed, villagerId.toString().substring(0, 8));
-                return bed;
-            }
+            BlockPos bed = claimBedIn(model, house);
+            if (bed == null) continue;
+            VillageManager.LOGGER.info("[VillageManager {}] Assigned house bed {} to villager {}.",
+                    village.shortId(), bed, villagerId.toString().substring(0, 8));
+            return bed;
         }
         return null;
+    }
+
+    /** Claims the first free bed of this house the villager can walk to; null, and nothing changed, when there is none. */
+    @Nullable
+    private BlockPos claimBedIn(VillagerModel model, HouseBuilding house) {
+        for (BlockPos bed : house.getAllBeds()) {
+            if (canClaimIn(model, house, bed) && assignBed(model.npcId, house.getItemFrameId(), bed)) return bed;
+        }
+        return null;
+    }
+
+    private boolean canClaimIn(VillagerModel model, HouseBuilding house, BlockPos bed) {
+        return isAssignableBedForBuilding(bed, house.getItemFrameId())
+                && !bedOwners.containsKey(bed.asLong())
+                && !isBarracksBed(bed)
+                && !isSleptInByOther(model, bed)
+                && reachableBedWalkTarget(model, bed) != null;
     }
 
     /** A Barracks or Mage Tower bed: never a house bed for whoever comes along. */
@@ -1164,6 +1466,7 @@ final class VillageBeds {
         assignedBedBuildings.remove(villagerId);
         SavedBedAssignment saved = savedBedAssignments.remove(villagerId);
         barracksCaptains.remove(villagerId);
+        givenByPlayer.remove(villagerId);
         if (bed != null) bedOwners.remove(bed.asLong(), villagerId);
         if (saved != null) bedOwners.remove(saved.bedPos().asLong(), villagerId);
         if (bed != null || saved != null) {

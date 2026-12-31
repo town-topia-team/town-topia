@@ -173,6 +173,10 @@ public final class WalkDebug {
             case BED_OFF_L, BED_OFF_R, BED_OFF_F, BED_OFF_LOW_L, BED_OFF_LOW_R -> "out of bed over its edge (holds the legs)";
             case BED_ON_L, BED_ON_R, BED_ON_F, BED_ON_LOW_L, BED_ON_LOW_R -> "into bed over its edge (holds the legs)";
             case HOME_WARM, HOME_WINDOW, HOME_TUCK_IN -> "a moment at home (holds the legs)";
+            case ARMOR_OFF_HEAD, ARMOR_OFF_CHEST, ARMOR_OFF_LEGS, ARMOR_OFF_FEET -> "armor off beside the bed (holds the legs)";
+            case ARMOR_ON_HEAD, ARMOR_ON_CHEST, ARMOR_ON_LEGS, ARMOR_ON_FEET -> "armor on beside the bed (holds the legs)";
+            case GEAR_DOWN_WALL, GEAR_DOWN_FAR, GEAR_DOWN_FLOOR -> "shield and sword put down beside the bed (holds the legs)";
+            case GEAR_UP_WALL, GEAR_UP_FAR, GEAR_UP_FLOOR -> "shield and sword taken up beside the bed (holds the legs)";
             case ADMIRE_NOD, ADMIRE_BACK -> "looking at a building (holds the legs)";
             case CHOP, BUTCHER_BLOW_TALL, BUTCHER_GRIND, BUTCHER_BLOW_SHEEP, BUTCHER_BLOW_PIG, BUTCHER_BLOW_CHICKEN,
                  BUTCHER_CLEAN_COW, BUTCHER_CLEAN_SHEEP, BUTCHER_CLEAN_PIG, BUTCHER_CLEAN_CHICKEN, BUTCHER_CHECK_EDGE,

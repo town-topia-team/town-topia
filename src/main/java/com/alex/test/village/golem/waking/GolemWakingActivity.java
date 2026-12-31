@@ -4,6 +4,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.DiaryMoments;
 import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.golem.GolemWaker;
@@ -56,6 +57,7 @@ public final class GolemWakingActivity extends Activity {
         waking.tick();
         if (waking.stage() == GolemWaking.Stage.OVER) {
             waking.diary(ctx, waking.golem() != null ? "the golem is awake" : "called off: " + waking.endReason());
+            if (caster && waking.golem() != null) DiaryMoments.did(ctx.npc(), DiaryMoments.What.GOLEM_WOKE, null);
             return waking.golem() != null ? Status.DONE : Status.FAILED;
         }
         NpcEntity npc = ctx.npc();

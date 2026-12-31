@@ -183,6 +183,9 @@ public final class DigSiteBuilding extends EnclosureBuilding {
         return toRim == null ? null : toRim.getOpposite();
     }
 
+    /** Something stands on the rim ground beside the ladder's top, or that ground is gone (as of the last scan): nothing below the rim can be dug. */
+    public boolean ladderBlocked() { return shape != null && rimNeighbour(ladderColumn) == null; }
+
     /** The rim tile beside the top of the ladder, where a Relic Hunter steps on and off. */
     @Nullable
     public BlockPos ladderTop() {

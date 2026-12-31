@@ -11,6 +11,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RescueRulesTest {
 
     @Test
+    void fallsForAClericHisOwnBottleOrAPlayerNear() {
+        assertFalse(RescueRules.falls(false, false, Double.MAX_VALUE));
+        assertFalse(RescueRules.falls(false, false, RescueRules.PLAYER_NEAR + 0.1));
+        assertTrue(RescueRules.falls(false, false, RescueRules.PLAYER_NEAR));
+        assertTrue(RescueRules.falls(true, false, Double.MAX_VALUE));
+        assertTrue(RescueRules.falls(false, true, Double.MAX_VALUE));
+    }
+
+    @Test
+    void nobodyStandsOverOneNobodyCanSave() {
+        // Only a player was near and has nothing that helps: he costs the others no guard.
+        assertFalse(RescueRules.isWorthGuarding(false, false, false));
+        assertTrue(RescueRules.isWorthGuarding(false, false, true));
+        assertTrue(RescueRules.isWorthGuarding(false, true, false));
+        assertTrue(RescueRules.isWorthGuarding(true, false, false));
+    }
+
+    @Test
     void theLastDefenderIsNotTiedDownAndOfTwoOneStands() {
         for (int up = 0; up < RescueRules.DEFENDERS_FOR_ONE; up++) assertEquals(0, RescueRules.standersWanted(5, up, 0));
         assertEquals(1, RescueRules.standersWanted(5, RescueRules.DEFENDERS_FOR_ONE, 0));
@@ -100,5 +118,93 @@ class RescueRulesTest {
         assertFalse(RescueRules.isNearEnough(far, true));
         assertTrue(RescueRules.routeTicks(far) < RescueRules.GROUND_TICKS, far + " blocks");
         assertTrue(far >= 40, "about 40 blocks, as the plan says: " + far);
+    }
+
+    @Test
+    void aClericCanStillComeOnlyWhileHisTimeIsLongEnoughForTheWay() {
+        assertTrue(RescueRules.canStillCome(20, false, RescueRules.GROUND_TICKS));
+        assertTrue(RescueRules.canStillCome(20, false, RescueRules.routeTicks(20)));
+        assertFalse(RescueRules.canStillCome(20, false, RescueRules.routeTicks(20) - 1));
+        // Asleep only from near by, however much time there is.
+        assertTrue(RescueRules.canStillCome(RescueRules.ASLEEP_REACH, true, RescueRules.GROUND_TICKS));
+        assertFalse(RescueRules.canStillCome(RescueRules.ASLEEP_REACH + 1, true, RescueRules.GROUND_TICKS));
+    }
+
+    @Test
+    void playersAreCalledOnlyWhileOneOfThemCouldStillGetThere() {
+        assertTrue(RescueRules.callsPlayers(false, RescueRules.GROUND_TICKS));
+        assertTrue(RescueRules.callsPlayers(false, RescueRules.PLAYER_TICKS));
+        assertFalse(RescueRules.callsPlayers(false, RescueRules.PLAYER_TICKS - 1));
+        assertFalse(RescueRules.callsPlayers(true, RescueRules.GROUND_TICKS));
+    }
+
+    @Test
+    void aGolemGoesForWhoeverLiesAmongMonstersUnlessTheClericIsThere() {
+        assertTrue(RescueRules.golemGoes(1, 100, false, 600));
+        assertFalse(RescueRules.golemGoes(3, 100, true, 600), "the cleric kneels beside him");
+        assertFalse(RescueRules.golemGoes(1, RescueRules.CLERIC_THERE_TICKS, false, 600), "the cleric is as good as there");
+        assertTrue(RescueRules.golemGoes(2, 10, false, 600), "but would not get to him through two of them");
+    }
+
+    @Test
+    void withoutMonstersItGoesOnlyWhereTheClericIsFar() {
+        assertFalse(RescueRules.golemGoes(0, RescueRules.REACH_TICKS, false, 600));
+        assertTrue(RescueRules.golemGoes(0, RescueRules.REACH_TICKS + 1, false, 600));
+        assertTrue(RescueRules.golemGoes(0, 150, false, 100), "his time is up before the cleric is there");
+    }
+
+    @Test
+    void theOthersMustFightOn() {
+        assertTrue(RescueRules.canBeSpared(false, 0, 0));
+        assertFalse(RescueRules.canBeSpared(true, 0, RescueRules.FIGHT_ON - 1));
+        assertTrue(RescueRules.canBeSpared(true, 0, RescueRules.FIGHT_ON));
+        assertTrue(RescueRules.canBeSpared(true, 1, 0));
+    }
+
+    @Test
+    void golemAndClericTogetherReachFartherThanTheClericAlone() {
+        double alone = 0;
+        while (RescueRules.isNearEnough(alone + 1)) alone++;
+        assertTrue(RescueRules.golemAndClericSave(RescueRules.GROUND_TICKS, 10, alone + 10), "from " + alone + " blocks");
+        assertFalse(RescueRules.golemAndClericSave(RescueRules.GROUND_TICKS, RescueRules.GOLEM_COMES + 1, alone + 10), "a golem too far off");
+        assertFalse(RescueRules.golemAndClericSave(RescueRules.GROUND_TICKS, 10, 1000), "no cleric in the world");
+        assertFalse(RescueRules.golemAndClericSave(20, 10, 10), "no time left");
+    }
+
+    @Test
+    void hisTimeStandsStillInItsArmsForFifteenSecondsOnly() {
+        assertEquals(600, RescueRules.leftWhenLaid(600, 0, 8));
+        assertTrue(RescueRules.leftWhenLaid(600, 0, 60) < 600);
+        assertEquals(600 - RescueRules.golemTicks(10), RescueRules.leftWhenLaid(600, 10, 8));
+    }
+
+    @Test
+    void aLaterCarryGoesOnlyAsFarAsHisClockStillStandsStillFor() {
+        for (int borne : new int[]{1, 60, 120, 170}) {
+            double farthest = 0;
+            for (double far = 1; far <= 60; far++) if (RescueRules.golemMakesIt(600, 5, far, 0, borne)) farthest = far;
+            assertTrue(farthest >= RescueRules.CARRY_LEAST, "after " + borne);
+            assertTrue(borne + RescueRules.GOLEM_LIFT + RescueRules.golemTicks(farthest) + RescueRules.GOLEM_LAY <= RescueRules.CARRIED_TICKS, "after " + borne);
+        }
+        // What is left of his time counts in full: the carry before is not taken off it.
+        assertTrue(RescueRules.golemMakesIt(230, 8, RescueRules.CARRY_LEAST, 200, 170));
+        assertEquals(RescueRules.golemMakesIt(600, 10, 34, 100), RescueRules.golemMakesIt(600, 10, 34, 100, 0), "the first carry as before");
+        assertFalse(RescueRules.golemAndClericSave(600, 5, 10, RescueRules.CARRIED_TICKS), "they have had him for too long");
+    }
+
+    @Test
+    void putDownOnTheWayHeMayBeTakenUpAgainButTheClockNeverStandsStillForLonger() {
+        assertTrue(RescueRules.mayBeBorneAgain(0));
+        assertTrue(RescueRules.mayBeBorneAgain(RescueRules.GOLEM_LIFT), "the lift was cut short");
+        assertFalse(RescueRules.mayBeBorneAgain(RescueRules.CARRIED_TICKS));
+        // Dropped again and again after any number of ticks: a last carry that keeps to its time ends within the fifteen seconds.
+        for (int each = 1; each <= RescueRules.CARRIED_TICKS; each++) {
+            int borne = 0;
+            while (RescueRules.mayBeBorneAgain(borne)) {
+                int whole = RescueRules.GOLEM_LIFT + RescueRules.golemTicks(RescueRules.CARRY_LEAST) + RescueRules.GOLEM_LAY;
+                assertTrue(borne + whole <= RescueRules.CARRIED_TICKS, "after " + borne);
+                borne += each;
+            }
+        }
     }
 }

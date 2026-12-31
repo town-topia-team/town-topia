@@ -1,5 +1,8 @@
 package com.alex.test.village.villagers.builder.copy;
 
+import com.alex.test.village.villagers.builder.project.BuildingNames;
+import net.minecraft.network.chat.Component;
+import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.block.ZalithPianoBlock;
 import com.alex.test.village.VillageManager;
@@ -7,25 +10,36 @@ import com.alex.test.village.building.Building;
 import com.alex.test.village.building.MineBuilding;
 import com.alex.test.village.building.WatchtowerBuilding;
 import com.alex.test.village.building.RoomScanner;
+import com.alex.test.village.villagers.builder.blueprint.BlueprintException;
+import com.alex.test.village.villagers.builder.blueprint.BlueprintKind;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintLimits;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintReader;
+import com.alex.test.village.villagers.builder.blueprint.SmallWater;
+import com.alex.test.village.villagers.builder.project.BuildItems;
+import com.alex.test.village.villagers.builder.project.BuildOrders;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
@@ -34,12 +48,16 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongPredicate;
+import java.util.function.Predicate;
 
 /**
  * Copies a building of the village into a vanilla structure file (the bytes of a
@@ -63,7 +81,8 @@ import java.util.UUID;
  * The player can grow or shrink each side of the box ({@code grow}): a grown side takes
  * every block in the new rows (ground included), a shrunk side cuts the building off.
  *
- * <p>Entities are never copied: item frames would duplicate job tokens.
+ * <p>Of all that is no block only armour stands come along, bare, as a list of places
+ * ({@link BlueprintKind#stands}): a Barracks is none without. Item frames would duplicate job tokens.
  */
 public final class BuildingCopier {
     private BuildingCopier() {}
@@ -80,10 +99,10 @@ public final class BuildingCopier {
      * {@code grow} is what was applied after clamping. {@code cut}: one short line on what kept
      * part of the building out of the copy, "" when nothing did.
      */
-    public record Result(@Nullable String error, BlockPos origin, int sizeX, int sizeY, int sizeZ, int blocks,
-                         String cut, boolean noFloor, String label, int[] grow, byte[] bytes) {
-        static Result failed(String error) {
-            return new Result(error, BlockPos.ZERO, 0, 0, 0, 0, "", false, "", new int[SIDES], new byte[0]);
+    public record Result(@Nullable Component error, BlockPos origin, int sizeX, int sizeY, int sizeZ, int blocks,
+                         Component cut, boolean noFloor, String label, int[] grow, byte[] bytes) {
+        static Result failed(Component error) {
+            return new Result(error, BlockPos.ZERO, 0, 0, 0, 0, Component.empty(), false, "", new int[SIDES], new byte[0]);
         }
     }
 
@@ -99,13 +118,15 @@ public final class BuildingCopier {
         if (result.error() != null) {
             DynamicVillages.LOGGER.debug("BUILDER copy of {} failed after {} ms: {}",
                     buildingId != null ? "building " + buildingId : "the click at " + (pick == null ? "nothing" : pick.toShortString()),
-                    (System.nanoTime() - started) / 1_000_000, result.error());
+                    (System.nanoTime() - started) / 1_000_000, result.error().getString());
         }
         return result;
     }
 
     /** The answer when the player picks one of the buildings that are never copied. */
-    public static final String NOT_COPYABLE = "Mines, watchtowers and guard posts can't be copied.";
+    private static Component notCopyable() {
+        return Tr.c("chat.dynamicvillages.builder.copy_never", "Mines, watchtowers and guard posts can't be copied.");
+    }
 
     /** Mines and watchtowers are never copied (user 10-23); guard posts are no buildings, see {@link #copyBuilding}. */
     public static boolean copyable(String buildingClassName) {
@@ -120,10 +141,10 @@ public final class BuildingCopier {
             for (Building b : village.getBuildings()) {
                 if (buildingId.equals(b.getItemFrameId())) building = b;
             }
-            if (building == null) return Result.failed("That building is gone. Pick another one.");
-            if (!copyable(building.getClass().getSimpleName())) return Result.failed(NOT_COPYABLE);
+            if (building == null) return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_gone", "That building is gone. Pick another one."));
+            if (!copyable(building.getClass().getSimpleName())) return Result.failed(notCopyable());
         }
-        if (building == null && pick == null) return Result.failed("Pick a building first.");
+        if (building == null && pick == null) return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_pick", "Pick a building first."));
 
         // A click inside a registered building copies that building, with its name and rooms.
         BlockPos seed = null;
@@ -132,16 +153,14 @@ public final class BuildingCopier {
             BuildingShapeScanner finder = new BuildingShapeScanner(level, area(level, village, null, pick, false, null));
             seed = finder.findSeed(pick.getX(), pick.getY(), pick.getZ());
             if (seed == null) {
-                return Result.failed("That looks like natural ground. Click a wall or a roof.");
+                return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_natural", "That looks like natural ground. Click a wall or a roof."));
             }
-            for (Building b : village.getBuildings()) {
-                if (BuildingShapeScanner.Area.inBox(roofBox(b), seed.getX(), seed.getY(), seed.getZ())) building = b;
-            }
-            if (building != null && !copyable(building.getClass().getSimpleName())) return Result.failed(NOT_COPYABLE);
+            building = clicked(village, seed);
+            if (building != null && !copyable(building.getClass().getSimpleName())) return Result.failed(notCopyable());
             // A guard post is a token in a frame, not a building: a click on (or right by) one copies nothing.
             if (building == null && com.alex.test.village.villagers.guard.behavior.GuardPostRegistry.get(level)
                     .nearestPostDistanceSqr(level, village, seed) <= 4) {
-                return Result.failed(NOT_COPYABLE);
+                return Result.failed(notCopyable());
             }
         }
 
@@ -190,7 +209,7 @@ public final class BuildingCopier {
         if (seed != null && !byFloor) seeds.add(seed);
         BuildingShapeScanner.Shape shape = scanner.scan(seeds, frame);
         if (shape.isEmpty()) {
-            return Result.failed("No building blocks were found there. Click a wall or a roof.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_nothing", "No building blocks were found there. Click a wall or a roof."));
         }
 
         int[] g = clampGrow(shape, grow);
@@ -199,6 +218,17 @@ public final class BuildingCopier {
         int z0 = shape.minZ - g[4], z1 = shape.maxZ + g[5];
         int sx = x1 - x0 + 1, sy = y1 - y0 + 1, sz = z1 - z0 + 1;
         BitSet outside = outsideAir(shape);
+        LongPredicate built = at -> shape.blocks.contains(at) || shape.plants.contains(at);
+        Taken taken = (x, y, z, state) -> {
+            if (built.test(BlockPos.asLong(x, y, z))) return true;
+            // Closed in by the walls, or a room the building knows: part of the inside.
+            if (x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY && z >= shape.minZ && z <= shape.maxZ) {
+                return !outside.get(shapeIndex(shape, x, y, z)) || roomAir.contains(BlockPos.asLong(x, y, z));
+            }
+            // A row the player added: every block in it, but no air, water or other buildings.
+            return !state.isAir() && !(state.getBlock() instanceof LiquidBlock) && area.allows(x, y, z);
+        };
+        BitSet water = water(x0, y0, z0, sx, sy, sz, scanner::state, taken);
 
         Map<BlockState, Integer> palette = new HashMap<>();
         ListTag paletteTag = new ListTag();
@@ -213,21 +243,11 @@ public final class BuildingCopier {
                     // The piano and its bench are never copied: several blocks placed as one, which the
                     // Builder cannot place (ZalithPianoBlock.isPianoOrBench).
                     if (ZalithPianoBlock.isPianoOrBench(state)) state = Blocks.AIR.defaultBlockState();
-                    boolean inShapeBox = x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY
-                            && z >= shape.minZ && z <= shape.maxZ;
-                    boolean take;
-                    if (shape.contains(x, y, z)) {
-                        take = true;
-                    } else if (inShapeBox) {
-                        // Closed in by the walls, or a room the building knows: part of the inside.
-                        take = !outside.get(shapeIndex(shape, x, y, z)) || roomAir.contains(BlockPos.asLong(x, y, z));
-                    } else {
-                        // A row the player added: every block in it, but no air, water or other buildings.
-                        take = !state.isAir() && !(state.getBlock() instanceof LiquidBlock) && area.allows(x, y, z);
-                    }
-                    if (!take) continue;
+                    if (!taken.test(x, y, z, state) && !water.get(((y - y0) * sz + z - z0) * sx + x - x0)) continue;
+                    long at = BlockPos.asLong(x, y, z);
+                    if (shape.plants.contains(at)) state = WallPlants.trimmed(state, at, built, scanner::state);
                     if (++count > BlueprintLimits.MAX_NON_VOID) {
-                        return Result.failed("This copy has too many blocks. Make the box smaller.");
+                        return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_many", "This copy has too many blocks. Make the box smaller."));
                     }
                     Integer index = palette.get(state);
                     if (index == null) {
@@ -253,9 +273,9 @@ public final class BuildingCopier {
                 }
             }
         }
-        if (count == 0) return Result.failed("Nothing is left in the box. Make it bigger.");
+        if (count == 0) return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_empty", "Nothing is left in the box. Make it bigger."));
         if (paletteTag.size() > BlueprintLimits.MAX_PALETTE) {
-            return Result.failed("This copy uses too many different blocks. Make the box smaller.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_kinds", "This copy uses too many different blocks. Make the box smaller."));
         }
 
         String label = building != null ? building.getDisplayName() : "Building";
@@ -264,7 +284,12 @@ public final class BuildingCopier {
         root.put("palette", paletteTag);
         root.put("entities", new ListTag());
         root.put("size", ints(sx, sy, sz));
-        root.put(INFO_TAG, info(building, label, x0, y0, z0, sy));
+        int floor = building != null ? building.getDoorPos().getY() - 1
+                : CopyGround.around(scanner::state, built, x0, y0, z0, x1, y1, z1, doors(shape, scanner));
+        CompoundTag info = info(building, label, x0, y0, z0, sy, floor);
+        BlueprintKind.writeStands(info, stands(level, new BlockPos(x0, y0, z0), new BlockPos(x1, y1, z1),
+                at -> taken.test(at.getX(), at.getY(), at.getZ(), level.getBlockState(at))));
+        root.put(INFO_TAG, info);
         NbtUtils.addCurrentDataVersion(root);
 
         byte[] bytes;
@@ -273,20 +298,58 @@ public final class BuildingCopier {
             NbtIo.writeCompressed(root, out);
             bytes = out.toByteArray();
         } catch (IOException e) {
-            return Result.failed("The copy could not be packed.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_not_packed", "The copy could not be packed."));
         }
         if (bytes.length > BlueprintLimits.MAX_FILE_BYTES) {
-            return Result.failed("This copy is too big to save. Make the box smaller.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_too_big", "This copy is too big to save. Make the box smaller."));
         }
-        String cut = withLine(cutLine(shape, area, building != null), CopyLand.untrustedLine(land));
+        if (tooMuch(bytes, count)) return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_many", "This copy has too many blocks. Make the box smaller."));
+        Component cut = withLine(withLine(cutLine(shape, area, building != null), CopyLand.untrustedLine(land)),
+                leftLine(shape, scanner, new BlockPos(x0, y0, z0), new BlockPos(x1, y1, z1), taken));
         DynamicVillages.LOGGER.debug("BUILDER copy of {}: {} blocks in {}x{}x{}, {} KB, {} ms{}{}", label, count,
                 sx, sy, sz, bytes.length / 1024, (System.nanoTime() - started) / 1_000_000, cutCounts(shape, area),
                 CopyLand.summary(land));
         return new Result(null, new BlockPos(x0, y0, z0), sx, sy, sz, count, cut, noFloor, label, g, bytes);
     }
 
+    /**
+     * The building a click was meant for. Several can have it in their box, whose roof is looked for far up: flats above
+     * each other. Then it is the one with the highest floor under the click right there. Null: none has it.
+     */
+    @Nullable
+    private static Building clicked(VillageManager village, BlockPos seed) {
+        Building best = null;
+        int highest = Integer.MIN_VALUE;
+        for (Building building : village.getBuildings()) {
+            if (!BuildingShapeScanner.Area.inBox(roofBox(building), seed.getX(), seed.getY(), seed.getZ())) continue;
+            int floor = Integer.MIN_VALUE;
+            for (BlockPos tile : building.getNavMeshBlocks()) {
+                // One to the side: a click on its wall. One up: a click on the floor itself.
+                if (tile.getY() > floor && tile.getY() <= seed.getY() + 1 && Math.abs(tile.getX() - seed.getX()) <= 1
+                        && Math.abs(tile.getZ() - seed.getZ()) <= 1) floor = tile.getY();
+            }
+            if (floor < highest) continue;
+            best = building;
+            highest = floor;
+        }
+        return best;
+    }
+
+    /** The lower halves of the doors in the copy. */
+    private static List<BlockPos> doors(BuildingShapeScanner.Shape shape, BuildingShapeScanner scanner) {
+        List<BlockPos> doors = new ArrayList<>();
+        for (long at : shape.blocks) {
+            BlockPos pos = BlockPos.of(at);
+            BlockState state = scanner.state(pos.getX(), pos.getY(), pos.getZ());
+            if (state != null && state.getBlock() instanceof DoorBlock
+                    && state.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER) doors.add(pos);
+        }
+        return doors;
+    }
+
     /** Fewest blocks of one kind of cut worth telling the player about: a lone lantern past the reach is not. */
     private static final int MIN_CUT = 3;
+    /** For the log. */
     private static final String[] CUT_SIDES = {"West", "East", "North", "South"};
 
     /**
@@ -314,13 +377,12 @@ public final class BuildingCopier {
      * telling did: a cap first, else the biggest group of blocks kept out. {@code known}: a registered
      * building, whose limits are measured from its rooms (a clicked one's from the click).
      */
-    private static String cutLine(BuildingShapeScanner.Shape shape, BuildingShapeScanner.Area area, boolean known) {
+    private static Component cutLine(BuildingShapeScanner.Shape shape, BuildingShapeScanner.Area area, boolean known) {
         if (shape.cap == BuildingShapeScanner.Shape.BLOCK_CAP) {
-            return String.format(Locale.ROOT, "Hit the %,d block limit: part may be missing.",
-                    BuildingShapeScanner.MAX_BLOCKS);
+            return Tr.c("chat.dynamicvillages.builder.cut_blocks", "Hit the %s block limit: part may be missing.", String.format(Locale.ROOT, "%,d", BuildingShapeScanner.MAX_BLOCKS));
         }
         if (shape.cap == BuildingShapeScanner.Shape.SIDE_CAP) {
-            return "Hit the " + BuildingShapeScanner.MAX_SIDE + " block side limit: part may be missing.";
+            return Tr.c("chat.dynamicvillages.builder.cut_side", "Hit the %s block side limit: part may be missing.", BuildingShapeScanner.MAX_SIDE);
         }
         int best = -1, most = MIN_CUT - 1;
         for (Int2IntMap.Entry group : cutGroups(shape).int2IntEntrySet()) {
@@ -329,24 +391,62 @@ public final class BuildingCopier {
                 most = group.getIntValue();
             }
         }
-        if (best < 0) return "";
+        if (best < 0) return Component.empty();
         int why = best / 8, side = best % 8;
-        String from = known ? "the rooms" : "where you clicked";
+        // Far is measured from the rooms of a building the village knows, else from the click.
         return switch (why) {
-            case BuildingShapeScanner.Area.FAR -> CUT_SIDES[side] + " part left out: too far from " + from + ".";
-            case BuildingShapeScanner.Area.BORDER -> CUT_SIDES[side] + " part left out: past the village border.";
-            case BuildingShapeScanner.Area.ABOVE -> "Top cut off: too high above " + from + ".";
-            case BuildingShapeScanner.Area.BELOW -> "Bottom cut off: too deep under " + from + ".";
-            default -> "Left out where the " + area.otherNames().get(why - BuildingShapeScanner.Area.OTHER) + " starts.";
+            case BuildingShapeScanner.Area.FAR -> switch (side) {
+                case 0 -> known ? Tr.c("chat.dynamicvillages.builder.cut_west", "West part left out: too far from the rooms.") : Tr.c("chat.dynamicvillages.builder.cut_west_click", "West part left out: too far from where you clicked.");
+                case 1 -> known ? Tr.c("chat.dynamicvillages.builder.cut_east", "East part left out: too far from the rooms.") : Tr.c("chat.dynamicvillages.builder.cut_east_click", "East part left out: too far from where you clicked.");
+                case 2 -> known ? Tr.c("chat.dynamicvillages.builder.cut_north", "North part left out: too far from the rooms.") : Tr.c("chat.dynamicvillages.builder.cut_north_click", "North part left out: too far from where you clicked.");
+                default -> known ? Tr.c("chat.dynamicvillages.builder.cut_south", "South part left out: too far from the rooms.") : Tr.c("chat.dynamicvillages.builder.cut_south_click", "South part left out: too far from where you clicked.");
+            };
+            case BuildingShapeScanner.Area.BORDER -> switch (side) {
+                case 0 -> Tr.c("chat.dynamicvillages.builder.cut_west_border", "West part left out: past the village border.");
+                case 1 -> Tr.c("chat.dynamicvillages.builder.cut_east_border", "East part left out: past the village border.");
+                case 2 -> Tr.c("chat.dynamicvillages.builder.cut_north_border", "North part left out: past the village border.");
+                default -> Tr.c("chat.dynamicvillages.builder.cut_south_border", "South part left out: past the village border.");
+            };
+            case BuildingShapeScanner.Area.ABOVE -> known ? Tr.c("chat.dynamicvillages.builder.cut_top", "Top cut off: too high above the rooms.")
+                    : Tr.c("chat.dynamicvillages.builder.cut_top_click", "Top cut off: too high above where you clicked.");
+            case BuildingShapeScanner.Area.BELOW -> known ? Tr.c("chat.dynamicvillages.builder.cut_bottom", "Bottom cut off: too deep under the rooms.")
+                    : Tr.c("chat.dynamicvillages.builder.cut_bottom_click", "Bottom cut off: too deep under where you clicked.");
+            default -> Tr.c("chat.dynamicvillages.builder.cut_other", "Left out where the %s starts.", BuildingNames.of(area.otherNames().get(why - BuildingShapeScanner.Area.OTHER)));
         };
     }
 
-    /** The player's line plus one more, kept within the 256 characters the desk sends; the first wins. */
-    private static String withLine(String line, String more) {
-        if (more.isEmpty()) return line;
-        if (line.isEmpty()) return more;
-        String both = line + " " + more;
-        return both.length() <= 256 ? both : line;
+    /**
+     * "Left outside: 12 Oak Planks and 3 Stone Stairs.": the steps and decks that count as ground, but for those a side made
+     * bigger took along. Null when there are none.
+     */
+    @Nullable
+    private static Component leftLine(BuildingShapeScanner.Shape shape, BuildingShapeScanner scanner, BlockPos low, BlockPos high,
+                                      Taken taken) {
+        Map<Item, Integer> left = new LinkedHashMap<>();
+        boolean allBeside = true;
+        for (long at : scanner.leftOutside(shape)) {
+            int x = BlockPos.getX(at), y = BlockPos.getY(at), z = BlockPos.getZ(at);
+            BlockState state = scanner.state(x, y, z);
+            if (state == null) continue;
+            boolean inBox = x >= low.getX() && x <= high.getX() && y >= low.getY() && y <= high.getY() && z >= low.getZ() && z <= high.getZ();
+            if (inBox && taken.test(x, y, z, state)) continue;
+            allBeside &= !inBox;
+            Item item = state.getBlock().asItem();
+            if (item != Items.AIR) left.merge(item, 1, Integer::sum);
+        }
+        if (left.isEmpty()) return null;
+        Component list = BuildOrders.listed(left);
+        // What lies in a corner of the copy's own box can't be had by making a side bigger.
+        return allBeside ? Tr.c("chat.dynamicvillages.builder.left_outside", "Left outside: %s. Make the copy bigger on that side to take them along.", list)
+                : Tr.c("chat.dynamicvillages.builder.left_outside_only", "Left outside: %s.", list);
+    }
+
+    /** The player's line plus one more, kept short enough to read (256 characters); the first wins. */
+    private static Component withLine(Component line, @Nullable Component more) {
+        if (more == null) return line;
+        String first = line.getString();
+        if (first.isEmpty()) return more;
+        return first.length() + 1 + more.getString().length() <= 256 ? Component.empty().append(line).append(" ").append(more) : line;
     }
 
     /** Every cut for the log, like " (left out: far East 12, in Storage Room 4)"; "" when none. */
@@ -368,6 +468,20 @@ public final class BuildingCopier {
         return parts.isEmpty() ? "" : " (left out: " + String.join(", ", parts) + ")";
     }
 
+    /**
+     * A copy has a small tag for each block: a big one unpacks to more than a file may hold, so it could be saved but never
+     * read again. Only a big one is tried.
+     */
+    private static boolean tooMuch(byte[] bytes, int count) {
+        if (count < 50_000) return false;
+        try {
+            BlueprintReader.readNbt(bytes);
+            return false;
+        } catch (BlueprintException e) {
+            return true;
+        }
+    }
+
     /** A box copy is at most this many blocks each way. */
     public static final int MAX_BOX_AXIS = 48;
 
@@ -380,22 +494,22 @@ public final class BuildingCopier {
         int x0 = Math.min(a.getX(), b.getX()) - g[0], x1 = Math.max(a.getX(), b.getX()) + g[1];
         int y0 = Math.min(a.getY(), b.getY()) - g[2], y1 = Math.max(a.getY(), b.getY()) + g[3];
         int z0 = Math.min(a.getZ(), b.getZ()) - g[4], z1 = Math.max(a.getZ(), b.getZ()) + g[5];
-        if (x1 < x0 || y1 < y0 || z1 < z0) return Result.failed("The box is too small.");
+        if (x1 < x0 || y1 < y0 || z1 < z0) return Result.failed(Tr.c("chat.dynamicvillages.builder.box_small", "The box is too small."));
         int sx = x1 - x0 + 1, sy = y1 - y0 + 1, sz = z1 - z0 + 1;
         if (sx > MAX_BOX_AXIS || sy > MAX_BOX_AXIS || sz > MAX_BOX_AXIS) {
-            return Result.failed("The box is too big: at most " + MAX_BOX_AXIS + " blocks each way.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.box_big", "The box is too big: at most %s blocks each way.", MAX_BOX_AXIS));
         }
         if (y0 < level.getMinBuildHeight() || y1 >= level.getMaxBuildHeight()) {
-            return Result.failed("The box goes out of the world.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.box_world", "The box goes out of the world."));
         }
         AABB border = village.borderBounds();
         if (border == null || x0 < Math.floor(border.minX) || x1 > Math.floor(border.maxX)
                 || z0 < Math.floor(border.minZ) || z1 > Math.floor(border.maxZ)) {
-            return Result.failed("The box must stay inside the village border.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.box_border", "The box must stay inside the village border."));
         }
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
             for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
-                if (!level.hasChunk(cx, cz)) return Result.failed("Part of the box is not loaded. Go closer.");
+                if (!level.hasChunk(cx, cz)) return Result.failed(Tr.c("chat.dynamicvillages.builder.box_not_loaded", "Part of the box is not loaded. Go closer."));
             }
         }
         Map<BlockState, Integer> palette = new HashMap<>();
@@ -403,11 +517,13 @@ public final class BuildingCopier {
         ListTag blocks = new ListTag();
         int count = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        BitSet water = water(x0, y0, z0, sx, sy, sz, (x, y, z) -> level.getBlockState(pos.set(x, y, z)),
+                (x, y, z, state) -> !(state.getBlock() instanceof LiquidBlock));
         for (int y = y0; y <= y1; y++) {
             for (int z = z0; z <= z1; z++) {
                 for (int x = x0; x <= x1; x++) {
                     BlockState state = level.getBlockState(pos.set(x, y, z));
-                    if (state.getBlock() instanceof LiquidBlock) continue;
+                    if (state.getBlock() instanceof LiquidBlock && !water.get(((y - y0) * sz + z - z0) * sx + x - x0)) continue;
                     if (ZalithPianoBlock.isPianoOrBench(state)) state = Blocks.AIR.defaultBlockState();
                     count++;
                     Integer index = palette.get(state);
@@ -435,14 +551,18 @@ public final class BuildingCopier {
             }
         }
         if (paletteTag.size() > BlueprintLimits.MAX_PALETTE) {
-            return Result.failed("This box uses too many different blocks. Make it smaller.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.box_kinds", "This box uses too many different blocks. Make it smaller."));
         }
         CompoundTag root = new CompoundTag();
         root.put("blocks", blocks);
         root.put("palette", paletteTag);
         root.put("entities", new ListTag());
         root.put("size", ints(sx, sy, sz));
-        root.put(INFO_TAG, info(null, "Box", x0, y0, z0, sy));
+        int ground = CopyGround.around((x, y, z) -> level.isLoaded(pos.set(x, y, z)) ? level.getBlockState(pos) : null,
+                at -> false, x0, y0, z0, x1, y1, z1, List.of());
+        CompoundTag info = info(null, "Box", x0, y0, z0, sy, ground);
+        BlueprintKind.writeStands(info, stands(level, new BlockPos(x0, y0, z0), new BlockPos(x1, y1, z1), at -> true));
+        root.put(INFO_TAG, info);
         NbtUtils.addCurrentDataVersion(root);
         byte[] bytes;
         try {
@@ -450,12 +570,13 @@ public final class BuildingCopier {
             NbtIo.writeCompressed(root, out);
             bytes = out.toByteArray();
         } catch (IOException e) {
-            return Result.failed("The copy could not be packed.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_not_packed", "The copy could not be packed."));
         }
         if (bytes.length > BlueprintLimits.MAX_FILE_BYTES) {
-            return Result.failed("This copy is too big to save. Make the box smaller.");
+            return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_too_big", "This copy is too big to save. Make the box smaller."));
         }
-        return new Result(null, new BlockPos(x0, y0, z0), sx, sy, sz, count, "", false, "Box", g, bytes);
+        if (tooMuch(bytes, count)) return Result.failed(Tr.c("chat.dynamicvillages.builder.copy_many", "This copy has too many blocks. Make the box smaller."));
+        return new Result(null, new BlockPos(x0, y0, z0), sx, sy, sz, count, Component.empty(), false, "Box", g, bytes);
     }
 
     /**
@@ -493,8 +614,10 @@ public final class BuildingCopier {
         }
         List<int[]> others = new ArrayList<>();
         List<String> names = new ArrayList<>();
+        List<Building> fenced = new ArrayList<>();
         for (Building b : village.getBuildings()) {
             if (fenceOthers && b != building) {
+                fenced.add(b);
                 others.add(roofBox(b));
                 names.add(b.getDisplayName());
             }
@@ -505,7 +628,43 @@ public final class BuildingCopier {
                 tiles == null ? null : near(tiles, minX, minZ, maxX, maxZ, OWN_REACH), borderBox,
                 // The tiles and the walls around them, corners too.
                 byFloor ? near(tiles, minX, minZ, maxX, maxZ, 1) : null,
-                byFloor ? building.getDoorPos().getY() - 1 : Integer.MIN_VALUE);
+                byFloor ? building.getDoorPos().getY() - 1 : Integer.MIN_VALUE,
+                byFloor ? stacked(building, tiles, fenced, near(tiles, minX, minZ, maxX, maxZ, EAVES)) : null);
+    }
+
+    /** How far past its rooms an upper flat's roof may reach over the lower one. */
+    private static final int EAVES = 2;
+
+    /** Which of the others have rooms right over or under this building's; null when none has. */
+    @Nullable
+    private static BuildingShapeScanner.Area.Stacked stacked(Building building, Set<BlockPos> tiles, List<Building> others,
+                                                             @Nullable boolean[] rooms) {
+        LongOpenHashSet columns = new LongOpenHashSet();
+        int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
+        for (BlockPos tile : tiles) {
+            columns.add(BlockPos.asLong(tile.getX(), 0, tile.getZ()));
+            low = Math.min(low, tile.getY());
+            high = Math.max(high, tile.getY());
+        }
+        int[] from = new int[others.size()];
+        boolean[] over = new boolean[others.size()];
+        boolean any = false;
+        for (int i = 0; i < from.length; i++) {
+            from[i] = Integer.MAX_VALUE;
+            boolean shares = false;
+            int otherLow = Integer.MAX_VALUE, otherHigh = Integer.MIN_VALUE;
+            for (BlockPos tile : others.get(i).getNavMeshBlocks()) {
+                shares |= columns.contains(BlockPos.asLong(tile.getX(), 0, tile.getZ()));
+                otherLow = Math.min(otherLow, tile.getY());
+                otherHigh = Math.max(otherHigh, tile.getY());
+            }
+            if (!shares) continue;
+            if (otherHigh < low) from[i] = low - 1;
+            else if (otherLow > high) over[i] = true;
+            else continue;
+            any = true;
+        }
+        return any && rooms != null ? new BuildingShapeScanner.Area.Stacked(from, over, rooms) : null;
     }
 
     /**
@@ -571,6 +730,47 @@ public final class BuildingCopier {
         }
     }
 
+
+    /** Whether this block belongs to the copy, water aside. */
+    private interface Taken {
+        boolean test(int x, int y, int z, BlockState state);
+    }
+
+    /**
+     * Water that comes along though no wall is around it from all sides: a well, a fountain, the holes in a field. Closed in
+     * by blocks of the copy, and no more than the Builder pours ({@link SmallWater}); a lake at the door stays out. What runs
+     * right beside it comes too: without that the copy would call the place open, and he would not dare to pour.
+     */
+    private static BitSet water(int x0, int y0, int z0, int sx, int sy, int sz, CopyGround.Cells cells, Taken taken) {
+        BitSet still = new BitSet(), running = new BitSet(), floor = new BitSet(), open = new BitSet();
+        for (int i = 0, y = 0; y < sy; y++) {
+            for (int z = 0; z < sz; z++) {
+                for (int x = 0; x < sx; x++, i++) {
+                    BlockState state = cells.at(x0 + x, y0 + y, z0 + z);
+                    if (state == null) open.set(i);
+                    else if (BuildItems.isWater(state)) still.set(i);
+                    else if (state.is(Blocks.WATER)) running.set(i);
+                    else {
+                        // The land holds it from below, but not from the side: there it would take any pond along.
+                        if (state.isSolid()) floor.set(i);
+                        if (!taken.test(x0 + x, y0 + y, z0 + z, state)) open.set(i);
+                    }
+                }
+            }
+        }
+        if (still.isEmpty()) return still;
+        SmallWater.Found found = SmallWater.find(sx, sy, sz, still, floor, open, true);
+        BitSet out = found.pour();
+        out.or(found.comes());
+        BitSet beside = new BitSet();
+        for (int i = out.nextSetBit(0); i >= 0; i = out.nextSetBit(i + 1)) {
+            // Never past the edge: water there was left out.
+            for (int next : new int[] {i - 1, i + 1, i - sx, i + sx, i - sx * sz}) if (next >= 0 && running.get(next)) beside.set(next);
+        }
+        out.or(beside);
+        return out;
+    }
+
     /**
      * Cells of the shape's box that open air from the box's edge reaches, walking through
      * anything that is not the building (6 ways, so a gap at a corner does not count as open).
@@ -616,9 +816,10 @@ public final class BuildingCopier {
 
     /**
      * The extra tag: what the building was, and where its door and token frame were, in box coordinates.
-     * {@code floor} is the row of the floor under the door, so a placed copy can stand that floor on the ground.
+     * {@code floor} is the height of the floor under the door, or of the land around a copy without a known one: its row
+     * is saved, so a placed copy can stand that row level with the ground.
      */
-    private static CompoundTag info(@Nullable Building building, String label, int x0, int y0, int z0, int sizeY) {
+    private static CompoundTag info(@Nullable Building building, String label, int x0, int y0, int z0, int sizeY, int floor) {
         CompoundTag info = new CompoundTag();
         info.putString("kind", "copy");
         info.putString("name", label);
@@ -629,10 +830,23 @@ public final class BuildingCopier {
             info.putString("inside", building.getInteriorDirection().getName());
             BlockPos frame = building.getItemFramePos();
             info.put("token", ints(frame.getX() - x0, frame.getY() - y0, frame.getZ() - z0));
-            int floorRow = door.getY() - 1 - y0;
-            if (floorRow >= 0 && floorRow < sizeY) info.putInt(BlueprintReader.FLOOR_KEY, floorRow);
         }
+        if (floor >= y0 && floor < y0 + sizeY) info.putInt(BlueprintReader.FLOOR_KEY, floor - y0);
         return info;
+    }
+
+    /** The armour stands from {@code low} to {@code high} whose cell the copy takes; those only a command can make are left out. */
+    private static List<BlueprintKind.Stand> stands(ServerLevel level, BlockPos low, BlockPos high, Predicate<BlockPos> takes) {
+        List<BlueprintKind.Stand> out = new ArrayList<>();
+        for (ArmorStand stand : level.getEntitiesOfClass(ArmorStand.class, AABB.encapsulatingFullBlocks(low, high),
+                stand -> stand.isAlive() && !stand.isMarker() && !stand.isInvisible())) {
+            BlockPos at = stand.blockPosition(), cell = at.subtract(low);
+            if (cell.getX() < 0 || cell.getY() < 0 || cell.getZ() < 0 || at.getX() > high.getX() || at.getY() > high.getY()
+                    || at.getZ() > high.getZ() || BlueprintKind.standsAt(level.getBlockState(at)) < 0 || !takes.test(at)) continue;
+            out.add(new BlueprintKind.Stand(cell, stand.getDirection()));
+        }
+        out.sort(Comparator.comparing(BlueprintKind.Stand::at, Vec3i::compareTo));
+        return out;
     }
 
     private static ListTag ints(int a, int b, int c) {

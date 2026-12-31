@@ -77,11 +77,11 @@ public final class SchoolRoomScreen extends WorkRoomScreen<SchoolRoomMenu> {
     @Override Item token() { return ModItems.SCHOOL.get(); }
     @Override Item jobToken() { return VillagerJobManager.tokenItem(Profession.TEACHER); }
     @Override String placeName() { return Tr.s("screen.dynamicvillages.school.key.free", "Free place"); }
-    @Override String noSlips() { return ""; }
+    @Override String slipTitle() { return Tr.s("screen.dynamicvillages.school.slips", "Today"); }
 
     @Override void drawWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
         // The blackboard ends above the frame of the room, which is two wide.
-        WorkRoomLook.boardedWall(graphics, x, y, width, height, headH, viewRight() + 2, y + headH + 31);
+        WorkRoomLook.boardedWall(graphics, x, y, width, height, headH);
     }
 
     @Override List<Key> keys() {
@@ -331,9 +331,6 @@ public final class SchoolRoomScreen extends WorkRoomScreen<SchoolRoomMenu> {
                     !now ? 0 : on ? WorkRoomLook.SLIP_NOW : WorkRoomLook.SLIP_SAVING,
                     now ? (time - hour.start()) / (double) (hour.end() - hour.start()) : 1, false, past, words, List.of()));
         }
-        // A small window has no room for the whole day: what is over makes way.
-        int fit = Math.max(1, (viewRight() - leftPos - 10) / WorkRoomLook.SLIP_STEP);
-        while (slips.size() > fit && slips.get(0).past()) slips.remove(0);
         return slips;
     }
 

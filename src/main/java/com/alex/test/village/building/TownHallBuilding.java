@@ -53,6 +53,9 @@ public final class TownHallBuilding extends Building {
     }
 
 
+    /** Whether somebody in the room can get into this bed, by the rule its beds are found by. */
+    public boolean canGetInto(ServerLevel level, BlockPos headPos) { return isBedAccessibleFromRoom(level, headPos); }
+
     private boolean isBedAccessibleFromRoom(ServerLevel level, BlockPos headPos) {
         if (isFunctionalBlockAccessibleFromRoom(headPos)) return true;
 

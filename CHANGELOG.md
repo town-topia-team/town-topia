@@ -1,6 +1,171 @@
 # TownTopia changelog
 
-Newest update first. Each section can be pasted as the CurseForge changelog for that upload.
+Newest update first. Each section tells what changed since the one below it.
+
+## 0.2.0
+
+Everything since 0.1.6. Raids are now one boss fight, golems have their own job and building, newcomers write to your
+village before they move in, and Clerics can save villagers who fall in a fight. Builders, Farmers, Cooks and
+Blacksmiths work a lot smarter, and everybody who walks in a village uses the same new pathfinding.
+
+### Before you update
+
+- **Back up your world.** The server and all players need the same version.
+- **Raids:** the Toller replaces warbands, hordes, riders and kidnappers. The raid setting at the Mayor and the server
+  setting firstRaidDays are gone. Operators, and anyone with cheats on, can stop him with /villager raids off. Without
+  cheats, set raidsEnabled to false in the config.
+- **Golems:** inside a village, only a Golem Sculptor can make and mend golems. Iron ingots, potions and Clerics no
+  longer heal them, and that includes the golems you already have. Set golemsNeedSculptor to false to keep the old way.
+- **Jobs and buildings:** 13 jobs and 11 buildings now arrive through the Village Board. Existing villages keep what
+  they have.
+- **Cook:** a Menu replaces the old number settings. Golden Apples start switched off there.
+
+### New
+
+**The Toller**
+- He comes every 10 to 15 days, once your village has six grown villagers. You hear a far bell from noon, and at dusk
+  he climbs out of the ground and marches in to his own music.
+- His bell makes villagers walk off to him. Hit it while it hangs low to stagger him and wake everyone, or hold right
+  click on one villager to wake only that one.
+- Two guards at a time attack him. The others fight the dead, who come along if you have many guards.
+- Beat him once and he comes back stronger: with a thief who goes for your storage, with more of the dead, and for
+  your village's own bell. From then on his hits make your ears ring, and you can't stop his next toll. A shield
+  protects you. Win and the next raid is harder, lose and it is easier.
+- Cure a cursed villager with a potion of Weakness and a golden apple. It takes two minutes.
+- You win emeralds, a golden apple, fame, a feast and his cracked bell for the Town Hall. Break his bell and you also
+  get the Hand Bell, which calls every defender to you.
+- Bad Omen brings him early.
+
+**Golems**
+- The Golem Sculptor builds iron, snow and copper golems in the Golem Workshop. A Druid or Mage wakes them.
+- **Iron golems** charge, slam, sweep and throw monsters. They fit through doors, pick a best friend, carry logs for
+  Lumberjacks and carry villagers who were struck down out of the fight.
+- **Snow golems** don't melt in a village. They sometimes freeze a monster, and they put out fires at buildings and
+  fields.
+- **Copper golems** bring new tools before the old ones break, take lunch to workers far from storage, collect goods
+  from Farmers, Lumberjacks and Miners, and tidy your storage. They turn green over time and need a scrape.
+- An iron golem can wear two of seven upgrades, such as an alarm bell, a tower shield or a seat for an Archer. The
+  biggest one, the Colossus, takes both places.
+- Blacksmiths, Enchanters, Clerics and Bards can help build a golem and give it something extra.
+- Delvers can dig up the five pieces of an ancient golem. About every ten days there are golem games.
+
+**Village Board**
+- Newcomers write you letters. Build what they ask for, keep a bed free and invite them, and they move in the next
+  day. Their job is then open for good, and most of them bring their building to the Mayor's shop. You can also pay
+  the Mayor to skip the wait.
+- Hire nomads and villagers without a job from the board, or hang a poster for the job you need.
+- Villages grow from Hamlet to Town to City, with a feast each time. The Mayor gives you the board for free.
+
+**Saving villagers**
+- A villager struck down by a monster now lies on the ground for up to 30 seconds, if a Cleric or a player is near
+  enough to help. This works once a day for each villager.
+- You can help them up with a golden apple cooked in the village or a healing potion from the Infirmary.
+- The new Infirmary has sick beds, and you can order potions there.
+
+**Also new**
+- Three dishes: Carrot Soup, Pork Stew and Glazed Carrots.
+- Farmers grow nether wart on soul sand, once you plant the first one.
+- The three merchants have their own sounds when they lay out and pack up their stall.
+- Add-ons can bring their own villager animations.
+
+### Reworked
+
+**Builder**
+- A missing block no longer stops the work. Builders carry on with the rest and tell you what is missing, or you press
+  "Build without these".
+- They smelt stone, glass and bricks and strip logs, on top of what they could already craft.
+- Ordered buildings show see-through in the world until they are built.
+- They fill the gap under houses on a slope, pour small ponds, and plant pots and crops.
+- Put the token in the order and they hang it by the door when they finish. That does not work for the Town Hall,
+  Mine, Ranch, Dig Site, Watchtower, Archery Range or Guard Post.
+- At the desk you can swap wood and colors, place rows of the same house, build one again or have it taken down.
+- They leave your changes to a finished house alone, and get faster and carry more with experience.
+- A copied building never copies what is inside chests and other containers.
+
+**Farmer**
+- Farmers remember what belongs on every spot, also for sugar cane, nether wart and cocoa. What you plant comes back,
+  and crops you clear away stay away.
+- They continue your pattern: rows, chessboards, borders, and melons and pumpkins with room for the fruit.
+- They notice new fields within seconds and fetch the right seeds.
+- They leave pens and houses on a field alone and make no farmland past the village border.
+
+**Cook**
+- Cooks make the dish your village needs most, several per trip, and never the one another Cook is already making.
+- The Menu shows what each dish is missing. Switch off what you don't want.
+
+**Cleric**
+- Clerics throw healing bottles that heal everyone close by, instead of an orb for one, and bandage the hurt. They
+  heal players too, unless you switch that off.
+- They brew the bottles themselves. Nether wart and melon make them stronger.
+
+**Blacksmith**
+- Blacksmiths make what is needed most first, save iron for big pieces and tell you what they are waiting for.
+- They mend worn enchanted gear and never melt a tool with a name.
+
+**Walking**
+- Villagers, golems, guards, visitors, the Night Peddler and raiders all find their way with the same pathfinding.
+- Ten ways of walking, and climbing ladders hand over hand.
+- Villagers step aside for you and for each other.
+
+**Windows**
+- Right click a building's token to see the room in 3D, who works there and what to improve. Every building except the
+  Guard Post has this now, all in one style.
+- The Mayor's window is bigger and its Overview simpler.
+- Storage is one window with Items, Chests and Orders. Click an item to see which chests hold it.
+
+**Diary**
+- The diary only tells what really happened. Villagers write about what you did for them, their family and friends, and
+  good and bad days. Ribbons mark the special days, and there are about 2,600 more lines.
+
+**Everyday life**
+- About 70 new greetings. Villagers get to know you, and react to rain and thunder.
+- New ways to stand, sit, eat and talk, and new moves for Farmers, Clerics and Delvers.
+- Villagers climb in and out of bed and sleep in different ways. Guards put their shield, sword and armor beside the
+  bed, others their tool or bow.
+- Library visitors read together and have more small moves.
+
+**Merchants**
+- The visiting merchant pays normal prices from the first visit, no longer double.
+- Outbid at his auction, you get the very emeralds you bid back, so village emeralds stay village emeralds.
+- He looks for a treasure map in the background, so buying one no longer freezes the server. If he finds nothing, you
+  get your emeralds back.
+- Selling a raid trophy to the Night Peddler no longer costs fame. A trophy in the Town Hall gives fame for as long as
+  it hangs there.
+
+### Quality of life
+
+- More FPS in full villages. Villagers behind walls are no longer drawn.
+- They move out of a crowded house by themselves when another one has room.
+- Hints only ask for things villagers really use.
+- Hiring a nomad follows the same rules as giving a villager a job.
+- Guards in armor from other mods show that armor's own look.
+- The Mayor's Book warns about a village without a storage room, Ranch pens that are too small, and a Tradesman who may
+  sell the food your village needs.
+- Handing over or giving up a village names every town that goes with it and asks for a second press.
+- Search boxes on the Themes and Projects tabs of the Builder's desk.
+- Miners scoop water and lava out of their way at the entrance.
+- Standing close to an Enchanter no longer blinds you. Your screen only goes dark if you watch one write, and you or
+  the server (enchanterDarkness) can turn that off.
+- New client settings: snoring, villagers noticing you, camera shots, camera shake, see-through buildings and the new
+  golem moves.
+- New server setting deletedVillageBackups: how many backups of deleted villages are kept.
+
+### Fixed
+
+- Leaving a world soon after opening it could hang at "Saving world".
+- Builders could shut themselves in, start over or wait for ever.
+- Mixed fields got scrambled, and villagers trampled farmland.
+- Orders closed before you had taken the goods.
+- Golems wandered off, or got stuck in water, ravines and doorways.
+- Auction bids could get lost when the merchant or the server was gone before the end.
+- The storage window counted only half of a double chest, and a new limit could flip back.
+- Deleting a village made the server wait for the backup, and restoring one flooded the chat.
+- Diary books of living villagers could be cleaned up.
+- Ore moved by a piston no longer counted as placed by a player.
+- Paths, bridges and wall walks were taken for tables, so villagers walked around them.
+- The Raiding Thief could carry your goods through a portal.
+- Eyes didn't close all the way, and glowed when a villager looked down.
+- Cuffs slid off the wrist, and skirts and trousers flickered at the knees.
 
 ## 0.1.6
 

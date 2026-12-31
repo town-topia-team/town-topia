@@ -32,6 +32,7 @@ import java.util.List;
  * <li>{@code walk}: he marches to the bell of the village you are in (or nearest to), eight beats of steps, four of tolling; again: he stops</li>
  * <li>{@code arrive [short]}: he climbs out of the ground ahead of you, with his fog; short: from the hood on, no camera shot</li>
  * <li>{@code raid [here]}: the whole of it: he rises outside the village (here: ahead of you) and marches on the bell; four CLANGs: he is beaten; half his way: he has won</li>
+ * <li>{@code raid natural}: now, but as when he comes by himself: as hard as this village has got to, and it counts as his visit</li>
  * <li>{@code raid step <n> [here]}: the same as one of a village's later raids: from step 2 on his bell tears off and act two follows</li>
  * <li>{@code act 1|2}: into that act at once; {@code tear [own]}: his bell tears off now, struck off or by his own hands</li>
  * <li>{@code wave}: the other toll now, the one that sends a ring over the ground</li>
@@ -72,6 +73,7 @@ public final class TollerCommands {
                         .then(Commands.literal("step").then(Commands.argument("step", IntegerArgumentType.integer(1, 9))
                                 .executes(ctx -> raid(ctx, false, IntegerArgumentType.getInteger(ctx, "step")))
                                 .then(Commands.literal("here").executes(ctx -> raid(ctx, true, IntegerArgumentType.getInteger(ctx, "step"))))))
+                        .then(Commands.literal("natural").executes(TollerCommands::natural))
                         .then(Commands.literal("how").executes(TollerCommands::how)))
                 .then(Commands.literal("call").executes(ctx -> call(ctx, null))
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(ctx -> call(ctx, StringArgumentType.getString(ctx, "name")))))
@@ -174,6 +176,18 @@ public final class TollerCommands {
             return TollerRaid.beginHere(level, village, toller, step) ? 1 : fail(ctx, "nothing in this village to walk to");
         }
         return TollerRaid.begin(level, village, step) != null ? 1 : fail(ctx, "no open ground outside with a way to this village's bell");
+    }
+
+    /** How hard he is, is the village's own; the rest goes the way of his own days ({@code TollerVisits.comesNow}). */
+    private static int natural(CommandContext<CommandSourceStack> ctx) {
+        ServerLevel level = ctx.getSource().getLevel();
+        VillageManager village = VillageManagerRegistry.get(level.getServer()).findVillageAt(level, BlockPos.containing(ctx.getSource().getPosition()));
+        if (village == null) return fail(ctx, "no village here: stand inside it");
+        var visits = village.raids().tollerVisits();
+        String problem = visits.comesNow(level);
+        if (problem != null) return fail(ctx, problem);
+        return say(ctx, "He is on his way: step " + visits.stepNow() + " of " + TollerSteps.LAST + " (" + visits.grownNow() + " grown villagers, "
+                + visits.calendar().wins() + " won and " + visits.calendar().losses() + " lost against him)");
     }
 
     private static int how(CommandContext<CommandSourceStack> ctx) {

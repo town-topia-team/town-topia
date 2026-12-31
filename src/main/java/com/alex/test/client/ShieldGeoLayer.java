@@ -42,7 +42,7 @@ import software.bernie.geckolib.renderer.layer.BlockAndItemGeoLayer;
 public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T> implements NpcGeoRenderer.PerBone {
 
     public static final String SHIELD_BONE = "shield";
-    private static final ItemStack SHIELD = new ItemStack(Items.SHIELD);
+    static final ItemStack SHIELD = new ItemStack(Items.SHIELD);
 
     /**
      * The vanilla shield, drawn with no display transform, has its face plate
@@ -53,6 +53,11 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
     private static final float PLATE_CENTRE_X = 0.5f;
     private static final float PLATE_CENTRE_Y = 0.5f;
     private static final float PLATE_CENTRE_Z = 0.5f - 1.5f / 16f;
+
+    /** From the middle of the shield's plate to the pose it is drawn with. */
+    static org.joml.Matrix4f plate(org.joml.Matrix4f middle) {
+        return middle.translate(PLATE_CENTRE_X, PLATE_CENTRE_Y, PLATE_CENTRE_Z);
+    }
 
     public ShieldGeoLayer(GeoRenderer<T> renderer) {
         super(renderer);
@@ -74,6 +79,10 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
         GeoBone lower = BentLimb.lowerOf(bone);
         GeoBone shieldBone = lower != null ? childNamed(lower, SHIELD_BONE) : null;
         if (shieldBone == null) return;
+        // On a ladder that arm has hold of a rung, also in a fight.
+        if (entity.climbState().holds()) return;
+        // Beside its bed (BedsideGearView).
+        if (entity.gearPlaced(com.alex.test.village.brain.BedsideGear.SHIELD)) return;
         // Lowered it goes with the sword: put away with it for a meal, a book, a wash, a nap.
         // Nor over a hand that is full: the cleric's bottle he drinks.
         // In a talk never, not even beside a sword he holds up for the other to see.
@@ -104,6 +113,7 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
         float scale = tune.scale();
         poseStack.scale(scale, scale, scale);
         poseStack.translate(PLATE_CENTRE_X, PLATE_CENTRE_Y, PLATE_CENTRE_Z);
+        BedsideGearView.shieldOnArm(entity, poseStack);
 
         if (!ReadyItem.render(entity, SHIELD, ItemDisplayContext.NONE, poseStack, bufferSource, packedLight,
                 OverlayTexture.NO_OVERLAY))

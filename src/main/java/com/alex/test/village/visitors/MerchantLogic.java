@@ -4,7 +4,6 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.entity.visitor.VisitorEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.building.Building;
@@ -28,8 +27,8 @@ import java.util.WeakHashMap;
  * square the merchant strolls around in, pausing between short walks.
  *
  * <p>Inside the village every walk runs on the villagers' own pathfinder
- * ({@link TravelerGraphWalk}), with its stuck recovery. Vanilla navigation is
- * only the fallback off the village map.
+ * ({@link TravelerGraphWalk}), with its stuck recovery; off the village map its
+ * own walk outside does it ({@code village/walk/OwnNavigation}).
  *
  * <p>Called from {@code VisitorEntity.tickTraveler} every tick. Trades live
  * in {@link MerchantTransactions}.
@@ -38,7 +37,7 @@ public final class MerchantLogic {
 
     private MerchantLogic() {}
 
-    /** Ticks between vanilla repath attempts while walking in off the village map. */
+    /** Ticks between tries for a new way while walking in off the village map. */
     private static final int REPATH_INTERVAL = 40;
     /**
      * Ticks spent walking in before the merchant settles for where it stands.
@@ -182,7 +181,7 @@ public final class MerchantLogic {
 
     /**
      * One tick of the walk to {@code target}: the villagers' pathfinder on the
-     * village map, vanilla navigation off it.
+     * village map, its own walk outside off it.
      */
     private static Step walkIn(VisitorEntity visitor, VillageManager village, BlockPos target, State state) {
         // No headway for 60 s: hop off the ledge or corner and walk again.
@@ -212,13 +211,12 @@ public final class MerchantLogic {
             }
             case OUTSIDE -> { }
         }
-        // Off the village map: vanilla navigation until the merchant is on it.
+        // Off the village map: by a small one of the ground there until the merchant is on it.
         if (state.repathTimer > 0) {
             state.repathTimer--;
             return Step.WALKING;
         }
         if (visitor.getNavigation().isDone()) {
-            VanillaNavCount.note(VanillaNavCount.Site.MERCHANT_OFF_MAP, visitor);
             visitor.walksOutside(Vec3.atBottomCenterOf(target), WALK_SPEED);
             state.repathTimer = REPATH_INTERVAL;
         }

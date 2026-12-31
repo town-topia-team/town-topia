@@ -75,12 +75,35 @@ final class CrowdingSense {
         float applied = CrowdingBalance.allowedToday(wanted, takenToday);
         takenToday += applied;
         if (applied > 0f) brain.needs().wellbeingRules().onCrowded(brain.needs(), applied);
-        brain.rememberAndShow(MemoryTopic.CROWDED, ThoughtIcon.STATUS_OVERCROWDED, ICON_TICKS, level);
+        brain.rememberAndShow(MemoryTopic.CROWDED, ThoughtIcon.STATUS_OVERCROWDED, ICON_TICKS, level, kindOf(building));
         village.crowding().recordIncident(building, bodies, level.getGameTime());
         brain.diary().log(String.format(Locale.ROOT,
                 "%s CROWDED in %s at %s: %d inside, space %s, wanted -%.2f, applied -%.2f (today -%.2f)",
                 VillagerDiary.ts(level), building.getDisplayName(), building.getDoorPos().toShortString(),
                 bodies, CrowdingBalance.format(space), wanted, applied, takenToday));
+    }
+
+    /**
+     * Which kind of building was full, as its diary writes it ({@code FELT CROWDED kind}, diary polish round 4); null for one the
+     * diary has no word for. A new kind needs its word in {@code DiaryTroubleWords.crowdedPlace}.
+     */
+    @javax.annotation.Nullable
+    private static String kindOf(Building building) {
+        return switch (building) {
+            case com.alex.test.village.building.LibraryBuilding b -> "LIBRARY";
+            case com.alex.test.village.building.SchoolBuilding b -> "SCHOOL";
+            case com.alex.test.village.building.KitchenBuilding b -> "KITCHEN";
+            case com.alex.test.village.building.StorageBuilding b -> "STORAGE";
+            case com.alex.test.village.building.BarracksBuilding b -> "BARRACKS";
+            case com.alex.test.village.building.TownHallBuilding b -> "TOWN_HALL";
+            case com.alex.test.village.building.ButcheryBuilding b -> "BUTCHERY";
+            case com.alex.test.village.building.ForgeBuilding b -> "FORGE";
+            case com.alex.test.village.building.InfirmaryBuilding b -> "INFIRMARY";
+            case com.alex.test.village.building.MageTowerBuilding b -> "MAGE_TOWER";
+            case com.alex.test.village.building.MapRoomBuilding b -> "MAP_ROOM";
+            case com.alex.test.village.building.HouseBuilding b -> "HOUSE";
+            default -> null;
+        };
     }
 
     /** Wellbeing crowding has already cost today, for the debug dump. */

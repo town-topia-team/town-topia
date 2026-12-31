@@ -25,6 +25,7 @@ import com.alex.test.village.golem.GolemStatue;
 import com.alex.test.village.golem.GolemStatues;
 import com.alex.test.village.golem.MendPlace;
 import com.alex.test.village.golem.SculptorBalance;
+import com.alex.test.village.golem.upgrade.GolemFitting;
 import com.alex.test.village.golem.workshop.GolemWorkshops;
 import com.alex.test.village.villagers.sculptor.SculptorSkill;
 import com.alex.test.village.villagers.sculptor.SculptorSupplies;
@@ -53,6 +54,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 
@@ -69,6 +71,8 @@ final class GolemMaking {
     private static final int SAVE_EVERY = 100;
     /** Somebody stands where the block goes: he waits this long with it, then leaves it for later. */
     private static final int WAITS_FOR_ROOM = 200;
+    private static final int WAITS_POLITELY = 20;
+    private static final double EASES = 0.06;
     /** Its lines are carved already, they only need to be found again. */
     private static final float REBUILDS_FASTER = 3f;
     private static final int STEP_IN_TICKS = 25;
@@ -117,26 +121,29 @@ final class GolemMaking {
      * A statue that is not done yet, his own on the plinth first, then the nearest one a player built; else a new golem.
      *
      * @param mostOwn how many golems of each kind the player wants him to make, below 0 for none: then he only carves what stands complete; statues players built are above that, up to his level
-     * @param skip    legs of a statue he could not work at a moment ago
+     * @param skip    legs of the statues he could not work at a moment ago
      */
-    static Plan begin(Context ctx, GolemWorkshopBuilding workshop, ToIntFunction<GolemKind> mostOwn, @Nullable BlockPos skip) {
+    static Plan begin(Context ctx, GolemWorkshopBuilding workshop, ToIntFunction<GolemKind> mostOwn, Set<BlockPos> skip) {
         ServerLevel level = ctx.level();
         BlockPos plinth = workshop.plinth();
         if (plinth == null) return Plan.NOTHING;
         int canLookAfter = SculptorBalance.golemLimit(ctx.brain().sculptorSkillLevel());
         Map<GolemKind, Integer> living = new EnumMap<>(GolemKind.class);
         for (GolemKind kind : GolemKind.values()) living.put(kind, GolemCount.living(level, ctx.mgr(), kind));
-        if (living.values().stream().allMatch(n -> n >= canLookAfter)) return Plan.NOTHING;
-
-        List<GolemStatue> statues = new ArrayList<>(GolemBook.get(level.getServer()).statues(ctx.mgr().getVillageId()));
+        GolemBook book = GolemBook.get(level.getServer());
+        List<GolemStatue> statues = new ArrayList<>(book.statues(ctx.mgr().getVillageId()));
+        // The old one from the ground comes on top of what he can look after, as long as he is to make golems at all.
+        GolemRecord ancient = mostOwn.applyAsInt(GolemKind.IRON) < 0 ? null : book.ancientToMake(ctx.mgr().getVillageId());
+        if (ancient == null && living.values().stream().allMatch(n -> n >= canLookAfter) && statues.stream().noneMatch(book::isAncient)) return Plan.NOTHING;
         // Begun before golems were only built in a workshop, or its workshop is gone: nobody carves on those, and they hold up no new one.
         statues.removeIf(s -> !s.isReady() && !GolemWorkshops.isInOne(ctx.mgr(), s.base()));
         BlockPos feet = ctx.npc().blockPosition();
         statues.sort(Comparator.comparingDouble(s -> onPlinth(s, plinth) ? -1 : s.base().distSqr(feet)));
         WorkReason missing = WorkReason.NONE;
         for (GolemStatue statue : statues) {
-            if (statue.isReady() || living.get(statue.kind()) >= canLookAfter || statue.base().equals(skip) || !statue.dimension().equals(level.dimension())
+            if (statue.isReady() || living.get(statue.kind()) >= canLookAfter && !book.isAncient(statue) || skip.contains(statue.base()) || !statue.dimension().equals(level.dimension())
                     || !statue.isLoaded(level) || ctx.mgr().getClaims().isClaimedByOther(statue.base(), ctx.model().npcId)) continue;
+            if (!statue.finished()) statue = GolemStatues.turn(level, statue, frontOfRest(level, ctx.mgr().getGraph(), statue.kind(), statue.base(), statue.front()));
             if (mostOwn.applyAsInt(statue.kind()) < 0 && !statue.finished()) continue;
             WorkReason lacks = lacks(ctx, statue);
             if (lacks == WorkReason.NONE) return claimed(ctx, new GolemMaking(statue.kind(), statue.base(), statue.front(), statue.core()));
@@ -152,53 +159,75 @@ final class GolemMaking {
                     && statues.stream().noneMatch(s -> onPlinth(s, other.plinth()))) begun++;
         }
         if (MendPlace.isSeatNear(level, plinth)) return Plan.NOTHING;
-        if (plinth.equals(skip)) return Plan.NOTHING;
+        if (skip.contains(plinth) || GolemFitting.isWantedAt(ctx.mgr().getVillageId(), plinth)) return Plan.NOTHING;
         for (GolemStatue statue : statues) if (onPlinth(statue, plinth)) return Plan.NOTHING;
         // The kind most is missing of first, iron when it is the same; what he has nothing for does not hold up the other.
         Map<GolemKind, Integer> open = new EnumMap<>(GolemKind.class);
         for (GolemKind kind : GolemKind.values()) {
             int have = living.get(kind) + begun;
-            for (GolemStatue statue : statues) if (statue.kind() == kind) have++;
+            for (GolemStatue statue : statues) if (statue.kind() == kind && !book.isAncient(statue)) have++;
             open.put(kind, Math.min(mostOwn.applyAsInt(kind), canLookAfter) - have);
         }
         List<GolemKind> order = new ArrayList<>(List.of(GolemKind.values()));
         order.removeIf(kind -> open.get(kind) <= 0);
-        if (order.isEmpty()) return Plan.NOTHING;
+        if (order.isEmpty() && ancient == null) return Plan.NOTHING;
         if (!GolemStatues.canLeave(level, workshop)) return new Plan(null, WorkReason.GOLEM_NO_WAY_OUT);
         order.sort(Comparator.comparingInt(kind -> -open.get(kind)));
-        for (GolemKind kind : order) {
+        // The old one first; what it lacks after a fall does not hold up the others.
+        if (ancient != null) order.add(0, null);
+        Direction wanted = frontFor(ctx.mgr().getGraph(), workshop, plinth);
+        for (GolemKind next : order) {
+            GolemKind kind = next == null ? GolemKind.IRON : next;
             // One that fell comes back before a new one is made.
-            GolemRecord fallen = fallen(level, ctx, kind);
-            WorkReason lacks = fallen != null && fallen.hasAllPieces() ? lacksForRebuild(ctx, kind) : SculptorSupplies.missingForGolem(kind, ctx.mgr(), level, ctx.npc());
-            if (lacks == WorkReason.NONE) return claimed(ctx, new GolemMaking(kind, plinth, frontFor(ctx.mgr().getGraph(), workshop, plinth), fallen == null ? null : fallen.golem()));
-            if (missing == WorkReason.NONE) missing = lacks;
+            GolemRecord fallen = next == null ? ancient : fallen(level, ctx, kind);
+            Direction front = frontOfRest(level, ctx.mgr().getGraph(), kind, plinth, wanted);
+            // A statue that lost a block is forgotten, but the rest of it still stands there and is built on.
+            GolemStatues.Ground ground = GolemStatues.groundFor(level, kind, plinth, front);
+            WorkReason lacks = ground.inTheWay() ? WorkReason.GOLEM_PLINTH_TAKEN
+                    // On its legs the pieces it has left are its own again (takeUp).
+                    : fallen != null && (fallen.hasAllPieces() || GolemStatue.fits(level, kind, plinth, kind.parts.get(0))) ? lacksForRebuild(ctx, fallen, plinth, front)
+                    : ground.begun() ? SculptorSupplies.missingForRest(kind, ground.blocks(), ground.head(), ctx.mgr(), level, ctx.npc())
+                    : SculptorSupplies.missingForGolem(kind, ctx.mgr(), level, ctx.npc());
+            if (lacks == WorkReason.NONE) return claimed(ctx, new GolemMaking(kind, plinth, front, fallen == null ? null : fallen.golem()));
+            // Half an iron statue is in the way of a snow golem: what the iron one lacks is what to say.
+            if (missing == WorkReason.NONE || missing == WorkReason.GOLEM_PLINTH_TAKEN && ground.begun()) missing = lacks;
         }
         return new Plan(null, missing);
     }
 
-    private static WorkReason lacksForRebuild(Context ctx, GolemKind kind) {
-        int blocks = SculptorBalance.rebuildBlocks(kind, ctx.brain().sculptorSkillLevel());
+    /** New blocks it takes to put this one together again. All of the old golem lay in the ground, so the first time none. */
+    private static int newBlocks(Context ctx, GolemRecord fallen) {
+        return fallen.isUnearthed() ? 0 : SculptorBalance.rebuildBlocks(fallen.kind(), ctx.brain().sculptorSkillLevel());
+    }
+
+    private static WorkReason lacksForRebuild(Context ctx, GolemRecord fallen, BlockPos base, Direction front) {
+        GolemKind kind = fallen.kind();
+        int blocks = 0;
+        // Those that stand there already are not needed again.
+        for (GolemPart part : kind.parts.subList(0, Math.min(newBlocks(ctx, fallen), kind.parts.size())))
+            if (!GolemStatue.fits(ctx.level(), kind, at(base, front, part), part)) blocks++;
+        if (blocks == 0) return WorkReason.NONE;
         if (kind == GolemKind.SNOW) return SculptorSupplies.snowToUse(ctx.mgr(), ctx.level(), ctx.npc()) < blocks ? SculptorSupplies.noSnow(ctx.mgr(), ctx.level()) : WorkReason.NONE;
         if (kind == GolemKind.COPPER) return SculptorSupplies.copperToUse(ctx.mgr(), ctx.level(), ctx.npc()) < blocks * SculptorSupplies.INGOTS_PER_BLOCK ? WorkReason.NEEDS_COPPER : WorkReason.NONE;
         return SculptorSupplies.ironToUse(ctx.mgr(), ctx.level(), ctx.npc()) < blocks * SculptorSupplies.INGOTS_PER_BLOCK ? WorkReason.NEEDS_IRON : WorkReason.NONE;
     }
 
-    /** A golem of ours that fell and that no statue is being made of, or null. */
+    /** A golem of ours that fell and that no statue is being made of, or null. The old one has its own turn. */
     @Nullable
     private static GolemRecord fallen(ServerLevel level, Context ctx, GolemKind kind) {
         GolemBook book = GolemBook.get(level.getServer());
         for (GolemRecord record : book.records(ctx.mgr().getVillageId())) {
             // Also a statue he no longer works on: a second one of the same golem is refused.
-            if (record.kind() == kind && record.state() == GolemRecord.State.CORE && !book.isBeingMade(record.golem())) return record;
+            if (record.kind() == kind && !record.isAncient() && record.state() == GolemRecord.State.CORE && !book.isBeingMade(record.golem())) return record;
         }
         return null;
     }
 
     /** Whether this block of the statue is one of the fallen golem's own pieces and costs nothing. */
     private static boolean isPiece(Context ctx, GolemKind kind, @Nullable UUID core, @Nullable UUID statue, GolemPart part) {
-        if (core == null || kind.index(part) < SculptorBalance.rebuildBlocks(kind, ctx.brain().sculptorSkillLevel())) return false;
+        if (core == null) return false;
         GolemRecord fallen = GolemBook.get(ctx.level().getServer()).record(ctx.mgr().getVillageId(), core);
-        return fallen != null && fallen.hasPiece(statue, part);
+        return fallen != null && kind.index(part) >= newBlocks(ctx, fallen) && fallen.hasPiece(statue, part);
     }
 
     private boolean isPiece(Context ctx) {
@@ -239,6 +268,52 @@ final class GolemMaking {
         return wanted;
     }
 
+    /**
+     * The rest of a statue keeps its way: with an iron arm that stands crosswise he would give it two more, and a pumpkin that is on already shows where
+     * the face is. Asked again with its own answer it says the same.
+     */
+    private static Direction frontOfRest(ServerLevel level, NavGraph graph, GolemKind kind, BlockPos base, Direction wanted) {
+        if (!bodyStands(level, kind, base)) return wanted;
+        Direction side = wanted.getClockWise();
+        boolean along = kind == GolemKind.IRON && armStands(level, base, wanted), across = kind == GolemKind.IRON && armStands(level, base, side);
+        BlockPos head = base.above(kind.head().up);
+        if (GolemStatue.fits(level, kind, head, kind.head())) {
+            Direction face = level.getBlockState(head).getValue(net.minecraft.world.level.block.CarvedPumpkinBlock.FACING);
+            boolean onAxis = !along && !across || face.getAxis() == (along ? wanted : side).getAxis();
+            if (onAxis && hasRoomBefore(graph, base, face)) return face;
+        }
+        if (along || !across) return wanted;
+        return hasRoomBefore(graph, base, side) || !hasRoomBefore(graph, base, side.getOpposite()) ? side : side.getOpposite();
+    }
+
+    private static boolean hasRoomBefore(NavGraph graph, BlockPos base, Direction front) {
+        return usable(graph, base.relative(front)) && usable(graph, base.relative(front, 2));
+    }
+
+    /** One of the blocks in the middle, under the head. */
+    private static boolean bodyStands(ServerLevel level, GolemKind kind, BlockPos base) {
+        for (GolemPart part : kind.parts) if (!part.isHead() && part.right == 0 && GolemStatue.fits(level, kind, base.above(part.up), part)) return true;
+        return false;
+    }
+
+    private static boolean armStands(ServerLevel level, BlockPos base, Direction front) {
+        return GolemStatue.fits(level, GolemKind.IRON, at(base, front, GolemPart.RIGHT_ARM), GolemPart.RIGHT_ARM)
+                || GolemStatue.fits(level, GolemKind.IRON, at(base, front, GolemPart.LEFT_ARM), GolemPart.LEFT_ARM);
+    }
+
+    private static BlockPos at(BlockPos base, Direction front, GolemPart part) {
+        int x = front.getStepX(), z = front.getStepZ();
+        return base.offset(part.x(x, z), part.up, part.z(x, z));
+    }
+
+    /** Whether the legs or the body of a statue stand on this workshop's plinth, remembered or not. */
+    static boolean isBegunIn(ServerLevel level, GolemWorkshopBuilding workshop) {
+        BlockPos plinth = workshop.plinth();
+        if (plinth == null || !level.isLoaded(plinth)) return false;
+        for (GolemKind kind : GolemKind.values()) if (bodyStands(level, kind, plinth)) return true;
+        return false;
+    }
+
     // =========================================================================
     // One tick
     // =========================================================================
@@ -264,6 +339,17 @@ final class GolemMaking {
         GolemStatue here = GolemBook.get(level.getServer()).statueAt(level, base);
         // Somebody took it apart under his hands.
         if (here == null && statue != null) return Status.DONE;
+        // A player has built on meanwhile, the other way round: he thinks it over from the start.
+        if (here != null && here.base().equals(base) && here.front() != front) return Status.DONE;
+        boolean legs = GolemStatue.fits(level, kind, base, kind.parts.get(0));
+        if (here == null && legs && frontOfRest(level, ctx.mgr().getGraph(), kind, base, front) != front) return Status.DONE;
+        if (here == null && legs) {
+            here = GolemStatues.takeUp(level, ctx.mgr(), kind, base, front, ctx.model().npcId, core);
+            if (here == null) {
+                outOfReach = true;
+                return Status.FAILED;
+            }
+        }
         if (here != null) statue = here.id();
         shaped = here == null ? 0 : here.shaped();
         GolemPart missing = GolemStatues.nextPart(level, kind, base, front);
@@ -425,7 +511,10 @@ final class GolemMaking {
                 return Status.RUNNING;
             }
             if (built == GolemStatues.Built.BLOCKED) {
+                if (waited > WAITS_POLITELY) moveAside(ctx.level(), at, npc);
                 if (++waited <= WAITS_FOR_ROOM) return Status.RUNNING;
+                diary(ctx, "SCULPT no room for the block at " + at.toShortString() + ", in the way: "
+                        + ctx.level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new net.minecraft.world.phys.AABB(at)));
                 outOfReach = true;
                 return Status.FAILED;
             }
@@ -443,6 +532,27 @@ final class GolemMaking {
         }
         if (++timer >= how.ticks()) step = Step.NEXT;
         return Status.RUNNING;
+    }
+
+    /**
+     * Somebody stands where the block goes, and one with nothing to do can stand there for minutes. They are eased out of it,
+     * a little every tick: villagers can't be pushed, and one who stands about takes any speed back at once. Never a player.
+     */
+    private void moveAside(ServerLevel level, BlockPos at, NpcEntity npc) {
+        // He himself, when he did not get to the middle of his tile: back onto it.
+        if (npc.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(at))) {
+            Vec3 back = new Vec3(stand.getX() + 0.5 - npc.getX(), 0, stand.getZ() + 0.5 - npc.getZ());
+            npc.move(net.minecraft.world.entity.MoverType.SELF, back.length() > EASES ? back.normalize().scale(EASES) : back);
+        }
+        for (net.minecraft.world.entity.Mob one : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, new net.minecraft.world.phys.AABB(at),
+                one -> one != npc && one.isAlive() && !one.isNoAi() && !one.isPassenger() && !one.isVehicle() && !one.isSleeping())) {
+            // From an arm outwards, never against the body; from the middle to the side they already lean to.
+            Vec3 out = at.getX() != base.getX() || at.getZ() != base.getZ() ? Vec3.atLowerCornerOf(at.subtract(base)) : one.position().subtract(at.getBottomCenter());
+            Direction.Plane.HORIZONTAL.stream().map(side -> Vec3.atLowerCornerOf(side.getNormal()))
+                    .sorted(java.util.Comparator.comparingDouble(side -> -side.dot(out)))
+                    .filter(side -> level.noCollision(one, one.getBoundingBox().move(side.scale(EASES * 2))))
+                    .findFirst().ifPresent(side -> one.move(net.minecraft.world.entity.MoverType.SELF, side.scale(EASES)));
+        }
     }
 
     private Status carve(Context ctx) {
@@ -519,10 +629,7 @@ final class GolemMaking {
     // =========================================================================
 
     /** Where the block he works on is or goes. */
-    private BlockPos pos() {
-        int x = front.getStepX(), z = front.getStepZ();
-        return base.offset(part.x(x, z), part.up, part.z(x, z));
-    }
+    private BlockPos pos() { return at(base, front, part); }
 
     private SculptorMoves.Height height() {
         return SculptorMoves.Height.values()[part.up];

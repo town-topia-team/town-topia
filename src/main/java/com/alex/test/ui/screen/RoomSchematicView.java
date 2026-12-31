@@ -94,7 +94,7 @@ final class RoomSchematicView {
     private static final Vector3f WORLD_LIGHT_0 = new Vector3f(0.2F, 1.0F, -0.7F).normalize();
     private static final Vector3f WORLD_LIGHT_1 = new Vector3f(-0.2F, 1.0F, 0.7F).normalize();
     private static final double DEFAULT_YAW = Math.PI / 4;
-    private static final double DEFAULT_PITCH = Math.toRadians(30);
+    static final double DEFAULT_PITCH = Math.toRadians(30);
     private static final double MIN_PITCH = Math.toRadians(18);
     private static final double MAX_PITCH = Math.toRadians(75);
     private static final double MIN_ZOOM = 0.5, MAX_ZOOM = 6;
@@ -607,6 +607,18 @@ final class RoomSchematicView {
     // Projection
     // =========================================================================
 
+    /** Where a height of the world is on screen, on the upright line through the middle of what is drawn. */
+    double screenY(double worldY) {
+        updateView();
+        return originY - (worldY - roomY) * cosPitch * viewScale;
+    }
+
+    /** How far to the left what is drawn can reach on screen, however it is turned. */
+    double screenLeft() {
+        updateView();
+        return originX - radius * viewScale;
+    }
+
     /** Scale that fits the whole room at any yaw. Measured at the opening tilt so tilting never rescales. */
     private double fitScale() {
         double halfWidth = (viewRight - viewLeft) / 2.0 - 12;
@@ -900,7 +912,7 @@ final class RoomSchematicView {
         for (BlockDraw draw : blockDraws) {
             if (!draw.entity()) continue;
             float[] tint = tint(draw.target());
-            MultiBufferSource source = type -> new ViewConsumer(buffers.getBuffer(type), tint[0], tint[1], tint[2]);
+            MultiBufferSource source = type -> new ViewConsumer(buffers, type, tint[0], tint[1], tint[2]);
             pose.pushPose();
             pose.translate(draw.pos().getX() - roomX, draw.pos().getY() - roomY + draw.dy(),
                     draw.pos().getZ() - roomZ);
@@ -985,7 +997,7 @@ final class RoomSchematicView {
                 if (entity == null) continue;
                 double[] at = spots.get(i);
                 float[] tint = tint(entityDraws.get(i).target());
-                MultiBufferSource source = type -> new ViewConsumer(buffers.getBuffer(type), tint[0], tint[1], tint[2]);
+                MultiBufferSource source = type -> new ViewConsumer(buffers, type, tint[0], tint[1], tint[2]);
                 dispatcher.render(entity, at[0], at[1], at[2], Mth.lerp(partialTick, entity.yRotO, entity.getYRot()),
                         partialTick, pose, source, LightTexture.FULL_BRIGHT);
             }
@@ -1263,9 +1275,32 @@ final class RoomSchematicView {
     /**
      * Tints a real block for selection and forces full brightness: a double chest otherwise
      * picks up the world's light and turns dark in an unlit room.
+     *
+     * <p>It asks for its buffer again at every face. A villager's gear may draw into another buffer in the middle of its
+     * body, which shuts the one the body goes to. GeckoLib looks after that only for a buffer it knows, and wrapped like
+     * this it does not know it: "Not building!", and the game was gone (a Captain in the Barracks' window, 12-29).
      */
-    record ViewConsumer(VertexConsumer inner, float red, float green, float blue) implements VertexConsumer {
+    static final class ViewConsumer implements VertexConsumer {
+        private final MultiBufferSource buffers;
+        private final RenderType type;
+        private final float red, green, blue;
+        /** Corners of one face; 0 for strips, which must stay in one buffer. */
+        private final int corners;
+        private VertexConsumer inner;
+        private int written;
+
+        ViewConsumer(MultiBufferSource buffers, RenderType type, float red, float green, float blue) {
+            this.buffers = buffers;
+            this.type = type;
+            this.red = red;
+            this.green = green;
+            this.blue = blue;
+            this.corners = type.canConsolidateConsecutiveGeometry() ? type.mode().primitiveLength : 0;
+            this.inner = buffers.getBuffer(type);
+        }
+
         @Override public VertexConsumer addVertex(float x, float y, float z) {
+            if (corners > 0 && written++ % corners == 0) inner = buffers.getBuffer(type);
             inner.addVertex(x, y, z);
             return this;
         }

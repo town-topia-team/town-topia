@@ -1,8 +1,10 @@
 package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.ui.GolemWorkshopMenu;
 import com.alex.test.village.building.GolemWorkshopAccess;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
@@ -57,11 +59,11 @@ public final class GolemWorkshopPayloads {
 
     private GolemWorkshopPayloads() {}
 
-    /** STATUE: still blocks. ALIVE. FAR: alive, but where nobody is near. CORE: it fell. NEXT: the one that is not begun yet. */
-    public enum State { STATUE, ALIVE, FAR, CORE, NEXT }
+    /** STATUE: still blocks. ALIVE. FAR: alive, but where nobody is near. CORE: it fell. NEXT: the one that is not begun yet. PIECES: the old one, not all dug up yet. */
+    public enum State { STATUE, ALIVE, FAR, CORE, NEXT, PIECES }
 
-    /** The id of the NEXT entry. */
-    public static final UUID NEXT_GOLEM = new UUID(0, 0);
+    /** The id of the NEXT entry, and of the PIECES one. */
+    public static final UUID NEXT_GOLEM = new UUID(0, 0), OLD_GOLEM = new UUID(0, 1);
 
     /**
      * One golem or statue.
@@ -80,9 +82,11 @@ public final class GolemWorkshopPayloads {
      * @param woken    the village woke it, so it can be upgraded
      * @param again    it was a Colossus before it fell: only the ceremony is missing
      * @param green    a copper golem: CopperAge, and 4 more with honeycomb on; 8 when it has frozen, 9 when frozen and with honeycomb on
+     * @param old      the old golem the Delvers dug up; it is one more than the Sculptor can look after
+     * @param doing    what it is at right now, a GolemDoing by its number
      */
     public record Entry(UUID id, State state, String name, int entity, float health, float most, int carved, byte waker, byte helper, boolean helped, boolean waitsHelp, int seams,
-                        int madeAgo, List<String> madeBy, String friend, String flower, int flowers, int beaten, int mended, boolean homeward, byte kind, int upgrades, boolean woken, boolean again, byte green) {
+                        int madeAgo, List<String> madeBy, String friend, String flower, int flowers, int beaten, int mended, boolean homeward, byte kind, int upgrades, boolean woken, boolean again, byte green, boolean old, byte doing) {
 
         private void write(FriendlyByteBuf buf) {
             buf.writeUUID(id);
@@ -110,18 +114,20 @@ public final class GolemWorkshopPayloads {
             buf.writeBoolean(woken);
             buf.writeBoolean(again);
             buf.writeByte(green);
+            buf.writeBoolean(old);
+            buf.writeByte(doing);
         }
 
         private static Entry read(FriendlyByteBuf buf) {
             return new Entry(buf.readUUID(), buf.readEnum(State.class), buf.readUtf(), buf.readVarInt() - 1, buf.readFloat(), buf.readFloat(),
                     buf.readVarInt(), buf.readByte(), buf.readByte(), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt() - 1, buf.readList(FriendlyByteBuf::readUtf),
-                    buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readByte(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readByte());
+                    buf.readUtf(), buf.readUtf(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readByte(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readByte(), buf.readBoolean(), buf.readByte());
         }
     }
 
     /**
-     * @param open      true opens the window, false only brings an open one up to date
-     * @param sculptor  the name of the one who works here, or ""
+     * The village's golems, and what its Sculptor could do for them.
+     *
      * @param limit     how many golems the village's Sculptor can look after, 0 without one
      * @param living    how many iron golems there are
      * @param snow      how many snow golems; the limit counts for each kind
@@ -131,54 +137,65 @@ public final class GolemWorkshopPayloads {
      * @param level     the best Golem Sculptor's level
      * @param means     for each GolemUpgrade
      * @param mends     whether a Sculptor lives here who may mend
-     * @param mayor     the Mayor (its number) the window was opened through, or -1 when its token opened it
+     * @param pieces    which pieces of the old golem are dug up, a bit for each ({@code AncientFinds.bit})
      */
-    public record Show(UUID frame, boolean open, int mayor, String sculptor, int limit, int living, int snow, int copper, boolean mayChange, boolean mends, int jobs, int level, Project project, List<Means> means, List<Entry> golems) implements CustomPacketPayload {
-        public static final Type<Show> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "golem_workshop"));
-        public static final StreamCodec<FriendlyByteBuf, Show> CODEC = StreamCodec.of((buf, p) -> {
+    public record Show(int limit, int living, int snow, int copper, boolean mayChange, boolean mends, int jobs, int level, int pieces, Project project, List<Means> means, List<Entry> golems) {
+        public void write(FriendlyByteBuf buf) {
+            buf.writeVarInt(limit);
+            buf.writeVarInt(living);
+            buf.writeVarInt(snow);
+            buf.writeVarInt(copper);
+            buf.writeBoolean(mayChange);
+            buf.writeBoolean(mends);
+            buf.writeVarInt(jobs);
+            buf.writeVarInt(level);
+            buf.writeVarInt(pieces);
+            project.write(buf);
+            buf.writeCollection(means, (b, one) -> one.write(b));
+            buf.writeCollection(golems, (b, entry) -> entry.write(b));
+        }
+
+        public static Show read(FriendlyByteBuf buf) {
+            return new Show(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
+                    Project.read(buf), buf.readList(Means::read), buf.readList(Entry::read));
+        }
+    }
+
+    /** The server's fresh snapshot for an open window. */
+    public record Sync(UUID frame, GolemWorkshopMenu.Snapshot snapshot) implements CustomPacketPayload {
+        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "golem_workshop"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Sync> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeUUID(p.frame);
-            buf.writeBoolean(p.open);
-            buf.writeVarInt(p.mayor);
-            buf.writeUtf(p.sculptor);
-            buf.writeVarInt(p.limit);
-            buf.writeVarInt(p.living);
-            buf.writeVarInt(p.snow);
-            buf.writeVarInt(p.copper);
-            buf.writeBoolean(p.mayChange);
-            buf.writeBoolean(p.mends);
-            buf.writeVarInt(p.jobs);
-            buf.writeVarInt(p.level);
-            p.project.write(buf);
-            buf.writeCollection(p.means, (b, means) -> means.write(b));
-            buf.writeCollection(p.golems, (b, entry) -> entry.write(b));
-        }, buf -> new Show(buf.readUUID(), buf.readBoolean(), buf.readVarInt(), buf.readUtf(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), Project.read(buf), buf.readList(Means::read), buf.readList(Entry::read)));
+            GolemWorkshopMenu.writeSnapshot(buf, p.snapshot);
+        }, buf -> new Sync(buf.readUUID(), GolemWorkshopMenu.readSnapshot(buf)));
 
         @Override
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public enum Wish { LOOK, CALL_HOME, NAME, HELPER, UPGRADE, STOP_UPGRADE }
+    public enum Wish { CALL_HOME, NAME, HELPER, UPGRADE, STOP_UPGRADE }
 
     /**
-     * @param mayor the Mayor the window was opened through, or -1
-     * @param name  for HELPER the GolemHelper's name, for UPGRADE the GolemUpgrade's
+     * @param name for HELPER the GolemHelper's name, for UPGRADE the GolemUpgrade's
      */
-    public record Ask(UUID frame, int mayor, Wish wish, UUID golem, String name) implements CustomPacketPayload {
+    public record Ask(UUID frame, Wish wish, UUID golem, String name) implements CustomPacketPayload {
         public static final Type<Ask> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "golem_workshop_ask"));
         public static final StreamCodec<FriendlyByteBuf, Ask> CODEC = StreamCodec.of((buf, p) -> {
             buf.writeUUID(p.frame);
-            buf.writeVarInt(p.mayor);
             buf.writeEnum(p.wish);
             buf.writeUUID(p.golem);
             buf.writeUtf(p.name, LONGEST_NAME);
-        }, buf -> new Ask(buf.readUUID(), buf.readVarInt(), buf.readEnum(Wish.class), buf.readUUID(), buf.readUtf(LONGEST_NAME)));
+        }, buf -> new Ask(buf.readUUID(), buf.readEnum(Wish.class), buf.readUUID(), buf.readUtf(LONGEST_NAME)));
 
         @Override
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     public static void register(PayloadRegistrar registrar) {
-        registrar.playToClient(Show.TYPE, Show.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.ui.screen.GolemWorkshopScreen.show(payload)));
+        registrar.playToClient(Sync.TYPE, Sync.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            // Runs on the client; the open menu is common code, so no client class is needed.
+            if (ctx.player() != null && ctx.player().containerMenu instanceof GolemWorkshopMenu menu && menu.frameId().equals(payload.frame())) menu.applySnapshot(payload.snapshot());
+        }));
         registrar.playToServer(Ask.TYPE, Ask.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player) GolemWorkshopAccess.answer(player, payload);
         }));

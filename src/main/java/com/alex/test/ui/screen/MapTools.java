@@ -84,7 +84,7 @@ final class MapTools {
                 case ROAD -> Tr.lines("screen.dynamicvillages.village_map.tool.road.tip",
                         "Draw a line and the Cartographer lays a road there.\nPick what it is made of and how wide at the side.\nClick a path that is already there to make it a road.\nVillagers walk faster on roads.");
                 case PATROL -> Tr.lines("screen.dynamicvillages.village_map.tool.patrol.tip",
-                        "Draw the way you want guards to walk.\nEnd it where it began and they walk it round and round.\nThen click it with Look and pick the guards.");
+                        "Draw the way you want guards to walk.\nEnd it where it began and they walk it round and round.\nThen click it in the list below and pick the guards.");
                 case BORDER -> Tr.lines("screen.dynamicvillages.village_map.tool.border.tip",
                         "Pay the Cartographer to make the village bigger.\nPosts go up at the old edge, then the village grows\nand the posts move out to the new one.");
                 case ERASE -> Tr.lines("screen.dynamicvillages.village_map.tool.erase.tip",
@@ -94,7 +94,7 @@ final class MapTools {
 
         String hint() {
             return switch (this) {
-                case LOOK -> Tr.s("screen.dynamicvillages.village_map.hint.look", "Scroll: closer or further. Drag: move the map.");
+                case LOOK -> Tr.s("screen.dynamicvillages.village_map.hint.look", "Scroll to zoom, drag to move.");
                 case CUT, NEVER, CLEAR -> Tr.s("screen.dynamicvillages.village_map.hint.area", "Drag a box. The right button moves the map.");
                 case PATROL -> Tr.s("screen.dynamicvillages.village_map.hint.patrol", "Draw a line. The right button moves the map.");
                 case ROAD -> Tr.s("screen.dynamicvillages.village_map.hint.road", "Draw a line, or click an existing path.");

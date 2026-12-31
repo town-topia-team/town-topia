@@ -13,12 +13,15 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -62,6 +65,11 @@ public final class BuildProjects extends SavedData {
         /** Blocks changed in this pass over every phase, and how often a cell was put off in it. */
         public int changedThisPass, deferred;
         /**
+         * Cells (their index in this phase) put off out of turn, before a marker came to them: it goes past them. Not saved:
+         * after a restart he only tries them once more. Cleared whenever the markers are set back or the phase changes.
+         */
+        public final it.unimi.dsi.fastutil.ints.IntOpenHashSet aside = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+        /**
          * False: the first pass, over every cell. True once that is through: from then on a pass goes only to
          * the cells that are wrong ({@link SiteTally#gather}).
          */
@@ -75,8 +83,26 @@ public final class BuildProjects extends SavedData {
         public int[] missed = {};
         /** Ordered again with "Try again": only these cells are his business, the rest is as the player left it. Empty: all. */
         public final IntOpenHashSet only = new IntOpenHashSet();
+        /** The cells he filled himself, and who paid for them. */
+        public final PlacedCells placed = new PlacedCells();
+        /**
+         * He takes it down again: the blocks of {@link #placed} that still stand, and nothing else. An order of its own, that
+         * only ever clears ({@link #CLEAR}): the first pass takes what hangs on the walls, those over the leftovers the rest.
+         */
+        public boolean takeDown;
         /** Whoever ordered it has heard that it is finished. */
         public boolean told = true;
+        /** It was finished once, and whoever built it has learned from that; "Try again" teaches nothing twice. */
+        public boolean learned;
+        /**
+         * The file of the building alone, when his own ({@link #fileHash}) has blocks under it for a slope as well: the one to
+         * build it from again somewhere else. "" when there is none, and in orders of before 12-29. Ask {@link #plainFile}.
+         */
+        public String plain = "";
+        /** What it will be for the village, and the building token in its slot. */
+        public final OrderToken token = new OrderToken();
+        /** Its armour stands: those done, and those that are his. */
+        public final OrderStands stands = new OrderStands();
         /** Buildings (by item frame) that reached into the site's box when it was ordered: never his to dig into. */
         public final java.util.Set<UUID> older = new java.util.HashSet<>();
         /** The steps there were to do when the site was first counted ({@link SiteTally}); 0 until then. */
@@ -88,6 +114,11 @@ public final class BuildProjects extends SavedData {
          * when there are some (round 4 of the 12-28 plan).
          */
         public final java.util.Map<Item, ShortWhy> shortOf = new java.util.LinkedHashMap<>();
+        /**
+         * "Build without these" on the desk: blocks he does not wait for. That is all it says: what there is of them, or comes
+         * later, he still puts in. Asked with {@link #goesWithout}, which knows the blocks nobody can get as well.
+         */
+        public final java.util.Set<Item> without = new java.util.LinkedHashSet<>();
         /** Solid blocks higher up are still to do: he stopped {@code GAP_LAYERS} over the lowest gap in the walls. */
         public boolean wallsLeft;
         /** Not saved: all that is left to do needs blocks there are none of, or a player ({@link PutOff#needsPlayer}). */
@@ -137,9 +168,35 @@ public final class BuildProjects extends SavedData {
             return origin.offset(sizeX - 1, sizeY - 1, sizeZ - 1);
         }
 
+        /** The stored file of the building as it was ordered, without what went under it. */
+        public String plainFile() {
+            return plain.isEmpty() ? fileHash : plain;
+        }
+
         /** Where this cell of the blueprint is in the world (X fastest, then Z, then Y). */
         public BlockPos pos(int cell) {
             return origin.offset(cell % sizeX, cell / (sizeX * sizeZ), cell / sizeX % sizeZ);
+        }
+
+        /** Of this block he takes what there is, and never waits for more. */
+        public boolean goesWithout(Item item) {
+            return without.contains(item) || BuildItems.neverHad(item);
+        }
+
+        /** He is out of this block, and the order waits for it. */
+        public boolean waitsFor(Item item) {
+            return shortOf.containsKey(item) && !goesWithout(item);
+        }
+
+        /** "Build without these": he waits no more for any block he is out of now. False: he waited for none. */
+        boolean goOnWithout() {
+            List<Item> waited = shortOf.keySet().stream().filter(this::waitsFor).toList();
+            if (waited.isEmpty()) return false;
+            without.addAll(waited);
+            outOf = false;
+            if (status.waitsForBlocks()) status = BuildStatus.WAITING;
+            lookAgain();
+            return true;
         }
 
         /** Why this cell was put off; {@link PutOff#NONE} too when it was not. */
@@ -147,13 +204,32 @@ public final class BuildProjects extends SavedData {
             return PutOff.of(putOff.getOrDefault(cell, (byte) 0));
         }
 
-        /** The cell is this order's business ({@link #only}). */
+        /** The cell is this order's business ({@link #only}; for one that is taken down, those he filled). */
         public boolean within(int cell) {
-            return only.isEmpty() || only.contains(cell);
+            return (only.isEmpty() || only.contains(cell)) && (!takeDown || placed.has(cell));
         }
 
-        /** The cells that wait for a player, lowest first. */
+        /** The phase whose end is the end of a pass. */
+        public int lastPhase() {
+            return takeDown ? CLEAR : REST;
+        }
+
+        /** An order that takes this one down again, what is noted of it taken over: a new one, so whoever works on this one stops. */
+        public Project down(UUID orderedBy, long now) {
+            Project down = new Project(UUID.randomUUID(), villageId, dimension, name, fileHash, origin, sizeX, sizeY, sizeZ,
+                    placed.size(), orderedBy, now);
+            down.takeDown = true;
+            down.plain = plain;
+            down.placed.copy(placed);
+            down.older.addAll(older);
+            down.token.hungAt = token.hungAt;
+            down.stands.copy(stands);
+            return down;
+        }
+
+        /** The cells that wait for a player, lowest first. None when it is taken down: what can't go stays, he never waits. */
         public int[] askedCells() {
+            if (takeDown) return new int[0];
             return putOff.int2ByteEntrySet().stream().filter(each -> PutOff.of(each.getByteValue()).needsPlayer())
                     .mapToInt(Int2ByteMap.Entry::getIntKey).sorted().toArray();
         }
@@ -166,13 +242,14 @@ public final class BuildProjects extends SavedData {
                     && min.getZ() <= own.getZ() && max.getZ() >= origin.getZ();
         }
 
-        CompoundTag save() {
+        CompoundTag save(HolderLookup.Provider registries) {
             CompoundTag tag = new CompoundTag();
             tag.putUUID("id", id);
             tag.putUUID("village", villageId);
             tag.putString("dimension", dimension);
             tag.putString("name", name);
             tag.putString("file", fileHash);
+            if (!plain.isEmpty()) tag.putString("plain", plain);
             tag.put("origin", NbtUtils.writeBlockPos(origin));
             tag.putInt("sx", sizeX);
             tag.putInt("sy", sizeY);
@@ -201,6 +278,11 @@ public final class BuildProjects extends SavedData {
             CompoundTag missing = new CompoundTag();
             shortOf.forEach((item, why) -> missing.putString(BuiltInRegistries.ITEM.getKey(item).toString(), why.name()));
             tag.put("short", missing);
+            if (!without.isEmpty()) {
+                ListTag list = new ListTag();
+                for (Item item : without) list.add(net.minecraft.nbt.StringTag.valueOf(BuiltInRegistries.ITEM.getKey(item).toString()));
+                tag.put("without", list);
+            }
             tag.putBoolean("wallsleft", wallsLeft);
             ListTag before = new ListTag();
             for (UUID building : older) before.add(NbtUtils.createUUID(building));
@@ -208,11 +290,16 @@ public final class BuildProjects extends SavedData {
             if (missed.length > 0) tag.putIntArray("missed", missed);
             if (!only.isEmpty()) tag.putIntArray("only", only.toIntArray());
             if (!told) tag.putBoolean("untold", true);
+            if (takeDown) tag.putBoolean("takedown", true);
+            if (learned) tag.putBoolean("learned", true);
+            if (placed.known()) tag.put("placed", placed.save());
+            tag.put("token", token.save(registries));
+            if (!stands.isEmpty()) tag.put("stands", stands.save());
             return tag;
         }
 
         @Nullable
-        static Project load(CompoundTag tag) {
+        static Project load(CompoundTag tag, HolderLookup.Provider registries) {
             if (!tag.hasUUID("id") || !tag.hasUUID("village")) return null;
             BlockPos origin = NbtUtils.readBlockPos(tag, "origin").orElse(null);
             if (origin == null) return null;
@@ -232,6 +319,15 @@ public final class BuildProjects extends SavedData {
             project.idlePasses = tag.getInt("idle");
             project.progress = tag.getInt("progress");
             project.paused = tag.getBoolean("paused");
+            project.token.load(tag.getCompound("token"), registries, project.orderedBy);
+            project.stands.load(tag.getCompound("stands"));
+            project.takeDown = tag.getBoolean("takedown");
+            project.plain = tag.getString("plain");
+            project.learned = tag.getBoolean("learned");
+            if (tag.contains("placed", Tag.TAG_COMPOUND)) project.placed.load(tag.getCompound("placed"));
+            // Begun before it was noted which blocks are his. One he has not begun with yet is noted from here on.
+            else if (tag.contains("status") || project.phase > CLEAR || project.cursor > 0 || project.changedThisPass > 0
+                    || project.idlePasses > 0 || tag.getBoolean("leftovers")) project.placed.unknown();
             if (!tag.contains("todo")) {
                 fromBeforeTally(project);
                 return project;
@@ -248,6 +344,10 @@ public final class BuildProjects extends SavedData {
                     BuiltInRegistries.ITEM.getOptional(id).ifPresent(item ->
                             project.shortOf.put(item, ShortWhy.byName(missing.getString(key))));
                 }
+            }
+            for (Tag each : tag.getList("without", Tag.TAG_STRING)) {
+                ResourceLocation id = ResourceLocation.tryParse(each.getAsString());
+                if (id != null) BuiltInRegistries.ITEM.getOptional(id).ifPresent(project.without::add);
             }
             project.wallsLeft = tag.getBoolean("wallsleft");
             for (Tag building : tag.getList("older", Tag.TAG_INT_ARRAY)) project.older.add(NbtUtils.loadUUID(building));
@@ -276,6 +376,10 @@ public final class BuildProjects extends SavedData {
     private final List<Project> projects = new ArrayList<>();
     /** Done, of every village, the oldest first. */
     private final List<Project> finished = new ArrayList<>();
+    /** Building tokens that go back to the player who gave them, once there is room for them ({@link OrderTokens#handOver}). */
+    private final Map<UUID, List<ItemStack>> owed = new LinkedHashMap<>();
+    /** What players are still to hear of orders they had a part in. */
+    final OrderNews news = new OrderNews();
     /** Read from the world's save, not begun empty: nothing was there yet, or it could not be read. */
     private boolean fromSave;
 
@@ -325,8 +429,12 @@ public final class BuildProjects extends SavedData {
     public Set<String> files() {
         if (!fromSave) return null;
         Set<String> out = new HashSet<>();
-        for (Project project : projects) out.add(project.fileHash);
-        for (Project project : finished) out.add(project.fileHash);
+        for (List<Project> list : List.of(projects, finished)) {
+            for (Project project : list) {
+                out.add(project.fileHash);
+                out.add(project.plainFile());
+            }
+        }
         return out;
     }
 
@@ -340,6 +448,7 @@ public final class BuildProjects extends SavedData {
      */
     public void finish(Project project, int[] missed, boolean told) {
         if (!projects.remove(project)) return;
+        owe(project);
         project.missed = missed;
         project.told = told;
         project.only.clear();
@@ -347,17 +456,22 @@ public final class BuildProjects extends SavedData {
         project.outOf = false;
         project.leftovers = true;
         project.progress = missed.length == 0 ? 100 : Math.min(99, project.progress);
-        project.status = BuildStatus.of(BuildStatus.Kind.DONE, missed.length);
+        project.status = done(project);
         finished.add(project);
         trim(project.villageId);
         setDirty();
     }
 
-    /** Some of the blocks left out are there now (a player put them in). */
+    private static BuildStatus done(Project project) {
+        return BuildStatus.of(project.takeDown ? BuildStatus.Kind.DOWN_DONE : BuildStatus.Kind.DONE, project.missed.length);
+    }
+
+    /** Some of the blocks left out are there now (a player put them in), or of those that were to go, gone. */
     public void missing(Project project, int[] missed) {
         project.missed = missed;
         project.putOff.keySet().retainAll(new IntOpenHashSet(missed));
-        project.status = BuildStatus.of(BuildStatus.Kind.DONE, missed.length);
+        project.stands.keepLeft(missed);
+        project.status = done(project);
         if (missed.length == 0) project.progress = 100;
         setDirty();
     }
@@ -388,12 +502,17 @@ public final class BuildProjects extends SavedData {
         if (!finished.remove(project)) return;
         for (int cell : project.missed) project.only.add(cell);
         project.missed = new int[0];
+        project.stands.tryAgain();
+        // This time he waits for them: the player means to bring them now, or can send him on once more.
+        project.without.clear();
+        project.putOff.values().removeIf(why -> PutOff.of(why) == PutOff.NONE_HAD);
         project.told = true;
         project.status = BuildStatus.WAITING;
         // As after a restart in the middle of the leftovers: he looks the site over, then goes to what is wrong.
-        project.phase = Project.REST;
+        project.phase = project.lastPhase();
         project.cursor = project.sizeX * project.sizeY * project.sizeZ;
         project.back = -1;
+        project.aside.clear();
         project.changedThisPass = 1;
         project.deferred = 0;
         project.idlePasses = 0;
@@ -426,6 +545,28 @@ public final class BuildProjects extends SavedData {
         }
     }
 
+    /** He filled this cell of the order. What a finished one had put there once is not its block any more. */
+    public void placed(Project project, int cell, PlacedCells.Payer payer) {
+        BlockPos pos = project.pos(cell);
+        for (Project done : finished) {
+            if (done.placed.isEmpty() || !done.dimension.equals(project.dimension) || !done.overlaps(pos, pos)) continue;
+            BlockPos local = pos.subtract(done.origin);
+            done.placed.remove(local.getX() + done.sizeX * (local.getZ() + done.sizeZ * local.getY()));
+        }
+        project.placed.add(cell, payer);
+    }
+
+    /**
+     * Instead of this order, open or finished, comes the one that takes it down again ({@link Project#down}), as the
+     * village's first. A token in its slot goes back.
+     */
+    public void takeDown(Project project, Project down) {
+        if (projects.remove(project)) owe(project);
+        else if (!finished.remove(project)) return;
+        projects.add(0, down);
+        setDirty();
+    }
+
     /**
      * Moves a project one place earlier ({@code dir} -1) or later (+1) among its village's
      * projects; the Builder works on them in this order. False when it is already at the end.
@@ -448,6 +589,11 @@ public final class BuildProjects extends SavedData {
         return false;
     }
 
+    /** Moves a project to the front of its village's projects. */
+    public void moveFirst(UUID id) {
+        while (move(id, -1)) { }
+    }
+
     /** A project's progress changed: save it with the world. */
     public void touched() {
         setDirty();
@@ -463,20 +609,65 @@ public final class BuildProjects extends SavedData {
         for (int i = 0; i < projects.size(); i++) {
             if (projects.get(i).id.equals(id)) {
                 setDirty();
+                owe(projects.get(i));
                 return projects.remove(i);
             }
         }
         return null;
     }
 
+    // =========================================================================
+    // Building tokens on their way back (round 14 of the 12-28 plan)
+    // =========================================================================
+
+    /**
+     * The token in this order's slot, if there is one, goes on the list of what its player gets back. Every order that
+     * leaves the open ones comes past here, so none takes a token with it.
+     */
+    public void owe(Project project) {
+        if (!project.token.held()) return;
+        UUID giver = project.token.giver();
+        // Whose it is can't be told (a damaged save): it stays where it is rather than going to nobody.
+        if (giver == null) return;
+        owed.computeIfAbsent(giver, id -> new ArrayList<>()).add(project.token.take());
+        setDirty();
+    }
+
+    /** What this player gets back; the list itself, call {@link #settled} after taking from it. */
+    List<ItemStack> owedTo(UUID player) {
+        return owed.getOrDefault(player, List.of());
+    }
+
+    /** Some of what a player had coming was handed over. */
+    void settled(UUID player) {
+        owed.computeIfPresent(player, (id, left) -> left.isEmpty() ? null : left);
+        setDirty();
+    }
+
+    /** Somebody has a token coming. */
+    boolean owesAny() {
+        return !owed.isEmpty();
+    }
+
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
-        for (Project project : projects) list.add(project.save());
+        for (Project project : projects) list.add(project.save(registries));
         tag.put("projects", list);
         ListTag done = new ListTag();
-        for (Project project : finished) done.add(project.save());
+        for (Project project : finished) done.add(project.save(registries));
         tag.put("finished", done);
+        ListTag back = new ListTag();
+        owed.forEach((player, tokens) -> {
+            for (ItemStack token : tokens) {
+                CompoundTag one = new CompoundTag();
+                one.putUUID("player", player);
+                one.put("item", token.save(registries));
+                back.add(one);
+            }
+        });
+        tag.put("owed", back);
+        tag.put("news", news.save());
         return tag;
     }
 
@@ -484,13 +675,20 @@ public final class BuildProjects extends SavedData {
         BuildProjects data = new BuildProjects();
         ListTag list = tag.getList("projects", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            Project project = Project.load(list.getCompound(i));
+            Project project = Project.load(list.getCompound(i), registries);
             if (project != null) data.projects.add(project);
         }
         for (Tag each : tag.getList("finished", Tag.TAG_COMPOUND)) {
-            Project project = Project.load((CompoundTag) each);
+            Project project = Project.load((CompoundTag) each, registries);
             if (project != null) data.finished.add(project);
         }
+        for (Tag each : tag.getList("owed", Tag.TAG_COMPOUND)) {
+            CompoundTag one = (CompoundTag) each;
+            ItemStack token = ItemStack.parseOptional(registries, one.getCompound("item"));
+            if (token.isEmpty() || !one.hasUUID("player")) continue;
+            data.owed.computeIfAbsent(one.getUUID("player"), id -> new ArrayList<>()).add(token);
+        }
+        data.news.load(tag.getList("news", Tag.TAG_COMPOUND));
         data.fromSave = true;
         return data;
     }

@@ -12,7 +12,7 @@ import com.alex.test.village.brain.GoHomeActivity;
 import com.alex.test.village.brain.StandClaims;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkReason;
-import com.alex.test.village.building.GolemWorkshopBuilding;
+import com.alex.test.village.villagers.sculptor.Workshops;
 import com.alex.test.village.golem.GolemBook;
 import com.alex.test.village.golem.GolemMove;
 import com.alex.test.village.golem.GolemProject;
@@ -103,7 +103,7 @@ public final class GolemFitting {
     private static final Map<UUID, Long> NEXT = new HashMap<>();
     /** Villages in which nowhere is room for a ceremony or the plinth is not free, and places a golem could not get to. */
     private static final Set<UUID> NO_ROOM = new HashSet<>();
-    private static final Set<BlockPos> NO_WAY = new HashSet<>();
+    private static final Map<UUID, Set<BlockPos>> NO_WAY = new HashMap<>();
 
     final UUID id = UUID.randomUUID();
     private final ServerLevel level;
@@ -154,8 +154,8 @@ public final class GolemFitting {
     // Beginning
     // =========================================================================
 
-    /** Has the village's upgrade worked on, when it is time and all is there: this Sculptor's own errand ends here. */
-    public static boolean tryBegin(Activity.Context ctx, GolemWorkshopBuilding workshop, BlockPos waitsAt) {
+    /** Has the village's upgrade worked on, when it is time and all is there, in the first of these workshops that has the room: this Sculptor's own errand ends here. */
+    public static boolean tryBegin(Activity.Context ctx, List<Workshops.Bench> benches) {
         ServerLevel level = ctx.level();
         UUID village = ctx.mgr().getVillageId();
         GolemProject project = GolemBook.get(level.getServer()).project(village);
@@ -169,13 +169,21 @@ public final class GolemFitting {
         Trouble trouble = trouble(ctx.mgr(), level, project, ctx.npc(), ctx.brain().sculptorSkillLevel());
         if (trouble != Trouble.NONE && trouble != Trouble.ROOM) return false;
         if (!enoughAreUp(ctx.mgr(), level, project)) return false;
-        MendPlace place = project.isCeremony() ? MendPlace.forCeremony(level, ctx.mgr(), workshop, golem, RING, NO_WAY) : MendPlace.forFitting(level, ctx.mgr(), workshop, golem);
+        MendPlace place = null;
+        BlockPos waitsAt = null;
+        for (Workshops.Bench one : benches) {
+            place = project.isCeremony() ? MendPlace.forCeremony(level, ctx.mgr(), one.workshop(), golem, RING, NO_WAY.getOrDefault(village, Set.of())) : MendPlace.forFitting(level, ctx.mgr(), one.workshop(), golem);
+            waitsAt = one.stand();
+            if (place != null) break;
+        }
         if (place == null) NO_ROOM.add(village);
         else NO_ROOM.remove(village);
         if (place == null) {
             // Looking for one goes over a good part of the map: not every time he has nothing to do.
-            if (project.isCeremony()) NEXT.put(village, level.getGameTime() + RETRY);
-            NO_WAY.clear();
+            if (project.isCeremony()) {
+                NEXT.put(village, level.getGameTime() + RETRY);
+                NO_WAY.remove(village);
+            }
             return false;
         }
         GolemFitting fitting = new GolemFitting(level, ctx.mgr(), project, golem, place, ctx.npc());
@@ -235,8 +243,23 @@ public final class GolemFitting {
     /** For the Sculptor to say when nothing comes of it today. */
     public static WorkReason whyWaiting(Activity.Context ctx) {
         GolemProject project = GolemBook.get(ctx.level().getServer()).project(ctx.mgr().getVillageId());
-        if (project == null || !isTime(ctx.level(), project)) return WorkReason.NONE;
-        return trouble(ctx.mgr(), ctx.level(), project, ctx.npc(), ctx.brain().sculptorSkillLevel()) == Trouble.NONE ? WorkReason.NONE : WorkReason.GOLEM_UPGRADE_WAITS;
+        // While they are at it, what it costs is in the pack of the one who fits it: that is nothing missing.
+        if (project == null || isOn(ctx.mgr().getVillageId()) || !isTime(ctx.level(), project)) return WorkReason.NONE;
+        // Counted as the window counts it: another Sculptor may have the iron in his pack.
+        return trouble(ctx.mgr(), ctx.level(), project, null, bestSculptor(ctx.mgr())) == Trouble.NONE ? WorkReason.NONE : WorkReason.GOLEM_UPGRADE_WAITS;
+    }
+
+    /** The level of the village's best Sculptor: what one of them can do is no trouble. */
+    public static int bestSculptor(VillageManager village) {
+        int best = 0;
+        for (VillagerModel model : village.getVillagers()) if (model.brain().profession() == Profession.SCULPTOR) best = Math.max(best, model.brain().sculptorSkillLevel());
+        return best;
+    }
+
+    /** A golem is expected there for its upgrade: until it stands on it, nobody sees that the place is taken. */
+    public static boolean isWantedAt(UUID village, BlockPos plinth) {
+        GolemFitting fitting = ACTIVE.get(village);
+        return fitting != null && !fitting.project.isCeremony() && fitting.place.seat().equals(plinth);
     }
 
     public static boolean livesHere(VillageManager village, Profession job) {
@@ -426,7 +449,7 @@ public final class GolemFitting {
                     next(Stage.GATHER);
                 }
                 else if (since > PREPARE_TICKS) {
-                    if (goodsReady && project.isCeremony()) NO_WAY.add(place.seat());
+                    if (goodsReady && project.isCeremony()) noWay();
                     end(goodsReady ? "the golem never came" : "the goods never came", RETRY);
                 }
             }
@@ -584,11 +607,13 @@ public final class GolemFitting {
         return null;
     }
 
+    private void noWay() { NO_WAY.computeIfAbsent(village.getVillageId(), id -> new HashSet<>()).add(place.seat()); }
+
     /** One of the ring did not get to its tile: with eight of them that is no reason to send all home. Somebody is asked again, a few times. */
     boolean managesWithout(Role role, String why) {
         if (role.leads || !project.isCeremony() || stage != Stage.GATHER) return false;
         if (++failedToCome > MOST_FAIL) {
-            NO_WAY.add(place.seat());
+            noWay();
             return false;
         }
         role.there = false;

@@ -116,7 +116,7 @@ class BuilderMoveTest {
         assertEquals(BuilderMove.TOSS_R, small(1, -5, 0));
         assertEquals(BuilderMove.SET_BELOW, move(0, -2, 1));
         // Everything he has to throw he really throws, also a tool: never a move made for a block beside him.
-        for (int dx = -16; dx <= 16; dx++) for (int dy = -16; dy <= 17; dy++) for (int dz = -16; dz <= 16; dz++) {
+        for (int dx = -16; dx <= 16; dx++) for (int dy = -16; dy <= 33; dy++) for (int dz = -16; dz <= 16; dz++) {
             int far = Math.max(Math.abs(dx), Math.abs(dz));
             if (far > 2 || Math.abs(dy) > 3) assertTrue(move(dx, dy, dz).isThrow(), dx + "," + dy + "," + dz);
             if (BuilderMove.byHand(dx, dy, dz)) assertFalse(move(dx, dy, dz).isThrow(), dx + "," + dy + "," + dz);
@@ -129,7 +129,8 @@ class BuilderMoveTest {
         assertEquals(0, BuilderMove.flightExtra(0, 6, 1));
         assertEquals(4, BuilderMove.flightExtra(0, 10, 0));
         assertEquals(10, BuilderMove.flightExtra(15, 0, 0));
-        assertEquals(BuilderMove.MOST_EXTRA, BuilderMove.flightExtra(16, 17, 16));
+        assertEquals(26, BuilderMove.flightExtra(2, 32, 0));
+        assertEquals(BuilderMove.MOST_EXTRA, BuilderMove.flightExtra(16, 33, 0));
         // Out, the hit and the way back fit in the clip's time limit, for a sad Builder too (three quarters pace).
         double most = (20 + BuilderMove.MOST_EXTRA + BuilderMove.backTicks(BuilderMove.MOST_EXTRA) + 7) / 0.75;
         for (BuilderMove move : BuilderMove.values()) {

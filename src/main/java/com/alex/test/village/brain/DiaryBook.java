@@ -35,6 +35,8 @@ import java.util.function.Consumer;
  * {@code SORTED reason} (a trouble of this page is over, {@link DiaryTrouble}), {@code THERE plan} (it got to the place it
  * chose for the evening), {@code READ kind} (the book it read at the library, {@link LibraryMoves.Kind}),
  * {@code NOT_THERE plan [instead]} (at bedtime or when the page turns: it never got to the place it chose for the evening).
+ * {@code TRADE job}: the job it has from here on, as the first line of every page and when the job changes (written by
+ * {@link #addTo} by itself), so that a page is always told by who the villager was then.
  * Never in the file: {@code PAST kind args} (what it remembers of earlier days, worked out when a page is read,
  * {@link DiaryPast}). Never shown: {@code BOOK} (the first line since villagers carry a bookmark, {@link DiaryRewind}).
  */
@@ -64,6 +66,8 @@ public final class DiaryBook {
      * bed, and when it last got up ({@link #villageTime}).
      */
     private static final String TAG_REST = "DiaryRest", TAG_LYING = "DiaryLying", TAG_UP = "DiaryUp";
+    /** BrainData key: the bed it lies in is a sick bed. */
+    private static final String TAG_SICK = "DiarySickBed";
     /** BrainData keys: the place it chose for this evening and has not reached yet, and the page of that evening. */
     private static final String TAG_GOING = "DiaryGoing", TAG_GOING_PAGE = "DiaryGoingPage";
     /** BrainData key: where it ended up that evening while it had not reached the place it chose. */
@@ -72,6 +76,8 @@ public final class DiaryBook {
     private static final long SAME_NIGHT = 8_000L;
     /** BrainData key: the last lines it wrote ({@link DiaryRewind}). */
     private static final String TAG_MARK = "DiaryMark";
+    /** The kind of line that says which job it has, and BrainData keys: the job the book was told last, and on which page. */
+    private static final String TRADE = "TRADE", TAG_TRADE = "DiaryTrade", TAG_TRADE_PAGE = "DiaryTradePage";
     /** Villagers whose book was checked since the world was opened ({@link #settle}). */
     private static final Set<UUID> SETTLED = ConcurrentHashMap.newKeySet();
     /** The time on the village calendar when the world was opened; {@code Long.MAX_VALUE} while none is. */
@@ -134,11 +140,18 @@ public final class DiaryBook {
      */
     public static boolean lies(NpcEntity npc, boolean outside) {
         CompoundTag data = npc.getBrainData();
+        data.remove(TAG_SICK);
         String where = outside ? "OUTSIDE" : "BED";
         if (data.getBoolean(TAG_LYING) && where.equals(data.getString(TAG_REST))) return false;
         data.putBoolean(TAG_LYING, true);
         data.putString(TAG_REST, where);
         return true;
+    }
+
+    /** It lies asleep where a Cleric put it: a bed, but not one of its own. */
+    static void liesInSickBed(NpcEntity npc) {
+        lies(npc, false);
+        npc.getBrainData().putBoolean(TAG_SICK, true);
     }
 
     /** It is still going to bed, or up again on its way to another one: it does not lie anywhere now. */
@@ -151,6 +164,7 @@ public final class DiaryBook {
     static DiaryTrouble.Rest rest(NpcEntity npc) {
         CompoundTag data = npc.getBrainData();
         if (!data.getBoolean(TAG_ASLEEP) || !data.getBoolean(TAG_LYING)) return DiaryTrouble.Rest.AWAKE;
+        if (data.getBoolean(TAG_SICK)) return DiaryTrouble.Rest.SICK_BED;
         return data.getString(TAG_REST).equals("OUTSIDE") ? DiaryTrouble.Rest.OUTSIDE : DiaryTrouble.Rest.IN_BED;
     }
 
@@ -228,11 +242,17 @@ public final class DiaryBook {
 
     /** A new memory: written as a feeling once a page per topic, and only the topics the diary shows. */
     public static void felt(NpcEntity npc, long dayTime, String topic) {
-        felt(npc, dayTime, topic, null);
+        felt(npc, dayTime, topic, (String) null);
     }
 
     /** As above; {@code wish} is the food it misses while it eats the same old one, written down when a kitchen can make it. */
     public static void felt(NpcEntity npc, long dayTime, String topic, @Nullable net.minecraft.world.item.Item wish) {
+        felt(npc, dayTime, topic, wish != null && com.alex.test.village.tokens.VillageFood.isDish(wish)
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wish).toString() : null);
+    }
+
+    /** As above, with one word more about it: the food it misses, or which kind of building was full ({@link CrowdingSense}). */
+    static void felt(NpcEntity npc, long dayTime, String topic, @Nullable String more) {
         if (npc == null || !FEELINGS.contains(topic)) return;
         CompoundTag data = npc.getBrainData();
         // Polish round 13: nothing felt in its sleep (rain, a full house) is written; danger and injury still are.
@@ -242,11 +262,8 @@ public final class DiaryBook {
         if (seen.contains(topic) && seen.getLong(topic) == page) return;
         seen.putLong(topic, page);
         data.put("DiaryFelt", seen);
-        if (wish != null && com.alex.test.village.tokens.VillageFood.isDish(wish)) {
-            add(npc, dayTime, "FELT", topic, net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wish).toString());
-        } else {
-            add(npc, dayTime, "FELT", topic);
-        }
+        if (more == null) add(npc, dayTime, "FELT", topic);
+        else add(npc, dayTime, "FELT", topic, more);
     }
 
     /**
@@ -259,8 +276,8 @@ public final class DiaryBook {
 
     /**
      * A chat with {@code name}: counts it and says how the diary should see it (polish round 5): NEW the first
-     * time ever, FRIEND once they talked {@link #FRIEND_AT} times and it is among its three most talked-to,
-     * else "-". Kept on the villager; the least talked-to names go past {@link #MAX_FRIENDS}.
+     * time ever, SECOND the next (diary polish round 7), FRIEND once they talked {@link #FRIEND_AT} times and it is among its
+     * three most talked-to, else "-". Kept on the villager; the least talked-to names go past {@link #MAX_FRIENDS}.
      */
     public static String noteChat(NpcEntity npc, String name) {
         if (name == null || name.isBlank()) return "-";
@@ -277,6 +294,7 @@ public final class DiaryBook {
         }
         data.put("DiaryFriends", counts);
         if (before == 0) return "NEW";
+        if (before == 1) return "SECOND";
         return isFriend(npc, name) ? "FRIEND" : "-";
     }
 
@@ -352,10 +370,44 @@ public final class DiaryBook {
         Path file = bookOf(npc);
         if (file == null) return;
         settle(npc);
+        if (!kind.equals(DiaryRewind.KIND)) tellTrade(npc, file, page, ticks);
         StringBuilder text = new StringBuilder();
         text.append(page).append('\t').append(ticks).append('\t').append(kind);
         for (String arg : args) text.append('\t').append(clean(arg));
-        String line = text.toString();
+        write(npc, file, text.toString());
+    }
+
+    /**
+     * Before a line at {@code ticks} of {@code page}: the job it has, when the page does not say it yet or it changed since.
+     * A change counts from now on, so a line dated back to before it is still about the old job.
+     */
+    private static void tellTrade(NpcEntity npc, Path file, long page, long ticks) {
+        CompoundTag data = npc.getBrainData();
+        String job = npc.getProfession().name(), told = data.getString(TAG_TRADE);
+        // About an evening of the page before: that page has its line already.
+        if (data.contains(TAG_PAGE) && page < data.getLong(TAG_PAGE)) return;
+        boolean changed = !told.isEmpty() && !told.equals(job);
+        if (told.equals(job) && data.getLong(TAG_TRADE_PAGE) == page) return;
+        data.putString(TAG_TRADE, job);
+        data.putLong(TAG_TRADE_PAGE, page);
+        write(npc, file, page + "\t" + (changed ? villageTime(npc.level().getDayTime()) - 24_000L * page : ticks) + "\t" + TRADE + "\t" + job);
+    }
+
+    /** Looked at every 2 s: a job that changed without a word about it (grown up, a command) is told when it happened, an old book's job once. */
+    static void watchTrade(NpcEntity npc, long dayTime) {
+        String told = npc.getBrainData().getString(TAG_TRADE);
+        if (told.equals(npc.getProfession().name())) return;
+        // A book from before jobs were noted: at once, or a new job given today would count for all its old pages.
+        // A villager with no book yet: its first line brings the job along.
+        if (told.isEmpty() && !npc.getBrainData().contains(TAG_PAGE)) return;
+        Path file = bookOf(npc);
+        if (file == null) return;
+        settle(npc);
+        long page = openPage(npc, dayTime);
+        tellTrade(npc, file, page, villageTime(dayTime) - 24_000L * page);
+    }
+
+    private static void write(NpcEntity npc, Path file, String line) {
         CompoundTag data = npc.getBrainData();
         data.putIntArray(TAG_MARK, DiaryRewind.markAfter(data.getIntArray(TAG_MARK), line));
         VillagerDiary.onFileThread(() -> append(file, line + "\n"));
@@ -495,7 +547,8 @@ public final class DiaryBook {
         if (Files.exists(file)) {
             try {
                 String want = Long.toString(day);
-                boolean firstSeen = false;
+                String earliestJob = null;
+                boolean firstSeen = false, jobSaid = false;
                 List<String> book = DiaryRewind.lived(Files.readAllLines(file, StandardCharsets.UTF_8));
                 for (String line : book) {
                     String lineDay = dayOf(line);
@@ -507,7 +560,18 @@ public final class DiaryBook {
                             continue;
                         }
                     }
-                    if (lineDay.equals(want) && entries.size() < MAX_ENTRIES) entries.add(line.substring(lineDay.length() + 1));
+                    String[] part = line.split("\t", 5);
+                    boolean trade = part.length == 4 && part[2].equals(TRADE);
+                    if (trade && earliestJob == null) earliestJob = part[3];
+                    if (lineDay.equals(want) && entries.size() < MAX_ENTRIES) {
+                        entries.add(line.substring(lineDay.length() + 1));
+                        jobSaid |= trade;
+                    }
+                }
+                // Pages from before books said it: the earliest job this one knows.
+                if (!entries.isEmpty() && !jobSaid && earliestJob != null) {
+                    if (entries.size() >= MAX_ENTRIES) entries.remove(entries.size() - 1);
+                    entries.add(0, "-24000\t" + TRADE + "\t" + earliestJob);
                 }
                 if (cover) found = DiaryRibbons.of(book);
                 String past = DiaryPast.of(book, day);

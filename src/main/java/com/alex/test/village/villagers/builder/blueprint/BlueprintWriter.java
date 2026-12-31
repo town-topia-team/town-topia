@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.ByteArrayOutputStream;
@@ -50,14 +51,35 @@ public final class BlueprintWriter {
                 blockEntities.put(i, nbt);
             }
         }
-        return pack(blueprint.sizeX(), blueprint.sizeY(), blueprint.sizeZ(), states, cells, blockEntities,
+        CompoundTag root = pack(blueprint.sizeX(), blueprint.sizeY(), blueprint.sizeZ(), states, cells, blockEntities,
                 BlueprintFixer.currentVersion());
+        CompoundTag info = new CompoundTag();
+        blueprint.kind().write(info);
+        // The server works out the foundation again from this file: without the row it would be a smaller one than shown.
+        if (blueprint.floorRow() >= 0) info.putInt(BlueprintReader.FLOOR_KEY, blueprint.floorRow());
+        if (!info.isEmpty()) {
+            root.put(BlueprintReader.COPY_TAG, info);
+        }
+        return root;
     }
 
     /** {@link #toNbt} gzipped, as it is on disk. */
     public static byte[] toBytes(Blueprint blueprint) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         NbtIo.writeCompressed(toNbt(blueprint), out);
+        return out.toByteArray();
+    }
+
+    /**
+     * An order's file as one of the player's own copies: with this mod's mark ({@link BlueprintReader#COPY_TAG}), so the
+     * air in it is read as it is meant. The very same bytes when it has the mark already.
+     */
+    public static byte[] asCopy(byte[] file) throws BlueprintException, IOException {
+        CompoundTag root = BlueprintReader.readNbt(file);
+        if (root.contains(BlueprintReader.COPY_TAG, Tag.TAG_COMPOUND)) return file;
+        root.put(BlueprintReader.COPY_TAG, new CompoundTag());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(root, out);
         return out.toByteArray();
     }
 

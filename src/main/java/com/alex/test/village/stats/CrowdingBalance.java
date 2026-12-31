@@ -65,36 +65,4 @@ public final class CrowdingBalance {
                 ? Integer.toString((int) rounded)
                 : String.format(java.util.Locale.ROOT, "%.1f", rounded);
     }
-
-    // -------------------------------------------------------------------------
-    // What the player reads
-    // -------------------------------------------------------------------------
-
-    /*
-     * Simple enough for a child: what is wrong, that it makes them unhappy,
-     * and what to do. Never a number of how many "fit": the player read that
-     * as beds that would not be used, when every bed is still slept in.
-     */
-
-    /** More villagers live here than fit: "Too crowded! The 4 villagers living here are unhappy." */
-    public static String crampedLine(int living) {
-        return "Too crowded! The " + living + " villagers living here are unhappy.";
-    }
-
-    /** More villagers were inside at once than fit: "Too crowded! 5 villagers were inside at once and got unhappy." */
-    public static String busyLine(int bodies) {
-        return "Too crowded! " + bodies + " villagers were inside at once and got unhappy.";
-    }
-
-    /** Its beds would crowd it once all are taken: "This house is too small for 4 villagers, so they will be unhappy." */
-    public static String bedsLine(int beds) {
-        return "This house is too small for " + beds + " villagers, so they will be unhappy.";
-    }
-
-    /** What to do about it, naming the ceiling only when the room has low ones. */
-    public static String fixLine(int lowCeilingTiles) {
-        return lowCeilingTiles > 0
-                ? "Make the room bigger, or make the ceiling at least 3 blocks high."
-                : "Make the room bigger.";
-    }
 }

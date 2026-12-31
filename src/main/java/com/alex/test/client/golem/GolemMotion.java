@@ -142,13 +142,19 @@ final class GolemMotion {
         return now != null && !now.own;
     }
 
+    /** How many ticks it is into this move, or -1 when it is not in it. */
+    double ticksInto(String name, double now) {
+        for (Playing p : playing) if (p.endedAt < 0 && p.is(name)) return Math.max(0, now - p.began);
+        return -1;
+    }
+
     /** Blocks a second its feet go. */
     double pace() {
         return speed;
     }
 
     /** Catches up with the golem, once per game tick. */
-    private void tick(IronGolem golem) {
+    void tick(IronGolem golem) {
         int now = golem.tickCount;
         if (now == lastTick) return;
         boolean fresh = lastTick == Integer.MIN_VALUE || now - lastTick > 10 || now < lastTick;
@@ -299,6 +305,28 @@ final class GolemMotion {
             pose.turn[arm.ordinal()][2] += side * (0.02 + 0.012 * b) * w;
             pose.turn[forearm.ordinal()][0] += (0.06 + 0.015 * b) * w;
         }
+    }
+
+    /** Whether what it has in its arms is somebody, and no trunk. */
+    boolean bears() {
+        for (Playing p : playing) if (p.clip.load() != null && p.clip.name().startsWith("rescue")) return true;
+        return false;
+    }
+
+    /** The trunk or the body it handles now: three turns and its middle, in the space of its chest; null for none. */
+    @Nullable
+    double[] load(double now) {
+        for (Playing p : playing) {
+            if (p.clip.load() == null || p.endedAt >= 0 && now > p.endedAt) continue;
+            double t = p.clip.time(p.elapsed(now), p.releasedSeconds());
+            double[] lies = new double[6];
+            for (int axis = 0; axis < 3; axis++) {
+                lies[axis] = p.clip.load().turns().at(t, axis);
+                lies[3 + axis] = p.clip.load().shifts().at(t, axis);
+            }
+            return lies;
+        }
+        return null;
     }
 
     /** Whether a flower is in its hand: every flower move says from when to when. */

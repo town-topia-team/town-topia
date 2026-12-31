@@ -3,7 +3,9 @@ package com.alex.test.village.villagers.builder.blueprint;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -13,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * A building read from a schematic file, ready for the Builder: a box of cells,
@@ -63,6 +66,14 @@ public final class Blueprint {
     private final int nonVoidCount;
     /** The copied building's floor row under its door, or -1 (see {@link #floorRow}). */
     private final int floorRow;
+    private final BlueprintKind kind;
+    @Nullable private final Surroundings surroundings;
+
+    /**
+     * The empty cells in the open of a box from WorldEdit or Litematica ({@link OpenAir}): how many, and whether they were
+     * left out ({@code kept}: the land around the building stays) or are dug out with the rest.
+     */
+    public record Surroundings(int cells, boolean kept) {}
 
     /**
      * @param cells palette index per cell in {@link #index} order, or {@link #VOID}
@@ -109,6 +120,34 @@ public final class Blueprint {
         this.sourceFormat = sourceFormat;
         this.dataVersion = dataVersion;
         this.floorRow = floorRow >= 0 && floorRow < sizeY ? floorRow : -1;
+        this.kind = BlueprintKind.NONE;
+        this.surroundings = null;
+    }
+
+    /** The same blueprint with more known about it. Nothing in here ever changes, so both share it all. */
+    private Blueprint(Blueprint same, BlueprintKind kind, @Nullable Surroundings surroundings) {
+        this.name = same.name;
+        this.sizeX = same.sizeX;
+        this.sizeY = same.sizeY;
+        this.sizeZ = same.sizeZ;
+        this.palette = same.palette;
+        this.cells = same.cells;
+        this.blockEntities = same.blockEntities;
+        this.unknownBlocks = same.unknownBlocks;
+        this.sourceFormat = same.sourceFormat;
+        this.dataVersion = same.dataVersion;
+        this.nonVoidCount = same.nonVoidCount;
+        this.floorRow = same.floorRow;
+        this.kind = kind;
+        this.surroundings = surroundings;
+    }
+
+    public Blueprint withKind(BlueprintKind kind) {
+        return kind.equals(this.kind) ? this : new Blueprint(this, kind, surroundings);
+    }
+
+    Blueprint withSurroundings(Surroundings surroundings) {
+        return new Blueprint(this, kind, surroundings);
     }
 
     // =========================================================================
@@ -213,6 +252,12 @@ public final class Blueprint {
         return total;
     }
 
+    /** What was left out are blocks of a later Minecraft, not of a mod. */
+    public boolean fromNewerGame() {
+        return dataVersion > BlueprintFixer.currentVersion() && !unknownBlocks.isEmpty()
+                && unknownBlocks.keySet().stream().allMatch(id -> id.startsWith("minecraft:"));
+    }
+
     public SourceFormat sourceFormat() {
         return sourceFormat;
     }
@@ -228,6 +273,17 @@ public final class Blueprint {
      */
     public int floorRow() {
         return floorRow;
+    }
+
+    /** What its file or its theme says it is; ask {@link BlueprintRoomGuess#type} for the type, guessed if need be. */
+    public BlueprintKind kind() {
+        return kind;
+    }
+
+    /** What became of the empty land round it; null when the file has none, or nobody asked. Not kept when it is turned. */
+    @Nullable
+    public Surroundings surroundings() {
+        return surroundings;
     }
 
     // =========================================================================
@@ -249,20 +305,8 @@ public final class Blueprint {
         int newX = t.newSizeX();
         int newZ = t.newSizeZ();
 
-        // States first: two old states can become the same new one, so merge them.
         List<BlockState> newPalette = new ArrayList<>(palette.size());
-        Map<BlockState, Integer> seen = new HashMap<>();
-        int[] remap = new int[palette.size()];
-        for (int i = 0; i < palette.size(); i++) {
-            BlockState turned = palette.get(i).mirror(mirror).rotate(rotation);
-            Integer at = seen.get(turned);
-            if (at == null) {
-                at = newPalette.size();
-                newPalette.add(turned);
-                seen.put(turned, at);
-            }
-            remap[i] = at;
-        }
+        int[] remap = changed(state -> mirrored(state, mirror).rotate(rotation), newPalette);
 
         int[] newCells = new int[cells.length];
         java.util.Arrays.fill(newCells, VOID);
@@ -283,7 +327,51 @@ public final class Blueprint {
         }
         // Turning and mirroring never move a row, so the floor row stays.
         return new Blueprint(name, newX, sizeY, newZ, newPalette, newCells, newBlockEntities,
-                unknownBlocks, sourceFormat, dataVersion, floorRow);
+                unknownBlocks, sourceFormat, dataVersion, floorRow).withKind(kind.transformed(t, rotation, mirror));
+    }
+
+    /**
+     * Fills {@code into} with what {@code change} makes of each state and says where each old one went. Two old states
+     * can become the same new one: those are one from then on.
+     */
+    private int[] changed(UnaryOperator<BlockState> change, List<BlockState> into) {
+        Map<BlockState, Integer> seen = new HashMap<>();
+        int[] remap = new int[palette.size()];
+        for (int i = 0; i < palette.size(); i++) {
+            BlockState now = change.apply(palette.get(i));
+            Integer at = seen.get(now);
+            if (at == null) {
+                at = into.size();
+                into.add(now);
+                seen.put(now, at);
+            }
+            remap[i] = at;
+        }
+        return remap;
+    }
+
+    /** The same building of other blocks; {@code change} must keep the shape of each ({@link BlockSwap}). */
+    Blueprint withBlocks(String name, UnaryOperator<BlockState> change) {
+        List<BlockState> newPalette = new ArrayList<>(palette.size());
+        int[] remap = changed(change, newPalette);
+        int[] newCells = new int[cells.length];
+        for (int i = 0; i < cells.length; i++) newCells[i] = cells[i] == VOID ? VOID : remap[cells[i]];
+        return new Blueprint(new Blueprint(name, sizeX, sizeY, sizeZ, newPalette, newCells, blockEntities, unknownBlocks,
+                sourceFormat, dataVersion, floorRow), kind, surroundings);
+    }
+
+    /** Vanilla leaves a corner stair that faces along the mirror as it is: its corner then points the wrong way. */
+    @SuppressWarnings("deprecation")
+    private static BlockState mirrored(BlockState state, Mirror mirror) {
+        if (mirror == Mirror.NONE || !(state.getBlock() instanceof StairBlock)) return state.mirror(mirror);
+        return state.setValue(StairBlock.FACING, mirror.mirror(state.getValue(StairBlock.FACING)))
+                .setValue(StairBlock.SHAPE, switch (state.getValue(StairBlock.SHAPE)) {
+                    case STRAIGHT -> StairsShape.STRAIGHT;
+                    case INNER_LEFT -> StairsShape.INNER_RIGHT;
+                    case INNER_RIGHT -> StairsShape.INNER_LEFT;
+                    case OUTER_LEFT -> StairsShape.OUTER_RIGHT;
+                    case OUTER_RIGHT -> StairsShape.OUTER_LEFT;
+                });
     }
 
     private static int mirrorCode(Mirror mirror) {

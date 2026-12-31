@@ -89,7 +89,10 @@ public final class HaulRules {
      * paces in blocks a tick; roads bend, and picking up and handing over take a while.
      */
     public static boolean isWorthWaiting(double blocks, double pace, double ownWay, double ownPace, int ticks) {
-        double comes = blocks * 1.4 / pace + 60;
+        double comes = takes(blocks, pace);
         return pace > 0 && comes <= ticks && comes <= ownWay * 2 * 1.4 / ownPace + 60;
     }
+
+    /** Ticks for that many blocks as the crow flies, hands and doors included. */
+    public static double takes(double blocks, double pace) { return blocks * 1.4 / pace + 60; }
 }

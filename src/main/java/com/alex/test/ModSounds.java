@@ -135,6 +135,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_GRAVE = simple("toller_grave");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HANDS = simple("toller_hands");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HAND_BREAKS = simple("toller_hand_breaks");
+    /** Ringing ears after a blow of his: a loop, only for whoever has them. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_EARS = simple("toller_ears");
     /** The Risen: their voices, a blow drawn back and let go, earth, and bones coming down. */
     public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_IDLE = simple("risen_idle");
     public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_HURT = simple("risen_hurt");

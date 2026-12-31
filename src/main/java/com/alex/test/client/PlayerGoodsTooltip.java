@@ -98,7 +98,7 @@ public final class PlayerGoodsTooltip {
         Screen screen = Minecraft.getInstance().screen;
         if (screen instanceof VillagerScreen) return true;
         if (!(screen instanceof AbstractContainerScreen<?> container)
-                || !(screen instanceof com.alex.test.ui.screen.StorageRoomScreen
+                || !(screen instanceof com.alex.test.ui.screen.StoreroomScreen
                         || StorageChestButton.isStorageRoomScreen(screen))) return false;
         Slot hovered = container.getSlotUnderMouse();
         return hovered != null && !(hovered.container instanceof Inventory);

@@ -1,7 +1,7 @@
 package com.alex.test.village.golem;
 
 import com.alex.test.entity.NpcEntity;
-import com.alex.test.village.VanillaNavCount;
+import com.alex.test.village.VillageDays;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.social.TalkManner;
@@ -68,7 +68,7 @@ final class GolemFlowerGoal extends Goal {
         if (village == null || !golem.onGround() || !calm()) return false;
         long time = golem.level().getDayTime();
         int hour = (int) (time % 24000);
-        if (!asked && (hour < GolemPick.hour(golem.getUUID().getLeastSignificantBits()) || hour > 11500 || !own.hasFlowerLeft(time / 24000))) return false;
+        if (!asked && (hour < GolemPick.hour(golem.getUUID().getLeastSignificantBits()) || hour > 11500 || !own.hasFlowerLeft(VillageDays.dayIndex(time)))) return false;
         villager = choose();
         if (villager == null) retryAt = golem.tickCount + RETRY_TICKS;
         return villager != null;
@@ -173,7 +173,6 @@ final class GolemFlowerGoal extends Goal {
             giveUp();
         } else if (ticks % 10 == 1) {
             golem.getNavigation().moveTo(villager, own.pace());
-            VanillaNavCount.note(VanillaNavCount.Site.GOLEM, golem);
         }
     }
 
@@ -192,7 +191,7 @@ final class GolemFlowerGoal extends Goal {
                 new TalkManner(false, TalkManner.Pace.NORMAL, true));
         level.sendParticles(ParticleTypes.HEART, villager.getX(), villager.getEyeY() + 0.5, villager.getZ(), 2, 0.25, 0.1, 0.25, 0);
         level.playSound(null, villager.blockPosition(), SoundEvents.GRASS_PLACE, villager.getSoundSource(), 0.6F, 1.3F);
-        own.gaveFlower(level.getDayTime() / 24000, villager);
+        own.gaveFlower(VillageDays.dayIndex(level.getDayTime()), villager);
         own.showFlower(false);
         own.release();
         step = Step.TAKEN;

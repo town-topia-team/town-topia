@@ -26,12 +26,10 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -49,7 +47,6 @@ import java.util.Set;
 public final class StallRoomScreen extends WorkRoomScreen<StallRoomMenu> {
     private static final int TAB_TIPS = 1, TAB_TRADESMEN = 2, TAB_SALES = 3;
     private static final int SALE_H = 24;
-    private static final int TOKEN = 0xFFE6D49A;
 
     public StallRoomScreen(StallRoomMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -73,7 +70,7 @@ public final class StallRoomScreen extends WorkRoomScreen<StallRoomMenu> {
     }
 
     @Override void drawWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
-        WorkRoomLook.stallWall(graphics, x, y, width, height, headH);
+        WorkRoomLook.stallWall(graphics, x, y, width, height, headH, false);
     }
 
     @Override Model model() {
@@ -95,18 +92,7 @@ public final class StallRoomScreen extends WorkRoomScreen<StallRoomMenu> {
         }
         BlockPos post = menu.doorPos();
         for (int y = Math.min(ground - 1, post.getY()); y <= post.getY(); y++) addWhole(view, world, post.atY(y), done);
-        // The frame itself, as it hangs there; a small box where the game does not have it (yet).
-        BlockPos frame = menu.framePos();
-        boolean hangs = false;
-        for (ItemFrame one : world.getEntitiesOfClass(ItemFrame.class, new AABB(frame))) {
-            hangs |= view.addEntity(one.getId(), one.getType(), menu.doorPos(), 0);
-        }
-        view.addBox(frame.getX() + 0.34, frame.getY() + 0.34, frame.getZ() + 0.34, frame.getX() + 0.66, frame.getY() + 0.66, frame.getZ() + 0.66,
-                TOKEN, menu.doorPos(), null, 0, !hangs);
-    }
-
-    private static void addWhole(RoomSchematicView view, ClientLevel world, BlockPos pos, Set<BlockPos> done) {
-        if (done.add(pos) && view.addDraw(world, pos, 0, null)) view.addBlockBox(pos, 0, 1, null, null);
+        addToken(view, world, menu.framePos(), menu.doorPos());
     }
 
     @Override List<Component> doorWords() {
@@ -208,7 +194,7 @@ public final class StallRoomScreen extends WorkRoomScreen<StallRoomMenu> {
     }
 
     // =========================================================================
-    // Goods for sale, on slips under the awning
+    // Goods for sale, the row on top of the first tab
     // =========================================================================
 
     /** With the merchant here what the tradesman sells next, else the village goods that wait in the barrels. */
@@ -237,7 +223,7 @@ public final class StallRoomScreen extends WorkRoomScreen<StallRoomMenu> {
         return slips;
     }
 
-    @Override List<Slip> moreSlips(boolean anyWork) { return List.of(); }
+    @Override String slipTitle() { return Tr.s("screen.dynamicvillages.stall.slips", "For sale"); }
 
     @Override String noSlips() {
         return merchant().visit() != Visit.HERE ? Tr.s("screen.dynamicvillages.stall.slips.empty", "No goods wait in the barrels")

@@ -1,5 +1,6 @@
 package com.alex.test.village.golem;
 
+import com.alex.test.village.golem.day.SnowballContest;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -33,6 +34,16 @@ public final class SnowThrows {
 
     @SubscribeEvent
     public static void onImpact(ProjectileImpactEvent event) {
+        if (event.getProjectile() instanceof Snowball played && SnowballContest.isOfAGame(played)) {
+            event.setCanceled(true);
+            SnowballContest.breaks(played, event.getRayTraceResult().getType() == HitResult.Type.BLOCK ? event.getRayTraceResult().getLocation() : null);
+            return;
+        }
+        if (event.getProjectile() instanceof Snowball wet && SnowDouse.isOne(wet)) {
+            event.setCanceled(true);
+            if (SnowDouse.hits(wet, event.getRayTraceResult())) wet.discard();
+            return;
+        }
         if (!(event.getProjectile() instanceof Snowball ball) || !(ball.level() instanceof ServerLevel level)
                 || !(ball.getOwner() instanceof SnowGolem golem) || !VillageSnowGolem.isOurs(golem)) return;
         boolean clear = ball.getItem().is(Items.BLUE_ICE), ice = clear || ball.getItem().is(Items.ICE);

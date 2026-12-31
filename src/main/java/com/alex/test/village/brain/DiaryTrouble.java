@@ -28,7 +28,9 @@ final class DiaryTrouble {
     /** What a reason is about, and so what shows that it is over. WAIT = nothing is wrong; QUIET = no line for it. */
     enum Kind { WORK, FOOD, BED, MOOD, WAIT, QUIET }
 
-    enum Rest { AWAKE, IN_BED, OUTSIDE }
+    enum Rest { AWAKE, IN_BED, OUTSIDE,
+        /** Where a Cleric put it to bed: a bed for the night, but none of its own. */
+        SICK_BED }
 
     /**
      * The villager now. {@code mended}: asked with the name of a WORK reason, whether what is seen now proves that it is over.
@@ -83,6 +85,7 @@ final class DiaryTrouble {
         if (look.rest() != Rest.AWAKE) {
             if (look.rest() == Rest.OUTSIDE && rest != Rest.OUTSIDE) liesOutside(look, lines);
             if (look.rest() == Rest.IN_BED && rest != Rest.IN_BED) liesInBed(lines);
+            if (look.rest() == Rest.SICK_BED && rest != Rest.SICK_BED) liesInSickBed();
             rest = look.rest();
             return lines;
         }
@@ -145,6 +148,13 @@ final class DiaryTrouble {
         if (bed.open || bed.dayPage == page - 1) lines.add(new Line(0L, "SORTED", NO_BED, 0));
         bed.open = bed.thereAtEnd = false;
         bed.dayPage = NEVER;
+    }
+
+    /** A Cleric put it to bed: that is no bed of its own, so one more day without one, and nothing to be glad about yet. */
+    private void liesInSickBed() {
+        Run bed = runs.get(NO_BED);
+        if (bed == null || !bed.toldToday && bed.dayPage != page - 1) return;
+        bed.toldToday = bed.thereAtEnd = true;
     }
 
     private void workdayEnds(long now) {

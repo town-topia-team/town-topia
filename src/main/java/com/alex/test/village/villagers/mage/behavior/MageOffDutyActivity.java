@@ -282,6 +282,7 @@ public final class MageOffDutyActivity extends Activity {
                 return Status.FAILED;
             }
             arrived = true;
+            ctx.brain().trainingBegan(ctx.level());
             ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " MAGE "
                     + (kind == Kind.STUDY ? "studying" : "practising at the range"));
         }

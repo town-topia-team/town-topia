@@ -127,6 +127,34 @@ public final class WatchtowerDuty {
         return watch != null && archer.equals(watch.holder);
     }
 
+    /**
+     * Who has this tower now, up there or not, or null. Only looks (the tower's window asks): claims that lapsed are
+     * passed over as {@link #lapse} would, but left as they are.
+     */
+    @Nullable
+    public static UUID lookout(ServerLevel level, WatchtowerBuilding tower) {
+        Watch watch = WATCHES.get(new Key(level.dimension(), tower.getItemFrameId()));
+        if (watch == null) return null;
+        long now = level.getGameTime();
+        return watch.holder != null && isLive(watch.holderRenewed, now) ? watch.holder : reliever(level, tower);
+    }
+
+    /** Who is coming to relieve the lookout, or null. Only looks. */
+    @Nullable
+    public static UUID reliever(ServerLevel level, WatchtowerBuilding tower) {
+        Watch watch = WATCHES.get(new Key(level.dimension(), tower.getItemFrameId()));
+        return watch != null && watch.reliever != null && isLive(watch.relieverRenewed, level.getGameTime()) ? watch.reliever : null;
+    }
+
+    private static boolean isLive(long renewed, long now) {
+        return now >= renewed && now - renewed <= HOLD_TICKS;
+    }
+
+    /** Whether an archer failed to get up this tower within the last minute. Only looks. */
+    public static boolean wasClimbedInVain(ServerLevel level, WatchtowerBuilding tower) {
+        return isMarkedUnreachable(level, tower, level.getGameTime());
+    }
+
     /** Gives the tower up; a waiting reliever becomes its lookout. */
     static void release(ServerLevel level, WatchtowerBuilding tower, UUID archer) {
         Key key = new Key(level.dimension(), tower.getItemFrameId());

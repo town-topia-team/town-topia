@@ -62,12 +62,10 @@ public class TravelerCampfireBlock extends CampfireBlock {
     }
 
     /**
-     * Burning, for Minecraft's own pathfinding, which villagers use for short
-     * walks between the stops on their route. It only knows vanilla campfires
-     * burn; to it this one was a step to stand on, so it planned paths up over
-     * the fire, and a villager walked into the fence-high box above (see
-     * {@link #getCollisionShape}) and stood stuck against it. As fire it plans
-     * around it, the way it does a vanilla campfire.
+     * Burning, for whoever asks Minecraft what a block is to walk on: animals, monsters and other
+     * mods' creatures. Minecraft only knows its own campfires burn; to it this one was a step to
+     * stand on, and whoever took it stood stuck against the fence-high box above (see
+     * {@link #getCollisionShape}).
      */
     @Nullable
     @Override

@@ -101,7 +101,7 @@ public final class EnchanterSale extends Activity {
     private static boolean worthSelling(Context ctx, VisitorEntity merchant, ItemStack book) {
         int base = EnchantBooks.price(book);
         if (base <= 0) return false;
-        int cents = com.alex.test.village.visitors.MerchantPricing.liveBookCents(ctx.level(), ctx.mgr(), null, book);
+        int cents = com.alex.test.village.visitors.MerchantPricing.liveBookCents(ctx.level(), ctx.mgr(), book);
         return !com.alex.test.village.economy.MarketMemory.underFloor(cents, base, BOOK_FLOOR_PERCENT)
                 && merchant.canPay(com.alex.test.village.visitors.MerchantPricing.wouldPay(ctx.level(), ctx.mgr(), cents));
     }
@@ -269,7 +269,7 @@ public final class EnchanterSale extends Activity {
         int slot = bookSlot(ctx);
         // Today's price in cents: the base moved by the books sold lately
         // (MarketMemory); every book sold lowers the next one's.
-        int cents = com.alex.test.village.visitors.MerchantPricing.liveBookCents(ctx.level(), ctx.mgr(), buyer, book);
+        int cents = com.alex.test.village.visitors.MerchantPricing.liveBookCents(ctx.level(), ctx.mgr(), book);
         if (slot < 0 || cents <= 0
                 || !buyer.canPay(com.alex.test.village.visitors.MerchantPricing.wouldPay(ctx.level(), ctx.mgr(), cents)))
             return false;

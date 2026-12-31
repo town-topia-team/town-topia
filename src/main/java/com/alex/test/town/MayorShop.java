@@ -283,13 +283,15 @@ public final class MayorShop {
             if (waiting == null && isCaptainRow(entry) && !CaptainAssignmentHandler.hasOpenBarracks(village, null)) continue;
             Item item = entry.item().get();
             int owned = owned(entry, village, buyer);
+            var mark = com.alex.test.village.letters.BuildingSale.mark(entry.profession() ? null : village,
+                    com.alex.test.village.tokens.ItemFrameTokenRegistry.tokenType(new ItemStack(item)), buyer);
             offers.add(new TradeOfferEntry(
                     BuiltInRegistries.ITEM.getKey(item).toString(),
                     entry.displayName(),
                     priceAt(entry.basePrice(), size, owned),
                     entry.profession(),
                     hintFor(entry, village, owned),
-                    waiting == null ? 0 : waiting.price()));
+                    waiting != null, waiting == null && mark.fresh(), waiting == null ? mark.asker() : ""));
         }
         if (charterRefusal(village, buyer) == null) {
             offers.add(new TradeOfferEntry(
@@ -297,7 +299,7 @@ public final class MayorShop {
                     "Charter",
                     charterPrice(village, size),
                     false,
-                    "founds a new town in your realm, sharing its emeralds, tokens and goods: hang it in a new Town Hall", 0));
+                    "founds a new town in your realm, sharing its emeralds, tokens and goods: hang it in a new Town Hall", false, false, ""));
         }
         return List.copyOf(offers);
     }
@@ -512,6 +514,11 @@ public final class MayorShop {
     /** What happened when the player asked to buy something. */
     public record Purchase(boolean success, String message, int price, int emeraldsLeft) {}
 
+    /** The Mayor sells nothing without a Town Hall that stands. */
+    public static boolean hasTownHall(VillageManager village) {
+        return village.getBuildings().stream().anyMatch(building -> building instanceof TownHallBuilding && building.isValid());
+    }
+
     /**
      * Sells one {@code itemId} to {@code player}, charging this village's
      * current price.
@@ -522,8 +529,7 @@ public final class MayorShop {
      */
     public static Purchase buy(Player player, @Nullable VillageManager village, String itemId) {
         if (village == null || village.getLevel() != player.level()
-                || village.getBuildings().stream().noneMatch(
-                        building -> building instanceof TownHallBuilding && building.isValid())) {
+                || !hasTownHall(village)) {
             return new Purchase(false, "The Mayor has no active Town Hall.", 0,
                     villageEmeralds(player.getInventory(), village));
         }
@@ -536,9 +542,12 @@ public final class MayorShop {
             return new Purchase(false, "The Mayor does not sell that.", 0,
                     villageEmeralds(player.getInventory(), village));
         }
-        if (waitsFor(entry, village) != null) {
-            return new Purchase(false, Tr.s("shop.dynamicvillages.waits",
-                    "Nobody here knows that job yet. Invite somebody on the Village Board, or open it here."), 0,
+        Newcomer waiting = waitsFor(entry, village);
+        if (waiting != null) {
+            return new Purchase(false, !entry.profession() ? Tr.s("shop.dynamicvillages.building_waits",
+                    "That building comes with %s. Invite them on the Village Board and it is for sale.", waiting.fullName())
+                    : Tr.s("shop.dynamicvillages.waits",
+                    "Nobody here knows that job yet. Invite somebody on the Village Board."), 0,
                     villageEmeralds(player.getInventory(), village));
         }
         if (isCaptainRow(entry) && !CaptainAssignmentHandler.hasOpenBarracks(village, null)) {
@@ -696,24 +705,30 @@ public final class MayorShop {
         }
     }
 
-    /** Who has to come (or be paid for) before {@code village} may buy this job token; null when it is for sale. */
+    /** Who has to come (or be paid for) before {@code village} may buy this token; null when it is for sale. */
     @Nullable
     private static Newcomer waitsFor(CatalogueEntry entry, @Nullable VillageManager village) {
-        if (!entry.profession()) return null;
+        if (!entry.profession()) {
+            return com.alex.test.village.letters.BuildingSale.waitsFor(village, com.alex.test.village.tokens.ItemFrameTokenRegistry
+                    .tokenType(new ItemStack(entry.item().get())));
+        }
         Profession job = com.alex.test.village.villagers.registry.VillagerJobManager
                 .professionForToken(new ItemStack(entry.item().get()));
         return OpenJobs.isOpen(village, job) ? null : Newcomer.forJob(job.name());
     }
 
-    /** Pays once so that this job's token is for sale here from now on. */
-    public static Purchase openJob(net.minecraft.server.level.ServerPlayer player, @Nullable VillageManager village, String itemId) {
-        CatalogueEntry entry = find(itemId);
-        Newcomer who = entry == null || village == null ? null : waitsFor(entry, village);
-        if (who == null) {
-            return new Purchase(false, Tr.s("shop.dynamicvillages.open_already", "That job is already open here."), 0,
-                    villageEmeralds(player.getInventory(), village));
+
+    /** What each job's token costs {@code buyer} here right now; a job the Mayor never sells is not in it. */
+    public static java.util.Map<Profession, Integer> jobPrices(VillageManager village, Player buyer) {
+        java.util.Map<Profession, Integer> prices = new java.util.EnumMap<>(Profession.class);
+        int size = villageSize(village);
+        for (CatalogueEntry entry : CATALOGUE) {
+            if (!entry.profession()) continue;
+            Profession job = com.alex.test.village.villagers.registry.VillagerJobManager
+                    .professionForToken(new ItemStack(entry.item().get()));
+            if (job != null) prices.put(job, priceAt(entry.basePrice(), size, owned(entry, village, buyer)));
         }
-        return com.alex.test.village.letters.BoardDesk.payAtTheMayor(player, village, who);
+        return prices;
     }
 
     private static boolean isCaptainRow(CatalogueEntry entry) {

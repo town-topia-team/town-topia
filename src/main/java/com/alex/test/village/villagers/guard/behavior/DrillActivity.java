@@ -383,6 +383,7 @@ public final class DrillActivity extends Activity {
             if (!settle(ctx, spot.cell())) return Status.RUNNING;
             walked = false;
             arrived = true;
+            ctx.brain().trainingBegan(ctx.level());
             readySince = now;
             boolean firstArrival = !returning;
             if (captain && !returning) {
@@ -1131,6 +1132,7 @@ public final class DrillActivity extends Activity {
         }
         boolean onVisit = myVisit != null;
         if (captainVisit(ctx, hall, now)) {
+            ctx.brain().trainingBegan(ctx.level());
             if (++unpaidVisitTicks >= XP_SLICE_TICKS) payExperience(ctx);
             return Status.RUNNING;
         }

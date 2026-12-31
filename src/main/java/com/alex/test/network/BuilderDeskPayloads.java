@@ -1,5 +1,6 @@
 package com.alex.test.network;
 
+import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.ui.BuilderDeskMenu;
@@ -46,8 +47,11 @@ public final class BuilderDeskPayloads {
 
     /** Bytes per {@link CopyChunk}; a copy is at most {@link BlueprintLimits#MAX_FILE_BYTES}, so 8 chunks. */
     public static final int COPY_CHUNK_BYTES = 256 * 1024;
-    /** Ticks between two copies by one player: a copy reads up to a few hundred thousand blocks. */
-    private static final int COPY_COOLDOWN_TICKS = 3;
+    /**
+     * Milliseconds between two copies by one player: a copy reads up to a few hundred thousand blocks. By the clock, not by
+     * ticks: on a slow server those are long, and the desk was told off for asking at its usual pace.
+     */
+    private static final int COPY_COOLDOWN = 100;
     private static final Map<UUID, Long> LAST_COPY = new HashMap<>();
 
     /** Open the desk of this Builder, from its villager screen. */
@@ -119,10 +123,10 @@ public final class BuilderDeskPayloads {
      * What a copy found, sent before its {@code chunks} {@link CopyChunk}s. With an
      * {@code error} (player-readable) there are no chunks and the rest is empty.
      * {@code noFloor}: the building has no room right now, so it was copied without its floor.
-     * {@code cut}: one short line on what kept part of the building out, "" when nothing did.
+     * {@code cut}: one short line on what kept part of the building out, empty when nothing did.
      */
-    public record CopyResult(int requestId, @Nullable String error, BlockPos origin, int sizeX, int sizeY, int sizeZ,
-                             int blocks, String cut, boolean noFloor, String label, int[] grow, int chunks,
+    public record CopyResult(int requestId, @Nullable Component error, BlockPos origin, int sizeX, int sizeY, int sizeZ,
+                             int blocks, Component cut, boolean noFloor, String label, int[] grow, int chunks,
                              int totalBytes)
             implements CustomPacketPayload {
         public static final Type<CopyResult> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
@@ -130,11 +134,11 @@ public final class BuilderDeskPayloads {
         public static final StreamCodec<FriendlyByteBuf, CopyResult> CODEC = new StreamCodec<>() {
             @Override public CopyResult decode(FriendlyByteBuf buffer) {
                 int requestId = buffer.readVarInt();
-                String error = buffer.readBoolean() ? buffer.readUtf(256) : null;
+                Component error = buffer.readBoolean() ? BuildOrderPayloads.readText(buffer) : null;
                 BlockPos origin = buffer.readBlockPos();
                 int sx = buffer.readVarInt(), sy = buffer.readVarInt(), sz = buffer.readVarInt();
                 int blocks = buffer.readVarInt();
-                String cut = buffer.readUtf(256);
+                Component cut = BuildOrderPayloads.readText(buffer);
                 boolean noFloor = buffer.readBoolean();
                 String label = buffer.readUtf(64);
                 int[] grow = new int[BuildingCopier.SIDES];
@@ -147,13 +151,13 @@ public final class BuilderDeskPayloads {
             @Override public void encode(FriendlyByteBuf buffer, CopyResult payload) {
                 buffer.writeVarInt(payload.requestId());
                 buffer.writeBoolean(payload.error() != null);
-                if (payload.error() != null) buffer.writeUtf(payload.error(), 256);
+                if (payload.error() != null) BuildOrderPayloads.writeText(buffer, payload.error());
                 buffer.writeBlockPos(payload.origin());
                 buffer.writeVarInt(payload.sizeX());
                 buffer.writeVarInt(payload.sizeY());
                 buffer.writeVarInt(payload.sizeZ());
                 buffer.writeVarInt(payload.blocks());
-                buffer.writeUtf(payload.cut(), 256);
+                BuildOrderPayloads.writeText(buffer, payload.cut());
                 buffer.writeBoolean(payload.noFloor());
                 buffer.writeUtf(payload.label(), 64);
                 for (int i = 0; i < BuildingCopier.SIDES; i++) buffer.writeVarInt(payload.grow()[i]);
@@ -264,7 +268,7 @@ public final class BuilderDeskPayloads {
         villager.markUiOpened(player);
         player.openMenu(new SimpleMenuProvider(
                         (id, inventory, ignored) -> new BuilderDeskMenu(id, inventory, villager, snapshot),
-                        Component.literal("Builder's desk · " + villager.getDisplayName().getString())),
+                        Tr.c("chat.dynamicvillages.builder.desk_of", "Builder's desk · %s", villager.getDisplayName().getString())),
                 buffer -> snapshot.write(buffer));
         if (player.containerMenu instanceof BuilderDeskMenu desk) {
             PacketDistributor.sendToPlayer(player, coveredWalkHeights(desk.containerId, player, villager));
@@ -370,16 +374,16 @@ public final class BuilderDeskPayloads {
     /** With {@code corner}: a box copy from {@code pick} to {@code corner} (the Builder's plan). */
     public static void copyAndSend(ServerPlayer player, NpcEntity villager, int requestId, @Nullable UUID buildingId,
                                    @Nullable BlockPos pick, int[] growIn, @Nullable BlockPos corner) {
-        long now = player.serverLevel().getGameTime();
+        long now = net.minecraft.Util.getMillis();
         Long last = LAST_COPY.get(player.getUUID());
-        if (last != null && now >= last && now - last < COPY_COOLDOWN_TICKS) {
-            sendFailure(player, requestId, "Copying too fast. Try again.");
+        if (last != null && now - last < COPY_COOLDOWN) {
+            sendFailure(player, requestId, Tr.c("chat.dynamicvillages.builder.copy_fast", "Copying too fast. Try again."));
             return;
         }
         LAST_COPY.put(player.getUUID(), now);
         VillageManager village = TradesmanSalePolicy.villageOf(villager);
         if (village == null || village.getLevel() != player.serverLevel()) {
-            sendFailure(player, requestId, "This Builder has no village to copy from.");
+            sendFailure(player, requestId, Tr.c("chat.dynamicvillages.builder.copy_no_village", "This Builder has no village to copy from."));
             return;
         }
         int[] grow = Arrays.copyOf(growIn, BuildingCopier.SIDES);
@@ -403,8 +407,8 @@ public final class BuilderDeskPayloads {
     }
 
     /** Why there is no copy, as the answer to this request. */
-    static void sendFailure(ServerPlayer player, int requestId, String error) {
-        PacketDistributor.sendToPlayer(player, new CopyResult(requestId, error, BlockPos.ZERO, 0, 0, 0, 0, "", false, "",
+    static void sendFailure(ServerPlayer player, int requestId, Component error) {
+        PacketDistributor.sendToPlayer(player, new CopyResult(requestId, error, BlockPos.ZERO, 0, 0, 0, 0, Component.empty(), false, "",
                 new int[BuildingCopier.SIDES], 0, 0));
     }
 }

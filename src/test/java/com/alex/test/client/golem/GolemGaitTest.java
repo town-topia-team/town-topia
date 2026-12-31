@@ -107,7 +107,7 @@ class GolemGaitTest {
     void lettingGoOfAHeldMoveNeverJumps() {
         GolemClip.Track[] turns = new GolemClip.Track[Part.values().length], shifts = new GolemClip.Track[Part.values().length];
         turns[Part.HEAD.ordinal()] = new GolemClip.Track(new double[]{0, 1, 2, 3, 4}, new double[]{0, 0, 0, 0.5, 0, 0, 0.9, 0, 0, 0.5, 0, 0, 0, 0, 0});
-        GolemClip clip = new GolemClip("test", 4, false, 1, 3, true, 0, null, turns, shifts);
+        GolemClip clip = new GolemClip("test", 4, false, 1, 3, true, 0, null, turns, shifts, null);
         for (double released : new double[]{0.3, 1, 1.4, 2, 2.9, 3, 7.7}) {
             double before = 0;
             for (double t = 0; t < 12; t += 0.01) {

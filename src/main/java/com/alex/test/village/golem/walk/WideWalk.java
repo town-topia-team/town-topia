@@ -1,7 +1,6 @@
 package com.alex.test.village.golem.walk;
 
 import com.alex.test.village.NavGraph;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.follow.LinePursuit;
 import com.alex.test.village.follow.RouteLine;
 import com.alex.test.village.follow.RouteTile;
@@ -206,7 +205,7 @@ final class WideWalk {
         plannedAt = now;
         elsewhere = false;
         WideNet.Place target = goalFor(golem, net, to, GOAL_FAR);
-        if (target == null && WalkFeel.golemNoWay) target = goalFor(golem, net, to, GOAL_NEAR);
+        if (target == null) target = goalFor(golem, net, to, GOAL_NEAR);
         if (target == null) {
             stuck = STUCK_MOST;
             return;
@@ -261,7 +260,7 @@ final class WideWalk {
         }
         if (still < STILL) return Status.GOING;
         still = 0;
-        if (WalkFeel.golemNoWay && letPassed < 2 && somebodyAhead(level)) {
+        if (letPassed < 2 && somebodyAhead(level)) {
             letPassed++;
             letsPass = LETS_PASS;
             return Status.GOING;

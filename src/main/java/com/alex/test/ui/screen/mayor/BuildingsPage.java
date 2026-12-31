@@ -8,7 +8,7 @@ import com.alex.test.town.BuildingStatsEntry;
 import com.alex.test.town.VillagerStatsEntry;
 import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import com.alex.test.village.claims.ClaimLock;
-import com.alex.test.village.stats.CrowdingBalance;
+import com.alex.test.village.stats.CrowdingWords;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
@@ -338,25 +338,29 @@ final class BuildingsPage extends MayorPart {
      * Barracks, "Manage storage" for a storage room, "Manage mine" for a mine, "Manage Butchery" for a Butchery,
      * "Manage Ranch" for a Ranch (10-24), "Manage Dig Site" for a Dig Site and "Manage Tavern" for a Tavern (12-21),
      * "Manage Kitchen" for a Kitchen (12-26), "Open the Forge" for a Forge (12-27), "Open the Workshop" for a Golem
-     * Workshop, "Open the School" for a School, "Open the Library" for a Library and "Open the Stall" for a
-     * Merchant Stall (12-28), "Open the map" for a Map Room, else null.
+     * Workshop, "Open the School" for a School, "Open the Library" for a Library, "Open the Stall" for a
+     * Merchant Stall, "Open the Range" for an Archery Range and "Open the Tower" for a Watchtower (12-28), "Open the map" for a Map Room, else null.
      */
     private static String manageLabel(BuildingInstanceEntry entry) {
-        if (entry.barracks()) return Tr.s("screen.dynamicvillages.mayor.inspect_beds", "Inspect beds");
-        if (entry.hasBeds() || isTownHall(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_beds", "Manage beds");
-        if (entry.category() == BuildingInstanceEntry.Category.STORAGE) return Tr.s("screen.dynamicvillages.mayor.manage_storage", "Manage storage");
-        if (isMine(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_mine", "Manage mine");
-        if (isButchery(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_butchery", "Manage Butchery");
-        if (isRanch(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_ranch", "Manage Ranch");
-        if (isDigSite(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_dig_site", "Manage Dig Site");
-        if (isTavern(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_tavern", "Manage Tavern");
+        if (entry.barracks()) return Tr.s("screen.dynamicvillages.mayor.open_barracks", "Open the Barracks");
+        if (isTownHall(entry)) return Tr.s("screen.dynamicvillages.mayor.open_town_hall", "Open the Town Hall");
+        if (isMageTower(entry)) return Tr.s("screen.dynamicvillages.mayor.open_mage_tower", "Open the Mage Tower");
+        if (entry.hasBeds()) return Tr.s("screen.dynamicvillages.mayor.open_house", "Open the House");
+        if (entry.category() == BuildingInstanceEntry.Category.STORAGE) return Tr.s("screen.dynamicvillages.mayor.open_storage", "Open the Storage");
+        if (isMine(entry)) return Tr.s("screen.dynamicvillages.mayor.open_mine", "Open the Mine");
+        if (isButchery(entry)) return Tr.s("screen.dynamicvillages.mayor.open_butchery", "Open the Butchery");
+        if (isRanch(entry)) return Tr.s("screen.dynamicvillages.mayor.open_ranch", "Open the Ranch");
+        if (isDigSite(entry)) return Tr.s("screen.dynamicvillages.mayor.open_dig_site", "Open the Dig Site");
+        if (isTavern(entry)) return Tr.s("screen.dynamicvillages.mayor.open_tavern", "Open the Tavern");
         if (isInfirmary(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_infirmary", "Open the Infirmary");
-        if (isKitchen(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_kitchen", "Manage Kitchen");
+        if (isKitchen(entry)) return Tr.s("screen.dynamicvillages.mayor.open_kitchen", "Open the Kitchen");
         if (isForge(entry)) return Tr.s("screen.dynamicvillages.mayor.open_forge", "Open the Forge");
         if (isGolemWorkshop(entry)) return Tr.s("screen.dynamicvillages.mayor.open_golem_workshop", "Open the Workshop");
         if (isSchool(entry)) return Tr.s("screen.dynamicvillages.mayor.open_school", "Open the School");
         if (isLibrary(entry)) return Tr.s("screen.dynamicvillages.mayor.open_library", "Open the Library");
         if (isStall(entry)) return Tr.s("screen.dynamicvillages.mayor.open_stall", "Open the Stall");
+        if (isRange(entry)) return Tr.s("screen.dynamicvillages.mayor.open_range", "Open the Range");
+        if (isTower(entry)) return Tr.s("screen.dynamicvillages.mayor.open_tower", "Open the Tower");
         if (isMapRoom(entry)) return Tr.s("screen.dynamicvillages.mayor.open_village_map", "Open the map");
         return null;
     }
@@ -364,10 +368,10 @@ final class BuildingsPage extends MayorPart {
     /**
      * Village claims round 7a: the storage room is the village's chests, so its Manage is greyed for a Visitor or a
      * Hostile player (the server refuses it anyway, round 6). The other windows open to look.
-     * By the Mayor's Book no room opens at all.
+     * By the Mayor's Book, or from the Town Hall, no room opens at all.
      */
     private boolean manageRefused(BuildingInstanceEntry entry) {
-        return menu.byBook() || !entry.barracks() && !entry.hasBeds() && !isTownHall(entry)
+        return menu.remote() || !entry.barracks() && !entry.hasBeds() && !isTownHall(entry)
                 && entry.category() == BuildingInstanceEntry.Category.STORAGE
                 && !MayorStatsScreen.may(menu, ClaimLock.Act.USE);
     }
@@ -426,6 +430,16 @@ final class BuildingsPage extends MayorPart {
         return (DynamicVillages.MODID + ":stall").equals(entry.iconItemId());
     }
 
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isRange(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":archery_range").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isTower(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":watchtower").equals(entry.iconItemId());
+    }
+
     private static boolean isKitchen(BuildingInstanceEntry entry) {
         return (DynamicVillages.MODID + ":kitchen").equals(entry.iconItemId());
     }
@@ -433,6 +447,11 @@ final class BuildingsPage extends MayorPart {
     /** By its icon, like {@link #isMine}. */
     private static boolean isMapRoom(BuildingInstanceEntry entry) {
         return (DynamicVillages.MODID + ":map_room").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isMageTower(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":mage_tower").equals(entry.iconItemId());
     }
 
     /** By its icon, like {@link #isMine}. Its beds open the bed screen, though it has no capacity of its own. */
@@ -453,7 +472,7 @@ final class BuildingsPage extends MayorPart {
         boolean refused = manageRefused(entry);
         infoTab.drawNav(graphics, manage, refused, mouseX, mouseY);
         if (manage != null && refused && inside(mouseX, mouseY, infoTab.manageButton(manage))) {
-            screen.setDeferredTooltip(font.split(Component.literal(menu.byBook() ? Tr.s(
+            screen.setDeferredTooltip(font.split(Component.literal(menu.remote() ? Tr.s(
                     "screen.dynamicvillages.mayor.manage_by_book", "Visit the Mayor to open this room.") : Tr.s(
                     "screen.dynamicvillages.mayor.storage_not_trusted",
                     "Only people %s trusts may open the storage room.", MayorStatsScreen.ownerName(menu))), 200));
@@ -609,9 +628,9 @@ final class BuildingsPage extends MayorPart {
         if (entry.crowded()) {
             gap(lines);
             addWrapped(lines, entry.crowdedLiving()
-                    ? CrowdingBalance.crampedLine(entry.crowdedCount())
-                    : CrowdingBalance.busyLine(entry.crowdedCount()), DENIED, width, DENIED);
-            addWrapped(lines, CrowdingBalance.fixLine(entry.lowCeilingTiles()), MUTED, width, DENIED);
+                    ? CrowdingWords.cramped(entry.crowdedCount()).getString()
+                    : CrowdingWords.busy(entry.crowdedCount()).getString(), DENIED, width, DENIED);
+            addWrapped(lines, CrowdingWords.fix(entry.lowCeilingTiles()).getString(), MUTED, width, DENIED);
         }
 
         if (entry.sellBoxGoods() >= 0) {
@@ -794,6 +813,8 @@ final class BuildingsPage extends MayorPart {
                     : isSchool(entry) ? new MayorBuildingPayloads.OpenSchool(menu.mayorId(), entry.id())
                     : isLibrary(entry) ? new MayorBuildingPayloads.OpenLibrary(menu.mayorId(), entry.id())
                     : isStall(entry) ? new MayorBuildingPayloads.OpenStall(menu.mayorId(), entry.id())
+                    : isRange(entry) ? new MayorBuildingPayloads.OpenRange(menu.mayorId(), entry.id())
+                    : isTower(entry) ? new MayorBuildingPayloads.OpenTower(menu.mayorId(), entry.id())
                     : isMapRoom(entry) ? new MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.of(entry.id()))
                     : new MayorBuildingPayloads.OpenStorage(menu.mayorId(), entry.id()));
             return true;

@@ -19,7 +19,8 @@ final class SnowGolemStillGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        return golem.getTarget() == null && (own.move() == SnowMove.WAKE || own.move() == SnowMove.MENDED);
+        // In a snowball contest it shakes off a hit and goes on playing.
+        return golem.getTarget() == null && (own.move() == SnowMove.WAKE || own.move() == SnowMove.MENDED && com.alex.test.village.golem.day.SnowballContest.of(golem) == null);
     }
 
     @Override

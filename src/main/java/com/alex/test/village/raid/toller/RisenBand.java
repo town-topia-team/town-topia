@@ -6,7 +6,6 @@ import com.alex.test.village.AStarPathfinder;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.shelter.ShelterWatch;
 import com.alex.test.village.villagers.core.Profession;
@@ -51,8 +50,10 @@ public final class RisenBand {
     /** No place found for one: tried again, further off, for so long. */
     private static final int TRIES_FOR = 200;
     private static final int LOOK_TICKS = 10, AWAKE_TICKS = 20, COMES_BACK_WITHIN = 60 * 20;
-    /** A defender in his ring is busy with him: they would rather take another. Who has just hit one of them is taken first. */
+    /** A defender at him is busy: they would rather take another. Who has just hit one of them is taken first. */
     private static final double RING_DEAR = 6, STRUCK_ME = -6, PLAYER_DEAR = -2;
+    /** On a village's first raid they have come for the defenders: a player only when nobody else is about, or who hits them. */
+    private static final double PLAYER_DEAR_FIRST = 9;
     private static final double BELL_NEAR = 4.5;
     private static final double STRIKES_FROM = 2.6;
     private static final int STRIKES_EVERY = 25;
@@ -84,6 +85,15 @@ public final class RisenBand {
     /** By the size of the village; {@code marching}: cursed villagers who come with him from the last raid. */
     public static int count(VillageManager village, boolean badOmen, int marching) {
         return RisenRules.count(TollerTaken.grownAtHome(village), badOmen, marching);
+    }
+
+    /** For a village's first raid: something to do for the defenders who are not at him ({@link RisenRules#onFirstVisit}). */
+    public static int countOnFirstVisit(VillageManager village) {
+        int defenders = 0;
+        for (var model : village.getVillagers()) {
+            if (model.brain() != null && model.brain().profession().isDefender() && !village.raids().tollerHeld().isAway(model.npcId)) defenders++;
+        }
+        return RisenRules.onFirstVisit(defenders);
     }
 
     VillageManager village() {
@@ -244,7 +254,7 @@ public final class RisenBand {
                 || player.position().subtract(toller.bellPlace()).horizontalDistanceSqr() < BELL_NEAR * BELL_NEAR);
     }
 
-    /** A defender who stays in the ring hits the Risen beside it now and then, as it does a cursed one ({@link CursedBlows}). */
+    /** A defender at him hits the Risen beside it now and then, as it does a cursed one ({@link CursedBlows}). */
     public static void strikesBack(ServerLevel level, NpcEntity npc) {
         if (npc.getProfession() == Profession.ARCHER || npc.getProfession() == Profession.MAGE || Math.floorMod(level.getGameTime() + npc.getId() * 7L, STRIKES_EVERY) != 0) return;
         Risen best = null;
@@ -268,10 +278,11 @@ public final class RisenBand {
         List<RisenRules.Foe> foes = new ArrayList<>();
         var ring = toller.guards().all();
         List<LivingEntity> hit = new ArrayList<>();
+        double player = toller.raid() != null && !toller.raid().goesFurther() ? PLAYER_DEAR_FIRST : PLAYER_DEAR;
         for (Risen one : bodies) if (one.getLastHurtByMob() != null) hit.add(one.getLastHurtByMob());
         for (LivingEntity one : level.getEntitiesOfClass(LivingEntity.class, new AABB(toller.blockPosition()).inflate(RisenRules.LEASH), this::mayFight)) {
             there.put(one.getId(), one);
-            double dear = (hit.contains(one) ? STRUCK_ME : 0) + (one instanceof Player ? PLAYER_DEAR : one instanceof NpcEntity npc && ring.contains(npc) ? RING_DEAR : 0);
+            double dear = (hit.contains(one) ? STRUCK_ME : 0) + (one instanceof Player ? player : one instanceof NpcEntity npc && ring.contains(npc) ? RING_DEAR : 0);
             foes.add(new RisenRules.Foe(one.getId(), one.getX(), one.getY(), one.getZ(), one instanceof NpcEntity ? RisenRules.ON_DEFENDER : RisenRules.ON_OTHERS, dear));
         }
         List<Risen> able = new ArrayList<>();
@@ -356,7 +367,6 @@ public final class RisenBand {
     /** The tiles from which they walk to him, with the steps; empty: no map says. */
     private Long2IntMap hisGround(Toller toller) {
         long now = level.getGameTime();
-        if (!WalkFeel.ownWalkRisen) return Long2IntMaps.EMPTY_MAP;
         if (groundAt != Long.MIN_VALUE && now - groundAt < LOOKED_EVERY && toller.position().distanceToSqr(groundOf) < GONE_ON_SQR) return ground;
         groundAt = now;
         groundOf = toller.position();

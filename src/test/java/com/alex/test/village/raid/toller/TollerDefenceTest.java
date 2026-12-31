@@ -2,9 +2,7 @@ package com.alex.test.village.raid.toller;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.HashSet;
 import java.util.Random;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -40,15 +38,6 @@ class TollerDefenceTest {
         assertEquals(0.34, won(4), 0.02);
     }
 
-    @Test
-    void theRingLeavesHisWayFree() {
-        Set<Float> places = new HashSet<>();
-        for (int i = 0; i < TollerDefence.RING_MOST; i++) {
-            float way = TollerDefence.placeInRing(i);
-            assertTrue(places.add(way), "two on one place");
-            assertTrue(Math.abs(way) >= 45, "in his way");
-        }
-    }
 
     @Test
     void theBadlyHurtBackOut() {

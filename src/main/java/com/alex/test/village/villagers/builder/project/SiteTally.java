@@ -2,6 +2,7 @@ package com.alex.test.village.villagers.builder.project;
 
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
+import com.alex.test.village.villagers.builder.blueprint.BlueprintKind;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintMaterials;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -16,7 +17,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -26,6 +31,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -57,12 +63,18 @@ public final class SiteTally {
 
     private static final Map<UUID, SiteTally> TALLIES = new LinkedHashMap<>();
 
+    /**
+     * The frame for the token in the order's slot: one more item he needs, though no block of the blueprint and no step on
+     * the bar (round 14). Without it the building doesn't count, so he does not call it finished.
+     */
+    public static final Item FRAME = Items.ITEM_FRAME;
+
     private final BuildProjects.Project project;
     private final Blueprint blueprint;
     /** The switches the items were counted with; another setting counts anew. */
     private final int rules;
-    /** Per palette entry: its item, and how many one block takes (0: never placed on its own). */
-    private final Item[] items;
+    /** Per palette entry: its item, how many one block takes (0: never placed on its own), and the plant that goes in a pot. */
+    private final Item[] items, plants;
     private final int[] each;
     private final boolean[] solid;
     private final byte[] cells;
@@ -94,12 +106,14 @@ public final class SiteTally {
         this.sent = project.progress;
         int kinds = blueprint.palette().size();
         items = new Item[kinds];
+        plants = new Item[kinds];
         each = new int[kinds];
         solid = new boolean[kinds];
         for (int p = 0; p < kinds; p++) {
             BlockState state = blueprint.palette().get(p);
             solid[p] = BuildSite.solid(state);
             items[p] = BuildItems.of(state);
+            plants[p] = BuildItems.plant(state);
             each[p] = items[p] == Items.AIR ? 0 : BlueprintMaterials.itemsPerBlock(state);
         }
         // Until a cell was looked at (its chunk may not be loaded) its block counts as missing.
@@ -107,12 +121,29 @@ public final class SiteTally {
         for (int cell = 0; cell < cells.length; cell++) {
             int p = blueprint.paletteIndex(cell);
             if (p == Blueprint.VOID || !project.within(cell)) continue;
-            int work = each[p] > 0 ? BuildSite.TO_PLACE : project.putOff.containsKey(cell) ? BuildSite.TO_CLEAR : 0;
+            int work = project.takeDown ? BuildSite.TO_CLEAR
+                    : each[p] > 0 ? BuildSite.TO_PLACE : project.putOff.containsKey(cell) ? BuildSite.TO_CLEAR : 0;
             cells[cell] = (byte) work;
             unseen++;
             if (work != 0) steps++;
-            if (work == BuildSite.TO_PLACE) missing.addTo(items[p], each[p]);
+            if (work == BuildSite.TO_PLACE) lacks(p, 1);
         }
+    }
+
+    /** So many more blocks of this kind are missing. */
+    private void lacks(int p, int blocks) {
+        lacks(items[p], blocks * each[p]);
+        if (plants[p] != Items.AIR) lacks(plants[p], blocks);
+    }
+
+    private void lacks(Item item, int more) {
+        missing.addTo(item, more);
+        if (missing.getInt(item) <= 0) missing.removeInt(item);
+    }
+
+    /** One of {@code kinds} goes into a block of this kind. */
+    private boolean takes(int p, Predicate<Item> kinds) {
+        return kinds.test(items[p]) || plants[p] != Items.AIR && kinds.test(plants[p]);
     }
 
     private static int rules() {
@@ -132,6 +163,11 @@ public final class SiteTally {
             if (blueprint == null) return null;
             tally = new SiteTally(project, blueprint);
             TALLIES.put(project.id, tally);
+            // An order from before there were token slots: the desks hear of it on the next tick.
+            if (!project.takeDown && project.token.learn(blueprint)) {
+                BuildProjects.get(server).touched();
+                tally.asksChanged = true;
+            }
         }
         tally.askedAt = server.getTickCount();
         return tally;
@@ -155,13 +191,18 @@ public final class SiteTally {
         return counted;
     }
 
-    /** The items still to be placed, those of cells put off too; a copy. */
+    /** The items still to be placed, those of cells put off too, the frame for its token and its armour stands; a copy. */
     public Map<Item, Integer> missing() {
-        return new HashMap<>(missing);
+        Map<Item, Integer> out = new HashMap<>(missing);
+        if (project.token.held()) out.merge(FRAME, 1, Integer::sum);
+        int stands = project.stands.open(project, blueprint);
+        if (stands > 0) out.merge(OrderStands.ITEM, stands, Integer::sum);
+        return out;
     }
 
     public int missing(Item item) {
-        return missing.getInt(item);
+        return missing.getInt(item) + (item == FRAME && project.token.held() ? 1 : 0)
+                + (item == OrderStands.ITEM ? project.stands.open(project, blueprint) : 0);
     }
 
     /** {@link #missing} for a spot nothing was ordered on yet, counted at once. */
@@ -171,13 +212,18 @@ public final class SiteTally {
             int p = blueprint.paletteIndex(cell);
             if (p == Blueprint.VOID) continue;
             BlockState wanted = blueprint.palette().get(p);
-            Item item = BuildItems.of(wanted);
+            Item item = BuildItems.of(wanted), plant = BuildItems.plant(wanted);
             int each = item == Items.AIR ? 0 : BlueprintMaterials.itemsPerBlock(wanted);
             if (each == 0) continue;
             BlockPos pos = origin.offset(blueprint.xOf(cell), blueprint.yOf(cell), blueprint.zOf(cell));
             if (!level.hasChunkAt(pos) || (BuildSite.work(level, pos, wanted) & BuildSite.TO_PLACE) != 0) {
                 out.merge(item, each, Integer::sum);
+                if (plant != Items.AIR) out.merge(plant, 1, Integer::sum);
             }
+        }
+        for (BlueprintKind.Stand stand : blueprint.kind().stands()) {
+            BlockPos pos = origin.offset(stand.at());
+            if (!level.hasChunkAt(pos) || !OrderStands.there(level, pos)) out.merge(OrderStands.ITEM, 1, Integer::sum);
         }
         return out;
     }
@@ -217,16 +263,75 @@ public final class SiteTally {
 
     /** This pass goes to the cell: one the blueprint wants something of, and among the leftovers only a wrong one. */
     public boolean visits(int cell) {
-        return blueprint.paletteIndex(cell) != Blueprint.VOID
+        return blueprint.paletteIndex(cell) != Blueprint.VOID && (!project.takeDown || project.within(cell))
                 && (!project.leftovers || left != null && left.get(cell));
     }
 
     /**
      * What stands in this cell came after he had cleared the site: a chest in the half-built house, a wall
-     * somebody made of other blocks. It stays. Not so what he had wanted to clear and couldn't.
+     * somebody made of other blocks. It stays. Not so what he had wanted to clear and couldn't, nor what he put there
+     * himself and takes down again.
      */
-    public boolean theirs(int cell) {
-        return project.leftovers && !blocked(cell);
+    public boolean theirs(Level level, int cell) {
+        int p = blueprint.paletteIndex(cell);
+        return p != Blueprint.VOID && theirs(level, project, blueprint, cell, pos(cell), blueprint.palette().get(p));
+    }
+
+    /**
+     * In his first time round only what is surely somebody's: another block in a cell he had filled, and a door, bed or
+     * window in one he hasn't come to yet. The rest may be the world's (snow, sand, a sapling) and is his to clear.
+     */
+    private static boolean theirs(Level level, BuildProjects.Project project, Blueprint blueprint, int cell, BlockPos pos,
+                                  BlockState wanted) {
+        if (project.takeDown || PutOff.blocked(project.putOff.getOrDefault(cell, (byte) 0))) return false;
+        if (project.leftovers) return true;
+        boolean cleared = project.phase != BuildProjects.Project.CLEAR;
+        if (cleared && wanted.isAir()) return true;
+        BlockState there = level.getBlockState(pos);
+        // What fell in where his block was taken out is nobody's.
+        if (filled(project, blueprint, cell, wanted)) return !(there.getBlock() instanceof FallingBlock);
+        return cleared && BuildSite.furnishing(there);
+    }
+
+    /** He put his block in this cell, or in the one of its other half: of a door only the foot is noted, of a bed too. */
+    private static boolean filled(BuildProjects.Project project, Blueprint blueprint, int cell, BlockState wanted) {
+        if (project.placed.has(cell)) return true;
+        int x = blueprint.xOf(cell), y = blueprint.yOf(cell), z = blueprint.zOf(cell);
+        if (wanted.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && wanted.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) {
+            y--;
+        } else if (wanted.hasProperty(BlockStateProperties.BED_PART) && wanted.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                && wanted.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD) {
+            Direction facing = wanted.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            x -= facing.getStepX();
+            z -= facing.getStepZ();
+        } else {
+            return false;
+        }
+        if (!blueprint.contains(x, y, z)) return false;
+        int other = blueprint.index(x, y, z), p = blueprint.paletteIndex(other);
+        return p != Blueprint.VOID && blueprint.palette().get(p).is(wanted.getBlock()) && project.placed.has(other);
+    }
+
+    /**
+     * Somebody's door, bed or window where he has not put the blueprint's block yet, of another kind than that: it stays,
+     * and is on the list of what the building is without ({@link PutOff#YOURS}).
+     */
+    private static boolean instead(Level level, BuildProjects.Project project, Blueprint blueprint, int cell, BlockPos pos,
+                                   BlockState wanted) {
+        BlockState there = level.getBlockState(pos);
+        return !there.is(wanted.getBlock()) && BuildSite.furnishing(there) && BuildSite.placedOnItsOwn(wanted)
+                && (project.leftovers || project.phase != BuildProjects.Project.CLEAR)
+                && theirs(level, project, blueprint, cell, pos, wanted) && !filled(project, blueprint, cell, wanted)
+                && (BuildSite.work(level, pos, wanted) & BuildSite.TO_CLEAR) != 0;
+    }
+
+    /** The blueprint's block is missing here and he will still put it in; what somebody has there instead stays. */
+    public static boolean toCome(Level level, BuildProjects.Project project, Blueprint blueprint, BlockPos pos) {
+        BlockPos local = pos.subtract(project.origin);
+        BlockState wanted = BuildSite.wanted(blueprint, local);
+        return wanted != null && (work(level, project, blueprint, blueprint.index(local.getX(), local.getY(), local.getZ()),
+                pos, wanted) & BuildSite.TO_PLACE) != 0;
     }
 
     private boolean blocked(int cell) {
@@ -239,7 +344,7 @@ public final class SiteTally {
         int p = blueprint.paletteIndex(cell);
         if (p == Blueprint.VOID) return;
         BlockPos pos = pos(cell);
-        boolean inTheWay = !level.hasChunkAt(pos)
+        boolean inTheWay = !level.hasChunkAt(pos) || project.takeDown
                 || (BuildSite.work(level, pos, blueprint.palette().get(p)) & BuildSite.TO_CLEAR) != 0;
         asksChanged |= why.needsPlayer() != project.reason(cell).needsPlayer();
         project.putOff.put(cell, why.save(inTheWay));
@@ -301,7 +406,7 @@ public final class SiteTally {
     public int lowestGap(boolean amongSolid, Predicate<Item> kinds) {
         boolean[] fits = new boolean[items.length];
         boolean any = false;
-        for (int p = 0; p < items.length; p++) any |= fits[p] = each[p] > 0 && solid[p] == amongSolid && kinds.test(items[p]);
+        for (int p = 0; p < items.length; p++) any |= fits[p] = each[p] > 0 && solid[p] == amongSolid && takes(p, kinds);
         if (!any) return -1;
         for (int cell = 0; cell < cells.length; cell++) {
             int p = blueprint.paletteIndex(cell);
@@ -312,11 +417,14 @@ public final class SiteTally {
 
     /** The fewest of this item that fill a gap (2 when only double slabs are missing); 0 when nothing misses it. */
     public int fewest(Item item) {
+        if (item == FRAME && project.token.held()) return 1;
+        if (item == OrderStands.ITEM && project.stands.open(project, blueprint) > 0) return 1;
         int fewest = 0;
         for (int cell = 0; cell < cells.length && fewest != 1; cell++) {
             int p = blueprint.paletteIndex(cell);
-            if (p == Blueprint.VOID || items[p] != item || !gap(cell)) continue;
-            fewest = fewest == 0 ? each[p] : Math.min(fewest, each[p]);
+            if (p == Blueprint.VOID || items[p] != item && plants[p] != item || !gap(cell)) continue;
+            int takes = (items[p] == item ? each[p] : 0) + (plants[p] == item ? 1 : 0);
+            fewest = fewest == 0 ? takes : Math.min(fewest, takes);
         }
         return fewest;
     }
@@ -324,8 +432,20 @@ public final class SiteTally {
     /** How many of the cells just gathered wait for a player: one of {@code kinds} is missing there, or he can't clear it. */
     public int held(Predicate<Item> kinds) {
         int count = 0;
+        if (project.takeDown) return count;
         for (int cell = left.nextSetBit(0); cell >= 0; cell = left.nextSetBit(cell + 1)) {
-            if (gap(cell) && kinds.test(items[blueprint.paletteIndex(cell)]) || project.reason(cell).needsPlayer()) count++;
+            if (gap(cell) && takes(blueprint.paletteIndex(cell), kinds) || project.reason(cell).needsPlayer()) count++;
+        }
+        return count;
+    }
+
+    /** Of the cells just gathered that are not {@link #held}: how many lack only a block he does not wait for. */
+    public int forgone(Predicate<Item> waited, Predicate<Item> without) {
+        int count = 0;
+        if (project.takeDown) return count;
+        for (int cell = left.nextSetBit(0); cell >= 0; cell = left.nextSetBit(cell + 1)) {
+            int p = blueprint.paletteIndex(cell);
+            if (gap(cell) && takes(p, without) && !takes(p, waited) && !project.reason(cell).needsPlayer()) count++;
         }
         return count;
     }
@@ -334,7 +454,7 @@ public final class SiteTally {
     public int unreached(Predicate<Item> kinds) {
         int count = 0;
         for (int cell = left.nextSetBit(0); cell >= 0; cell = left.nextSetBit(cell + 1)) {
-            if (project.reason(cell) == PutOff.OUT_OF_REACH && !(gap(cell) && kinds.test(items[blueprint.paletteIndex(cell)]))) count++;
+            if (project.reason(cell) == PutOff.OUT_OF_REACH && !(gap(cell) && takes(blueprint.paletteIndex(cell), kinds))) count++;
         }
         return count;
     }
@@ -352,7 +472,8 @@ public final class SiteTally {
 
     /**
      * Right after {@link #lookOver}: the cells that are wrong now are what the next pass visits. How many. Farmland that
-     * dried out comes along when the crop on it is missing; bare, it is no fault: it would only dry out again.
+     * dried out comes along when the crop on it is missing; bare, it is no fault: it would only dry out again. Where
+     * something of the player's stands there is nothing to do: it is only on the list in the end ({@link #wrong}).
      */
     public int gather(Level level) {
         left = new BitSet(cells.length);
@@ -360,7 +481,7 @@ public final class SiteTally {
         int found = 0, below = blueprint.sizeX() * blueprint.sizeZ();
         for (int cell = 0; cell < cells.length; cell++) {
             int work = cells[cell] & STEPS;
-            if (work == 0 && !project.putOff.containsKey(cell)) continue;
+            if (work == 0 && (!project.putOff.containsKey(cell) || project.reason(cell) == PutOff.YOURS)) continue;
             // Placed again and again, and gone again each time: given up.
             if (tries.get(cell) >= MAX_TRIES) continue;
             left.set(cell);
@@ -384,6 +505,9 @@ public final class SiteTally {
         for (int cell = 0; cell < cells.length; cell++) {
             if ((cells[cell] & STEPS) == 0 && !project.putOff.containsKey(cell)) continue;
             if (tries.get(cell) >= MAX_TRIES) project.putOff.put(cell, PutOff.WONT_STAY.save(blocked(cell)));
+            else if (!project.putOff.containsKey(cell) && gap(cell) && takes(blueprint.paletteIndex(cell), project.shortOf::containsKey)) {
+                project.putOff.put(cell, PutOff.NONE_HAD.save(false));
+            }
             out.add(cell);
         }
         return out.toIntArray();
@@ -394,9 +518,11 @@ public final class SiteTally {
         return Arrays.stream(project.missed).filter(cell -> {
             BlockPos pos = project.pos(cell);
             if (!level.hasChunkAt(pos)) return true;
+            if (project.stands.why(cell) != null) return project.stands.stillLeft(level, project, cell);
             BlockState wanted = blueprint.palette().get(blueprint.paletteIndex(cell));
-            return work(level, project, cell, pos, wanted) != 0
-                    || project.putOff.containsKey(cell) && turns(level, pos, wanted);
+            return work(level, project, blueprint, cell, pos, wanted) != 0
+                    || project.putOff.containsKey(cell) && !project.takeDown && turns(level, pos, wanted)
+                    || project.reason(cell) == PutOff.YOURS && instead(level, project, blueprint, cell, pos, wanted);
         }).toArray();
     }
 
@@ -437,31 +563,33 @@ public final class SiteTally {
         BlockPos pos = pos(cell);
         if (!level.hasChunkAt(pos)) return;
         BlockState wanted = blueprint.palette().get(p);
-        int work = work(level, project, cell, pos, wanted);
+        int work = work(level, project, blueprint, cell, pos, wanted);
         // Dirt he could not get at to make a path or farmland of it is no step, but stays on the list of what was put off.
         // The chest is gone: from now on the cell is like any other whose block is missing.
-        boolean seenTo = project.reason(cell).needsPlayer() && (work & BuildSite.TO_CLEAR) == 0;
+        PutOff reason = project.reason(cell);
+        boolean seenTo = reason.needsPlayer() && (work & BuildSite.TO_CLEAR) == 0;
         if (seenTo) asksChanged = freed = true;
-        if (seenTo || work == 0 && project.putOff.containsKey(cell) && !turns(level, pos, wanted)) project.putOff.remove(cell);
+        if (work == 0 && instead(level, project, blueprint, cell, pos, wanted)) {
+            if (reason != PutOff.YOURS) project.putOff.put(cell, PutOff.YOURS.save(false));
+        } else if (seenTo || reason == PutOff.YOURS
+                || work == 0 && project.putOff.containsKey(cell) && (project.takeDown || !turns(level, pos, wanted))) {
+            project.putOff.remove(cell);
+        }
         int was = cells[cell], now = work | SEEN;
         if (was == now) return;
         if ((was & SEEN) == 0) unseen--;
         steps += Integer.bitCount(work) - Integer.bitCount(was & STEPS);
         int more = (now & BuildSite.TO_PLACE) - (was & BuildSite.TO_PLACE);
-        if (more != 0) {
-            missing.addTo(items[p], more > 0 ? each[p] : -each[p]);
-            if (missing.getInt(items[p]) <= 0) missing.removeInt(items[p]);
-        }
+        if (more != 0) lacks(p, more > 0 ? 1 : -1);
         cells[cell] = (byte) now;
     }
 
     /** {@link BuildSite#work} for this order as far as it is. */
-    private static int work(Level level, BuildProjects.Project project, int cell, BlockPos pos, BlockState wanted) {
+    private static int work(Level level, BuildProjects.Project project, Blueprint blueprint, int cell, BlockPos pos,
+                            BlockState wanted) {
+        if (project.takeDown) return project.placed.has(cell) && TakeDown.stands(level, pos, wanted) ? BuildSite.TO_CLEAR : 0;
         int work = BuildSite.work(level, pos, wanted);
-        if ((work & BuildSite.TO_CLEAR) == 0 || PutOff.blocked(project.putOff.getOrDefault(cell, (byte) 0))) return work;
-        // Empty cells are only cleared at the start; what stands there later is somebody's own (theirs).
-        boolean over = project.leftovers || wanted.isAir() && project.phase != BuildProjects.Project.CLEAR;
-        return over ? 0 : work;
+        return (work & BuildSite.TO_CLEAR) != 0 && theirs(level, project, blueprint, cell, pos, wanted) ? 0 : work;
     }
 
     private static boolean turns(Level level, BlockPos pos, BlockState wanted) {
@@ -481,7 +609,8 @@ public final class SiteTally {
         MinecraftServer server = event.getServer();
         BuildProjects projects = BuildProjects.get(server);
         TALLIES.values().removeIf(tally -> projects.byId(tally.project.id) != tally.project);
-        for (SiteTally tally : TALLIES.values()) if (tally.asksChanged) tally.publish(server);
+        // A copy: telling the open desks may begin the count of another order, which joins the map.
+        for (SiteTally tally : List.copyOf(TALLIES.values())) if (tally.asksChanged) tally.publish(server);
         int now = server.getTickCount();
         SiteTally turn = null;
         for (SiteTally tally : TALLIES.values()) {

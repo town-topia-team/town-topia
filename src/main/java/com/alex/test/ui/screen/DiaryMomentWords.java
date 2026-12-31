@@ -114,7 +114,7 @@ final class DiaryMomentWords {
     static DiaryWords.W comfort(String child) {
         return plain(Tr.s("screen.dynamicvillages.diary.w.moment.comfort",
                 "%1$s had a bad dream. I got up and went over.\nUp in the night for %1$s. A bad dream. We all have them.\n"
-                        + "%1$s dreamed something bad. I told %1$s that dreams can't bite.\n%1$s had a nightmare. I went over to help.\n"
+                        + "%1$s dreamed something bad. I told them that dreams can't bite.\n%1$s had a nightmare. I went over to help.\n"
                         + "%1$s had a bad dream, and that woke me, too. That's all right.", child), null);
     }
 
@@ -202,6 +202,68 @@ final class DiaryMomentWords {
     // Beside a golem; mourning
     // ---------------------------------------------------------------------
 
+    /** Lent the Golem Sculptor a hand: with a statue, or with a new part for a golem. Written when it is done. */
+    static String golemHelp() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.golem_help",
+                "Lent the Golem Sculptor a hand today.\nHelped with a golem. Two hands more, and they were mine.\nGave the Golem Sculptor a hand. Golems don't make themselves."
+                        + "\nHelped to work on a golem. I patted it when I was done.\nHelped the Golem Sculptor with a golem. I did the bit I'm good at."
+                        + "\nLent a hand with a golem. Now I look at golems differently.");
+    }
+
+    /** Woke a golem with its magic. */
+    static String golemWoke() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.golem_woke",
+                "Woke a golem with my magic today.\nThere's one golem more in the world, and I woke it.\nI woke a golem. My hands are still tingling."
+                        + "\nCast my magic on a statue, and it isn't a statue any more.\nWoke a golem. Good morning, big one.\nWoke a golem today. I hope it remembers me kindly.");
+    }
+
+    /** Pulled a rope against an iron golem on a golem day. Said the same whoever won. */
+    static String tug() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.tug",
+                "Pulled a rope against our golem today. My arms are twice as long now.\nTug of war with the golem! My hands are still burning.\nStood on the rope against the iron golem. I pulled as hard as I could."
+                        + "\nWe all pulled against the golem. It wasn't even out of breath.\nTug of war today. I dug my heels in and held on.\nPulled the rope with the others. The golem is stronger than it looks, and it looks strong.");
+    }
+
+    /** Looked on at a game of a golem day. */
+    static String golemWatched() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.golem_watched",
+                "Went to see the golem game. I shouted myself hoarse.\nWatched the game on golem day. What a sight!\nClapped until my hands hurt. I love golem day."
+                        + "\nSaw the others play with the golem. Next time I want to join in.\nGolem day! I found a good spot and cheered.\nWatched the golem game with half the village.");
+    }
+
+    /** A child in the snowball contest against a snow golem. Said the same whoever won. */
+    static String snowballs() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.snowballs",
+                "Snowball contest with the snow golem! I got it right in the belly.\nThrew snowballs at the target today, and then at the golem.\nI ducked and the ball went right over me. Ha!"
+                        + "\nThe snow golem throws hard. I throw better.\nGot a snowball in the face. It was the best day ever.\nPlayed snowballs with the golem while everybody watched.");
+    }
+
+    /** An iron golem took it up and carried it: out of a fight, or to the Infirmary. */
+    static String carried() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.carried",
+                "Our golem picked me up and carried me out of the fight. It was very careful.\nI couldn't walk, so the golem carried me.\nThe golem held me in both arms. For a moment I felt safe.\nCarried by the iron golem today. Its arms are cold, but I didn't mind.\nI looked up and there was the golem. Then I was in the air.\nThe golem brought me away from the monsters. I must be heavy, but it didn't say.");
+    }
+
+    /** A copper golem brought its lunch to where it works. */
+    static String golemLunch() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.golem_lunch",
+                "The copper golem brought me lunch right where I work!\nLunch came on two little copper legs today.\nI was hungry, and there stood the copper golem with something to eat.\nNo walk home for lunch. The copper golem had it with it.\nThe little golem held up my lunch and waited until I took it.\nThe copper golem doesn't eat, but it knew that I was hungry.");
+    }
+
+    /** A Bard played beside a game of a golem day. */
+    static String golemMusic() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.golem_music",
+                "Played beside the golem game. I kept one eye on the golem.\nMade music for golem day. Nobody could stand still.\nPlayed for the golem game. The crowd was louder than I was."
+                        + "\nMusic for the golem game today. I missed two notes for laughing.\nGolem day needs a tune, so I played one.\nPlayed while they had their game. I think the golem liked it.");
+    }
+
+    /** The Mage called down snow blocks for the Golem Sculptor. */
+    static String madeSnow() {
+        return Tr.s("screen.dynamicvillages.diary.w.moment.snow",
+                "Made some snow for the Golem Sculptor.\nCalled down some snow. Only where I wanted it, too.\nConjured snow for a golem. My fingers are cold."
+                        + "\nMade snow for the Golem Sculptor. I didn't ask what for.\nSnow, made by me. I'm quite pleased with it.\nConjured some snow. I kept my sleeves dry.");
+    }
+
     /** Sat down beside a golem that was hurt; {@code name}: from its name tag. */
     static DiaryWords.W golem(@Nullable String name) {
         String it = name != null ? name : Tr.s("screen.dynamicvillages.diary.our_golem", "our golem");
@@ -245,14 +307,14 @@ final class DiaryMomentWords {
     /** A week after a friend, or somebody of its house or family, died. */
     static String pastGrief(String name) {
         return Tr.s("screen.dynamicvillages.diary.w.past.grief",
-                "A week without %1$s. I still miss %1$s.\nIt's been a week since we lost %1$s. I think about %1$s every day.\n"
-                        + "A week ago %1$s died. It hasn't got easier yet.\nSeven days without %1$s. I keep wanting to tell %1$s things.", name);
+                "A week without %1$s. I still look up when a door opens.\nIt's been a week since we lost %1$s. I think about them every day.\n"
+                        + "A week ago %1$s died. It hasn't got easier yet.\nSeven days without %1$s. I keep wanting to tell them things.", name);
     }
 
     /** ... or was carried off for good. */
     static String pastGone(String name) {
         return Tr.s("screen.dynamicvillages.diary.w.past.gone",
-                "A week since the kidnappers took %1$s. I hope %1$s is all right, wherever that is.\nA week without %1$s. I haven't given up hope.\n"
+                "The kidnappers took %1$s a week ago. Wherever you are, I hope you're all right.\nA week without %1$s. It still feels wrong.\n"
                         + "It's been a week since they took %1$s. I still think about it every night.", name);
     }
 
@@ -320,27 +382,31 @@ final class DiaryMomentWords {
     /** The kidnappers have somebody; it can still end well. */
     static DiaryWords.W caught(String name) {
         return plain(Tr.s("screen.dynamicvillages.diary.w.news.caught",
-                "The kidnappers have got %1$s! Somebody has to do something.\nThey took %1$s. I can't think about anything else.\n"
-                        + "Kidnappers caught %1$s. Please, somebody help.\nThe kidnappers have %1$s. I hope %1$s comes home.\n"
-                        + "%1$s was caught by the kidnappers. We have to get %1$s back.", name),
+                "The kidnappers have got %1$s! Somebody has to do something.\nThey took %1$s. I keep looking over my shoulder.\n"
+                        + "Kidnappers caught %1$s. Please, somebody help.\nThe kidnappers have %1$s. Everybody should be home at night.\n"
+                        + "%1$s was caught by the kidnappers. We can't just leave it at that.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.caught.child",
-                        "The kidnappers have got %1$s! I'm scared.\nThey took %1$s. I want %1$s to come back.", name));
+                        "The kidnappers have got %1$s! I'm scared.\nThey took %1$s. That's not fair!", name));
     }
 
-    /** ... somebody close: its child, a parent, or somebody of its house ({@code who}). */
+    /** ... somebody close: its child, a parent, somebody of its house, or one of its best friends ({@code who}). */
     static DiaryWords.W caughtClose(String who, String name) {
         return switch (who) {
             case "CHILD" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.caught_child",
-                    "The kidnappers have got %1$s. My own child.\nNot %1$s. Anybody but %1$s.\nThey took %1$s from us. Please, somebody bring %1$s home.", name), null);
+                    "The kidnappers have got %1$s. My own child.\nNot %1$s. Anybody but %1$s.\nThey took %1$s from us. Please, somebody bring my child home.", name), null);
             case "PARENT" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.caught_parent",
-                    "The kidnappers have got %1$s! That's my family!\nThey took %1$s. Please bring %1$s back. Please.", name),
+                    "The kidnappers have got %1$s! That's my family!\nThey took %1$s. Somebody go after them. Please. Please.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.caught_parent.child",
-                            "The kidnappers have got %1$s! I want %1$s back!\nThey took %1$s. I can't stop crying.", name));
+                            "The kidnappers have got %1$s! I want to go and get them back!\nThey took %1$s. I can't stop crying.", name));
+            case "FRIEND" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.caught_friend",
+                    "The kidnappers have got %1$s! That's my friend!\nThey took %1$s. Please, somebody get my friend back.\nNot %1$s! Anybody who can, please help my friend.", name),
+                    Tr.s("screen.dynamicvillages.diary.w.news.caught_friend.child",
+                            "The kidnappers have got my friend %1$s! Somebody help!\nThey took %1$s. I want my friend back.", name));
             default -> plain(Tr.s("screen.dynamicvillages.diary.w.news.caught_home",
                     "The kidnappers have got %1$s. We live under the same roof.\nThey took %1$s. I don't want to think about that empty bed at home.\n"
-                            + "Not %1$s! Somebody has to bring %1$s home.", name),
+                            + "Not %1$s! Somebody has to bring them home.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.caught_home.child",
-                            "The kidnappers have got %1$s! %1$s lives with us!\nThey took %1$s. Home isn't home like this.", name));
+                            "The kidnappers have got somebody from our house! It's %1$s!\nThey took %1$s. Home isn't home like this.", name));
         };
     }
 
@@ -384,11 +450,16 @@ final class DiaryMomentWords {
                     "%1$s got away from the kidnappers. I've got my family back.\n%1$s is free! Nothing else matters.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.freed_parent.child",
                             "%1$s got away from the kidnappers! I want a hug!\n%1$s is free! I knew it! I knew it!", name));
+            case "FRIEND" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.freed_friend",
+                    "%1$s got away from the kidnappers! I've got my friend back.\n%1$s is free! I've got so much to tell my friend.\n"
+                            + "The kidnappers don't have %1$s any more. I was so worried about my friend.", name),
+                    Tr.s("screen.dynamicvillages.diary.w.news.freed_friend.child",
+                            "%1$s is free! My friend is free!\n%1$s got away from the kidnappers! That's one very big hug from me!", name));
             default -> plain(Tr.s("screen.dynamicvillages.diary.w.news.freed_home",
-                    "%1$s got away from the kidnappers. Come home, %1$s.\n%1$s is free! We'll all be under one roof again.\n"
-                            + "Home wasn't the same without %1$s. And now %1$s is free!", name),
+                    "%1$s got away from the kidnappers. Come home soon, you.\n%1$s is free! We'll all be under one roof again.\n"
+                            + "Home wasn't the same without %1$s. And now, free again!", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.freed_home.child",
-                            "%1$s got away from the kidnappers! Soon %1$s will be home again!\n%1$s is free! Hooray!", name));
+                            "%1$s got away from the kidnappers! Soon we'll all be home again!\n%1$s is free! Hooray!", name));
         };
     }
 
@@ -428,12 +499,16 @@ final class DiaryMomentWords {
             case "PARENT" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.taken_parent",
                     "The kidnappers took %1$s away. That was my family.\n%1$s is gone. I'll never stop hoping.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.taken_parent.child",
-                            "The kidnappers took %1$s away. I want %1$s to come home. That's all I want.\n%1$s is gone. I cried and cried.", name));
+                            "The kidnappers took %1$s away. I want everybody home. That's all I want.\n%1$s is gone. I cried and cried.", name));
+            case "FRIEND" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.taken_friend",
+                    "The kidnappers took %1$s away. My friend is gone.\n%1$s is gone. I didn't even get to say goodbye.\nMy friend %1$s was carried off. I'll keep a place for them in my heart.", name),
+                    Tr.s("screen.dynamicvillages.diary.w.news.taken_friend.child",
+                            "The kidnappers took my friend %1$s away. That's so unfair.\n%1$s is gone. We were friends.", name));
             default -> plain(Tr.s("screen.dynamicvillages.diary.w.news.taken_home",
                     "The kidnappers took %1$s away. The house feels too big now.\n%1$s is gone. There's an empty bed at home.\n"
                             + "No more %1$s at home. I can't get used to that.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.taken_home.child",
-                            "The kidnappers took %1$s away. %1$s lived with us.\n%1$s is gone. It's too quiet at home.", name));
+                            "The kidnappers took %1$s away. We lived in the same house.\n%1$s is gone. It's too quiet at home.", name));
         };
     }
 
@@ -445,15 +520,20 @@ final class DiaryMomentWords {
     static DiaryWords.W deathClose(String who, String name) {
         return switch (who) {
             case "CHILD" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.death_child",
-                    "%1$s died. My child. I have no words.\nWe lost our %1$s. Nothing is right any more.\n%1$s is gone. I'll carry %1$s in my heart, always.", name), null);
+                    "%1$s died. My child. I have no words.\nWe lost our %1$s. Nothing is right any more.\n%1$s is gone. I'll carry them in my heart, always.", name), null);
             case "PARENT" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.death_parent",
-                    "%1$s died. That was my family. I don't know what to do.\nI lost %1$s. I wasn't ready for that.\n%1$s is gone. I'll try to make %1$s proud.", name),
+                    "%1$s died. That was my family. I don't know what to do.\nI lost %1$s. I wasn't ready for that.\n%1$s is gone. I'll try to make them proud.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.death_parent.child",
-                            "%1$s died. I want %1$s back.\n%1$s is gone. I can't stop crying.", name));
+                            "%1$s died. I want them back.\n%1$s is gone. I can't stop crying.", name));
+            case "FRIEND" -> plain(Tr.s("screen.dynamicvillages.diary.w.news.death_friend",
+                    "%1$s died. We were friends. I don't know what to say.\nI've lost a good friend. Goodbye, %1$s.\n%1$s is gone. I still had so much to tell them.\n"
+                            + "Not %1$s. Who am I going to talk to now?", name),
+                    Tr.s("screen.dynamicvillages.diary.w.news.death_friend.child",
+                            "%1$s died. We were friends.\n%1$s is gone. I want my friend back.", name));
             default -> plain(Tr.s("screen.dynamicvillages.diary.w.news.death_home",
                     "%1$s died. We shared a house. I can't believe it.\n%1$s is gone. It'll be so quiet at home.\nWe lost %1$s. There's an empty bed at home now.", name),
                     Tr.s("screen.dynamicvillages.diary.w.news.death_home.child",
-                            "%1$s died. %1$s lived with us. I'm so sad.\n%1$s is gone. Who's going to sleep in that bed now?", name));
+                            "%1$s died. We lived in the same house. I'm so sad.\n%1$s is gone. Who's going to sleep in that bed now?", name));
         };
     }
 

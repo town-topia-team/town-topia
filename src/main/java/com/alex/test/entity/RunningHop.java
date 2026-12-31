@@ -6,8 +6,6 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.pathfinder.Node;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -115,28 +113,14 @@ final class RunningHop {
 
     /**
      * Whether the way it is going climbs onto {@code step}: the target is up there
-     * past it (a straight walk to a waypoint), or the vanilla route's next few
-     * nodes include the step's top. Running at some block that the route goes
-     * round must not set off a jump.
+     * past it. Running at some block that the route goes round must not set off a jump.
      */
     private static boolean routeClimbs(NpcEntity npc, BlockPos step, double wantedX, double wantedY, double wantedZ,
                                        double feetY) {
-        if (wantedY - feetY > npc.maxUpStep()) {
-            double toStep = horizontalDistSq(npc.getX(), npc.getZ(), step.getX() + 0.5, step.getZ() + 0.5);
-            double toTarget = horizontalDistSq(npc.getX(), npc.getZ(), wantedX, wantedZ);
-            if (toTarget + 0.5 >= toStep) return true;
-        }
-        Path path = npc.getNavigation().getPath();
-        if (path == null || path.isDone()) return false;
-        int stepTop = step.getY() + 1;
-        int last = Math.min(path.getNodeCount(), path.getNextNodeIndex() + 3);
-        for (int i = path.getNextNodeIndex(); i < last; i++) {
-            Node node = path.getNode(i);
-            if (node.y >= stepTop && Math.abs(node.x - step.getX()) <= 1 && Math.abs(node.z - step.getZ()) <= 1) {
-                return true;
-            }
-        }
-        return false;
+        if (wantedY - feetY <= npc.maxUpStep()) return false;
+        double toStep = horizontalDistSq(npc.getX(), npc.getZ(), step.getX() + 0.5, step.getZ() + 0.5);
+        double toTarget = horizontalDistSq(npc.getX(), npc.getZ(), wantedX, wantedZ);
+        return toTarget + 0.5 >= toStep;
     }
 
     private static boolean isClear(Level level, BlockPos pos) {

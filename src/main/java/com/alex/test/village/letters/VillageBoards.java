@@ -51,7 +51,7 @@ public final class VillageBoards {
     private static void fill(VillageLetters letters, VillageBoardBlockEntity board) {
         List<String> names = new ArrayList<>();
         for (Newcomer who : letters.letters) names.add(who.name());
-        board.show(names, letters.pins());
+        board.show(names, letters.wanted());
     }
 
     /** Something hangs there or no longer does: every board that is loaded shows it. Forgets boards that are gone. */
@@ -88,6 +88,17 @@ public final class VillageBoards {
         LettersData data = LettersData.get(level.getServer());
         data.of(village).boardTaken = true;
         data.setDirty();
+    }
+
+    /** {@link #any} for callers without the level. */
+    public static boolean stands(VillageManager village) {
+        return village.getLevel() instanceof ServerLevel level && any(village, level);
+    }
+
+    /** Whether everybody who lives here was loaded at the same time once, so that every job somebody does is known. */
+    public static boolean everybodySeen(VillageManager village) {
+        return village.getVillagers().isEmpty() || !(village.getLevel() instanceof ServerLevel level)
+                || LettersData.get(level.getServer()).of(village).sizeKnown;
     }
 
     /** Whether a board of this village stands somewhere, as far as anybody knows. */

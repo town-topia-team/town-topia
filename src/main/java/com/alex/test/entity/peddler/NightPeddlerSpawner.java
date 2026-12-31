@@ -7,7 +7,6 @@ import com.alex.test.village.NavGraph;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.visitors.NightPeddlerState;
 import com.alex.test.village.visitors.VisitorArrivalSites;
 import com.alex.test.village.walk.OwnNavigation;
@@ -105,7 +104,7 @@ public final class NightPeddlerSpawner {
         if (out.lengthSqr() < 1e-3) return spot;
         out = out.normalize();
         // Not from behind a cliff or a river: he would still be on his way round it when he should be sitting there.
-        NavGraph map = WalkFeel.ownWalkPeddler ? OwnNavigation.mapAt(level, village, spot) : null;
+        NavGraph map = OwnNavigation.mapAt(level, village, spot);
         Long2IntMap steps = map == null ? null : AStarPathfinder.stepsTo(map, spot, RouteRules.OPENS_NOTHING, NightPeddlerEntity.LOOKED_AT);
         for (int dist : FROM_DISTANCES) {
             for (int turn : FROM_TURNS) {

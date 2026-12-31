@@ -1,10 +1,10 @@
 package com.alex.test.village.golem;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.VillageDays;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.brain.TavernDances;
 import com.alex.test.village.building.Building;
-import com.alex.test.village.raid.WideMapWalk;
 import com.alex.test.village.building.TavernBuilding;
 import com.alex.test.village.golem.walk.GolemNavigation;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
@@ -38,8 +38,7 @@ final class GolemVisitGoal extends Goal {
     private final VillageGolem own;
     /** Only gets it out, and fast: what it has to fight is outside. Above fighting. */
     private final boolean urgent;
-    /** To music from anywhere in the village: Minecraft's own path sees 16 blocks far. */
-    private final WideMapWalk wide;
+    /** To music, from anywhere in the village. */
     private boolean fromFar;
     private Step step = Step.WALK;
     @Nullable private Building place;
@@ -55,7 +54,6 @@ final class GolemVisitGoal extends Goal {
         this.golem = golem;
         this.own = own;
         this.urgent = urgent;
-        this.wide = new WideMapWalk(golem, own::village);
         nextAt = golem.tickCount + 1200 + golem.getRandom().nextInt(WAIT);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
     }
@@ -75,11 +73,12 @@ final class GolemVisitGoal extends Goal {
             return false;
         }
         // In a room it never went into by itself (built round it, put there): it learns the door, and next time comes out by it.
-        if (!urgent && golem.getScale() == 1 && golem.getTarget() == null && golem.tickCount >= outAt) {
+        if (!urgent && golem.getScale() == 1 && !own.isOffToTheDigSite() && golem.getTarget() == null && golem.tickCount >= outAt) {
             outAt = golem.tickCount + OUT_RETRY;
             VillageManager here = own.village();
             if (here != null && here.getBuildings().stream().anyMatch(b -> b.getNavMeshBlocks().contains(golem.blockPosition()))) own.wokeUp(level, here);
         }
+        if (!urgent && !own.wishes(VillageGolem.Wish.VISIT) && own.move() != null) return false;     // a trunk on its shoulder, or on its knee
         if (golem.getScale() != 1) return false;                      // the doorways are measured for one of the usual size
         boolean asked = own.wishes(VillageGolem.Wish.VISIT);
         Building music = urgent || asked || golem.tickCount < listensAt ? null : music(level);
@@ -108,14 +107,14 @@ final class GolemVisitGoal extends Goal {
         if (own.helper() != GolemHelper.BARD) return null;
         listensAt = golem.tickCount + LISTENS_EVERY;
         VillageManager village = own.village();
-        if (village == null || dancedOn == level.getDayTime() / 24000) return null;
+        if (village == null || dancedOn == VillageDays.dayIndex(level.getDayTime())) return null;
         for (Building building : village.getBuildings()) if (building instanceof TavernBuilding && building.isValid() && TavernDances.musicPlaying(level, building.getItemFrameId())) return building;
         return null;
     }
 
     private boolean canWalkTo(net.minecraft.world.phys.Vec3 spot) {
         GolemNavigation map = GolemNavigation.onTheMap(golem);
-        return map != null ? map.canWalkTo(spot) : canWalkTo(before(spot), 0);
+        return map != null && map.canWalkTo(spot);
     }
 
     private boolean canWalkTo(net.minecraft.core.BlockPos spot, int near) {
@@ -160,23 +159,11 @@ final class GolemVisitGoal extends Goal {
             step = Step.OUT;
         } else {
             step = Step.WALK;
-            wide.drop();
-            if (!fromFar || GolemNavigation.onTheMap(golem) != null) walkTo(way.outside());
+            walkTo(way.outside());
         }
     }
 
-    /**
-     * The block to walk to for a spot close to a wall. Minecraft takes a body this wide to stand on two by two blocks
-     * from here on, so the spot's own block would count as inside the wall. The last bit it goes by itself.
-     */
-    static net.minecraft.core.BlockPos before(net.minecraft.world.phys.Vec3 spot) {
-        return new net.minecraft.core.BlockPos((int) Math.round(spot.x - 1), net.minecraft.util.Mth.floor(spot.y + 0.01), (int) Math.round(spot.z - 1));
-    }
-
-    /**
-     * Minecraft calls a path of a body this wide done up to 1.4 blocks beside the spot, and asked again it has no further
-     * to go: from there it walks straight at the spot. True while it does.
-     */
+    /** Its walk ends up to two blocks beside the spot: from there it goes straight at it. True while it does. */
     static boolean lastSteps(IronGolem golem, net.minecraft.world.phys.Vec3 spot, double pace) {
         double dx = spot.x - golem.getX(), dz = spot.z - golem.getZ();
         if (!golem.getNavigation().isDone() || dx * dx + dz * dz > 2 * 2 || Math.abs(golem.getY() - spot.y) >= 0.6
@@ -188,12 +175,7 @@ final class GolemVisitGoal extends Goal {
 
     private void walkTo(net.minecraft.world.phys.Vec3 spot) {
         GolemNavigation map = GolemNavigation.onTheMap(golem);
-        if (map != null) {
-            map.walkTo(spot, own.pace());
-            return;
-        }
-        golem.getNavigation().moveTo(golem.getNavigation().createPath(before(spot), 0), own.pace());
-        com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.GOLEM, golem);
+        if (map != null) map.walkTo(spot, own.pace());
     }
 
     private boolean isAt(net.minecraft.world.phys.Vec3 spot) {
@@ -217,6 +199,8 @@ final class GolemVisitGoal extends Goal {
         if (over || !golem.isAlive()) return false;
         if (crossing != null && crossing.underWay()) return true;
         if (golem.isLeashed() || golem.isPassenger()) return false;
+        // It is wanted at the rope, and not at the door yet.
+        if (!urgent && com.alex.test.village.golem.day.TugOfWar.of(golem) != null && !own.isStillIndoors((ServerLevel) golem.level())) return false;
         LivingEntity target = golem.getTarget();
         // The enemy came up to the door while it waited there: fight.
         return urgent ? target != null && isOutOfReach(target) : target == null;
@@ -233,12 +217,10 @@ final class GolemVisitGoal extends Goal {
                     step = Step.IN;
                 } else if (ticks > (fromFar ? FAR_WALK_TICKS : WALK_TICKS)) {
                     // No way there from here: not again and again the whole evening.
-                    if (fromFar) dancedOn = level.getDayTime() / 24000;
+                    if (fromFar) dancedOn = VillageDays.dayIndex(level.getDayTime());
                     over = true;
                 } else if (ticks % 20 == 0 && way.isTaken(level, golem)) {
                     over = true;
-                } else if (fromFar && !isNear(way.outside()) && GolemNavigation.onTheMap(golem) == null && wide.tick(net.minecraft.core.BlockPos.containing(way.outside()), own.pace(), WideMapWalk.Goal.PLACE)) {
-                    return;
                 } else if (lastSteps(golem, way.outside(), own.pace())) {
                     return;
                 } else if (golem.getNavigation().isDone() && ticks % 20 == 0) {
@@ -254,7 +236,7 @@ final class GolemVisitGoal extends Goal {
                         stays = STAYS + golem.getRandom().nextInt(STAYS_MORE);
                         if (own.helper() == GolemHelper.BARD && place instanceof TavernBuilding) {
                             stays += DANCES_MORE;
-                            dancedOn = level.getDayTime() / 24000;
+                            dancedOn = VillageDays.dayIndex(level.getDayTime());
                         }
                     }
                     case FAILED -> over = true;
@@ -331,7 +313,6 @@ final class GolemVisitGoal extends Goal {
     public void stop() {
         if (crossing != null) crossing.breakOff();
         if (step == Step.WALK && fromFar) golem.getNavigation().stop();
-        wide.drop();
         if (danced != 0) own.stop();
         danced = 0;
         crossing = null;

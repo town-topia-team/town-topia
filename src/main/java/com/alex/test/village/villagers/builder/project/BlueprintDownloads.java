@@ -21,10 +21,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * An ordered blueprint's file on its way to a player who sees the site, in pieces: the client draws the building
- * see-through from it. One file per player at a time, a new one no sooner than {@link #WAIT_TICKS} after the last
- * was begun. Read off the server thread. A file that is missing is not sent at all: the order's own line says so.
- * Server thread only.
+ * An ordered blueprint's file on its way to a player, in pieces: the client draws the building see-through on its site
+ * from it, or builds it again ("Build again" on the desk). One file per player at a time, a new one no sooner than
+ * {@link #WAIT_TICKS} after the last was begun. Read off the server thread. For a file that is missing one piece goes out
+ * that says so: a file of no bytes. Server thread only.
  */
 public final class BlueprintDownloads {
     private BlueprintDownloads() {}
@@ -75,7 +75,10 @@ public final class BlueprintDownloads {
             if (!download.file.isDone()) continue;
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null || download.file.isCompletedExceptionally()) {
-                if (player != null) DynamicVillages.LOGGER.debug("[Builder] No file {} to show an ordered build", download.hash);
+                if (player != null) {
+                    DynamicVillages.LOGGER.debug("[Builder] No file {} of an ordered build", download.hash);
+                    PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.GhostFile(download.hash, 0, 0, new byte[0]));
+                }
                 each.remove();
                 continue;
             }

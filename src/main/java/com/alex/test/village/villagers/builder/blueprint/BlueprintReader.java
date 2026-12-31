@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.Tr;
 import com.alex.test.village.WalkFeel;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -8,16 +9,21 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 
+import javax.annotation.Nullable;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,7 +62,6 @@ public final class BlueprintReader {
     /** The same for what a block has filled up with: a composter's bone meal, a hive's honey. */
     private static final List<IntegerProperty> FILLED = List.of(BlockStateProperties.LEVEL_COMPOSTER, BlockStateProperties.LEVEL_HONEY);
 
-    private static final String DAMAGED = "This file is damaged, so it can't be read.";
     /** This mod's own tag in a copied building's file; other tools ignore it. */
     public static final String COPY_TAG = "dynamicvillages";
     /** In {@link #COPY_TAG}: the row of the floor under the copied building's door. */
@@ -75,8 +80,23 @@ public final class BlueprintReader {
         return read(readNbt(bytes), nameHint);
     }
 
+    /**
+     * A file a player or a theme brings. WorldEdit, Litematica and structure blocks save a whole box, air too: with
+     * {@code keepGround} the air in the open is left out ({@link OpenAir}), so it neither digs nor counts as size; else the
+     * whole box is dug out. Either way {@link Blueprint#surroundings} says how much that is. In a file without any air
+     * (Create's) the rooms are air all the same ({@link #emptyRooms}). Copies of this mod ({@link #COPY_TAG}) are read as ever.
+     */
+    public static Blueprint read(byte[] bytes, String nameHint, boolean keepGround) throws BlueprintException {
+        return read(readNbt(bytes), nameHint, keepGround);
+    }
+
     /** Reads an already unpacked file, e.g. one this mod saved itself. No file size check. */
     public static Blueprint read(CompoundTag root, String nameHint) throws BlueprintException {
+        return read(root, nameHint, null);
+    }
+
+    /** {@code keepGround}: null for the files this mod writes; they are in the same format, and their air is meant. */
+    private static Blueprint read(CompoundTag root, String nameHint, @Nullable Boolean keepGround) throws BlueprintException {
         Raw raw;
         try {
             raw = parse(root);
@@ -84,9 +104,12 @@ public final class BlueprintReader {
             throw e;
         } catch (RuntimeException e) {
             // A hand-made or cut-off file can break any getter in surprising ways.
-            throw new BlueprintException(DAMAGED, e);
+            throw new BlueprintException(BlueprintException.damaged(), e);
         }
-        return assemble(raw, cleanName(nameHint), floorRow(root, raw.sizeY));
+        // A copy holds only what belongs to the building, and what air it has is meant.
+        Blueprint blueprint = assemble(raw, cleanName(nameHint), floorRow(root, raw.sizeY),
+                root.contains(COPY_TAG, Tag.TAG_COMPOUND) ? null : keepGround);
+        return blueprint.withKind(BlueprintKind.read(root.getCompound(COPY_TAG), blueprint));
     }
 
     /** The floor row a copy of this mod wrote ({@link #FLOOR_KEY}); -1 when the file has none that fits. */
@@ -101,7 +124,7 @@ public final class BlueprintReader {
     public static CompoundTag readNbt(byte[] bytes) throws BlueprintException {
         BlueprintLimits.checkFileSize(bytes.length);
         if (bytes.length < 3) {
-            throw new BlueprintException("This file is empty.");
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.empty_file", "This file is empty."));
         }
         NbtAccounter accounter = NbtAccounter.create(BlueprintLimits.MAX_NBT_BYTES);
         boolean gzip = (bytes[0] & 0xFF) == 0x1F && (bytes[1] & 0xFF) == 0x8B;
@@ -111,10 +134,10 @@ public final class BlueprintReader {
             }
             return NbtIo.read(new DataInputStream(new ByteArrayInputStream(bytes)), accounter);
         } catch (IOException e) {
-            throw new BlueprintException("This file is not a blueprint Minecraft can read, or it is damaged.", e);
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.not_a_blueprint", "This file is not a blueprint Minecraft can read, or it is damaged."), e);
         } catch (RuntimeException e) {
             // NbtAccounterException: the file unpacks to more than MAX_NBT_BYTES or nests too deep.
-            throw new BlueprintException("This file holds too much data to read safely.", e);
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.too_much_data", "This file holds too much data to read safely."), e);
         }
     }
 
@@ -186,12 +209,12 @@ public final class BlueprintReader {
         if (root.contains("Blocks", Tag.TAG_BYTE_ARRAY)
                 && (root.contains("Materials", Tag.TAG_STRING) || root.contains("Data", Tag.TAG_BYTE_ARRAY))) {
             // MCEdit / old WorldEdit: numeric block ids from before the 1.13 flattening.
-            throw new BlueprintException("This file is from before Minecraft 1.13, so it can't be read.");
+            throw new BlueprintException(BlueprintException.tooOld());
         }
         if (root.contains("size", Tag.TAG_LIST) && root.contains("blocks", Tag.TAG_LIST)) {
             return VanillaStructureFormat.read(root);
         }
-        throw new BlueprintException("This file is not a blueprint this mod can read.");
+        throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.not_ours", "This file is not a blueprint this mod can read."));
     }
 
     // =========================================================================
@@ -232,12 +255,12 @@ public final class BlueprintReader {
         }
     }
 
-    /** Throws {@link #DAMAGED}; formats use it for impossible values. */
+    /** Says that the file is damaged; formats use it for impossible values. */
     static BlueprintException damaged() {
-        return new BlueprintException(DAMAGED);
+        return new BlueprintException(BlueprintException.damaged());
     }
 
-    private static Blueprint assemble(Raw raw, String name, int floorRow) throws BlueprintException {
+    private static Blueprint assemble(Raw raw, String name, int floorRow, @Nullable Boolean keepGround) throws BlueprintException {
         BlueprintLimits.checkSize(raw.sizeX, raw.sizeY, raw.sizeZ);
         BlueprintLimits.checkPalette(raw.palette.size());
 
@@ -258,7 +281,7 @@ public final class BlueprintReader {
                 remap[i] = Blueprint.VOID;
                 continue;
             }
-            state = unused(state);
+            state = AsNew.of(unused(state));
             Integer at = seen.get(state);
             if (at == null) {
                 at = palette.size();
@@ -283,6 +306,20 @@ public final class BlueprintReader {
                 nonVoid++;
             }
         }
+        // Before the tidying: water beside a room is another thing than water beside ground.
+        if (keepGround != null && raw.format == Blueprint.SourceFormat.STRUCTURE) {
+            nonVoid += emptyRooms(raw, resolved.states(), palette, cells, BlueprintLimits.MAX_NON_VOID - nonVoid);
+        }
+        AsNew.tidy(raw.sizeX, raw.sizeY, raw.sizeZ, palette, cells);
+        Blueprint.Surroundings surroundings = null;
+        if (keepGround != null) {
+            BitSet open = openAir(raw.sizeX, raw.sizeY, raw.sizeZ, palette, cells);
+            if (!open.isEmpty()) surroundings = new Blueprint.Surroundings(open.cardinality(), keepGround);
+            if (keepGround) {
+                for (int i = open.nextSetBit(0); i >= 0; i = open.nextSetBit(i + 1)) cells[i] = Blueprint.VOID;
+                nonVoid -= open.cardinality();
+            }
+        }
         Map<String, Integer> unknown = new LinkedHashMap<>();
         for (int i = 0; i < rawSize; i++) {
             String id = resolved.unknownIds()[i];
@@ -291,9 +328,8 @@ public final class BlueprintReader {
             }
         }
         if (nonVoid == 0) {
-            throw new BlueprintException(unknown.isEmpty()
-                    ? "This blueprint has no blocks in it."
-                    : "None of the blocks in this blueprint exist in this game.");
+            throw new BlueprintException(unknown.isEmpty() ? BlueprintException.noBlocks()
+                    : Tr.c("screen.dynamicvillages.blueprint.none_exist", "None of the blocks in this blueprint exist in this game."));
         }
         BlueprintLimits.checkNonVoid(nonVoid);
 
@@ -305,8 +341,63 @@ public final class BlueprintReader {
                 blockEntities.put(e.getKey(), e.getValue());
             }
         }
-        return new Blueprint(name, raw.sizeX, raw.sizeY, raw.sizeZ, palette, cells, blockEntities, unknown,
+        Blueprint blueprint = new Blueprint(name, raw.sizeX, raw.sizeY, raw.sizeZ, palette, cells, blockEntities, unknown,
                 raw.format, raw.dataVersion, floorRow);
+        return surroundings == null ? blueprint : blueprint.withSurroundings(surroundings);
+    }
+
+    /** The empty cells round the building ({@link OpenAir}). */
+    private static BitSet openAir(int sizeX, int sizeY, int sizeZ, List<BlockState> palette, int[] cells) {
+        BitSet airs = new BitSet(cells.length);
+        for (int i = 0; i < cells.length; i++) {
+            if (cells[i] != Blueprint.VOID && palette.get(cells[i]).isAir()) airs.set(i);
+        }
+        return open(sizeX, sizeY, sizeZ, palette, cells, airs);
+    }
+
+    /** Those of {@code airs} that lie in the open. Leaves let the air through: under a tree is no room. */
+    private static BitSet open(int sizeX, int sizeY, int sizeZ, List<BlockState> palette, int[] cells, BitSet airs) {
+        int kinds = palette.size();
+        boolean[] wall = new boolean[kinds], roof = new boolean[kinds];
+        for (int p = 0; p < kinds; p++) {
+            BlockState state = palette.get(p);
+            wall[p] = state.blocksMotion() && !(state.getBlock() instanceof LeavesBlock);
+            roof[p] = wall[p] && !state.is(BlockTags.LOGS);
+        }
+        BitSet walls = new BitSet(cells.length), roofs = new BitSet(cells.length);
+        for (int i = 0; i < cells.length; i++) {
+            int p = cells[i];
+            if (p == Blueprint.VOID) continue;
+            walls.set(i, wall[p]);
+            roofs.set(i, roof[p]);
+        }
+        return OpenAir.find(sizeX, sizeY, sizeZ, airs, walls, roofs);
+    }
+
+    /**
+     * Create saves no air at all, so its file says nothing about the rooms, and on a slope the hill would stay in them.
+     * The cells it doesn't name are air where they lie inside the building; one it names as "leave alone", or by a block this
+     * game lacks, stays as it is. Changes {@code cells}, may add to {@code palette}; returns how many. More than {@code most}
+     * would be too much for one order: then the rooms stay as the land has them, better than no building at all.
+     */
+    private static int emptyRooms(Raw raw, BlockState[] states, List<BlockState> palette, int[] cells, int most) {
+        BitSet rooms = new BitSet(cells.length);
+        for (int i = 0; i < cells.length; i++) {
+            int p = raw.cells[i];
+            if (p == Blueprint.VOID) rooms.set(i);
+            else if (states[p] != null && states[p].isAir()) return 0;
+        }
+        if (rooms.isEmpty()) return 0;
+        rooms.andNot(open(raw.sizeX, raw.sizeY, raw.sizeZ, palette, cells, rooms));
+        if (rooms.isEmpty() || rooms.cardinality() > most) return 0;
+        BlockState air = Blocks.AIR.defaultBlockState();
+        int at = palette.indexOf(air);
+        if (at < 0) {
+            at = palette.size();
+            palette.add(air);
+        }
+        for (int i = rooms.nextSetBit(0); i >= 0; i = rooms.nextSetBit(i + 1)) cells[i] = at;
+        return rooms.cardinality();
     }
 
     /** "C:/x/My House.schem" -> "My House". */

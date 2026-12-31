@@ -158,6 +158,16 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
         return book.byBook();
     }
 
+    /** How this window was opened, with what the book told it. */
+    public MayorBookInfo book() {
+        return book;
+    }
+
+    /** Opened away from the Mayor, by its book or by the button in the Town Hall. */
+    public boolean remote() {
+        return book.remote();
+    }
+
     /** This player has had a Mayor's Book, or just asked for one here. */
     public boolean bookTaken() {
         return book.taken() || bookAsked;
@@ -204,6 +214,16 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
     /** The village's one free Village Board is still to be had. */
     public boolean boardWaiting() {
         return book.boardWaiting() && !boardAsked;
+    }
+
+    /** A Village Board stood in the village when this window opened. */
+    public boolean boardStands() {
+        return book.boardStands();
+    }
+
+    /** Everybody who lives here was loaded once: no job is missing from the shop that somebody already does. */
+    public boolean allSeen() {
+        return book.allSeen();
     }
 
     public void markBoardAsked() {
@@ -397,13 +417,13 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
 
     @Override
     public boolean stillValid(Player player) {
-        return mayor == null || com.alex.test.town.MayorBook.reaches(player, mayor, book.byBook());
+        return mayor == null || com.alex.test.town.MayorBook.reaches(player, mayor, book);
     }
 
     @Override
     public boolean isForNpc(NpcEntity npc) {
-        // By book the Mayor is not being talked to: it walks on and does not turn its head.
-        return mayor == npc && !book.byBook();
+        // By book or from the Town Hall the Mayor is not being talked to: it walks on and does not turn its head.
+        return mayor == npc && !book.remote();
     }
 
     @Override

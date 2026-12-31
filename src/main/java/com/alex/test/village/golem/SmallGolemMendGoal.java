@@ -3,7 +3,6 @@ package com.alex.test.village.golem;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.brain.StandClaims;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
-import com.alex.test.village.raid.WideMapWalk;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,21 +20,19 @@ import java.util.EnumSet;
 final class SmallGolemMendGoal extends Goal {
 
     private static final int LOOKS_EVERY = 20, RETRY = 600, WALK_TICKS = 1200, PATIENCE = 4800, GAVE_UP = 6000, STILL_AT_IT = 400;
-    private static final double PACE = 1.15, THERE = 0.25, NEAR = 8;
+    private static final double PACE = 1.15, THERE = 0.25;
     private static final float TURN = 12F, FIT_FOR_A_RAID = 0.5F;
 
     private final AbstractGolem golem;
     private final SmallGolem own;
     @Nullable private MendPlace place;
     private int ticks, nextAt;
-    private final WideMapWalk wide;
     private float before;
     private boolean there, over, called;
 
     SmallGolemMendGoal(AbstractGolem golem, SmallGolem own) {
         this.golem = golem;
         this.own = own;
-        this.wide = new WideMapWalk(golem, own::village);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
     }
 
@@ -74,7 +71,6 @@ final class SmallGolemMendGoal extends Goal {
         own.callHome(false);
         own.setMendPlace(place, false);
         SmallGolemOutdoorsGoal.openDoors(golem, true);
-        wide.drop();
         ticks = 0;
         there = over = false;
     }
@@ -122,9 +118,8 @@ final class SmallGolemMendGoal extends Goal {
             own.setMendPlace(place, true);
             own.playSettled();
         } else if (far < 1.2) golem.getMoveControl().setWantedPosition(to.x, to.y, to.z, 0.7);
-        else if (far > NEAR && !com.alex.test.village.golem.walk.GolemNavigation.isOnTheMap(golem) && wide.tick(place.seat(), PACE, WideMapWalk.Goal.PLACE)) return;     // Minecraft's own path sees 16 blocks far
         else if (ticks % 20 == 1) {
-            // Onto the very tile: by itself Minecraft is content with the one beside it.
+            // Onto the very tile: asked for somebody, the one beside it would do.
             golem.getNavigation().moveTo(golem.getNavigation().createPath(place.seat(), 0), PACE);
         }
     }
@@ -143,7 +138,6 @@ final class SmallGolemMendGoal extends Goal {
         if (golem.level() instanceof ServerLevel level && place != null) StandClaims.release(level, place.seat(), golem.getUUID());
         own.setMendPlace(null, false);
         SmallGolemOutdoorsGoal.openDoors(golem, false);
-        wide.drop();
         golem.getNavigation().stop();
         place = null;
         // Cut short by a fight: not at once again.

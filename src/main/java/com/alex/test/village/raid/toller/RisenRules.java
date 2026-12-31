@@ -56,6 +56,13 @@ public final class RisenRules {
         return Math.max(0, all - Math.max(0, marching));
     }
 
+    /** On a village's first raid: one for every two defenders who are not at him themselves, so that none of them stands about. None in a small village. */
+    static final int FIRST_MOST = 3;
+
+    public static int onFirstVisit(int defenders) {
+        return Math.min(FIRST_MOST, Math.max(0, defenders - TollerTurns.MOST) / 2);
+    }
+
     /** Which of {@code of} hold a crossbow: about a third, never the first. */
     static boolean isBow(int number) {
         return number % 3 == 1;
@@ -88,7 +95,7 @@ public final class RisenRules {
         return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, ahead)))) <= arc + Math.toDegrees(Math.atan2(wide / 2, off));
     }
 
-    /** Of {@code near} defenders fit to fight at least so many stay round the Toller, whatever else is about. */
+    /** With the Risen about, so many of {@code near} defenders fit to fight are at the Toller or hold a called one at most: the others are for them. */
     static int staysOnHim(int near, int ringMost) {
         return Math.min(ringMost, (near + 1) / 2);
     }

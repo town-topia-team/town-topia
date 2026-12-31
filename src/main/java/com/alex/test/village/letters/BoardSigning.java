@@ -7,6 +7,7 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.visitors.NewcomerWalk;
 import com.alex.test.village.visitors.TravelerGatheringSpots;
 import com.alex.test.village.visitors.TravelerLifecycleRules;
+import com.alex.test.village.villagers.core.ProfessionSkill;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -19,8 +20,8 @@ import net.minecraft.world.phys.Vec3;
 import javax.annotation.Nullable;
 
 /**
- * A nomad looking for work: while job tokens hang on the Village Board, a guest who has settled at the Town Hall walks over
- * by day, writes their name under them and goes back. The names are what the board's Hire page offers. Nothing here is
+ * A nomad looking for work: while posters hang on the Village Board, a guest who knows one of those jobs and has settled at
+ * the Town Hall walks over by day, writes their name on it and goes back. The Hire page marks whoever signed. Nothing here is
  * saved but the name: a walk cut off begins again.
  */
 public final class BoardSigning {
@@ -60,11 +61,27 @@ public final class BoardSigning {
 
     private boolean wants(VillageManager village, ServerLevel level) {
         VillageLetters letters = LettersData.get(level.getServer()).of(village);
-        // Somebody who came for one job signs for that one only.
-        if (nomad.newcomer() != null && !letters.pins().contains(nomad.newcomer().name())) return false;
-        return !letters.pins().isEmpty() && (writing > 0 || !letters.hasSigned(nomad.getUUID()))
+        return knowsWanted(letters) && (writing > 0 || !letters.hasSigned(nomad.getUUID()))
                 && BoardDesk.canSign(nomad, village) && !village.raids().isBusy()
                 && Math.floorMod(level.getDayTime(), TravelerLifecycleRules.DAY_TICKS) < LAST_CLOCK;
+    }
+
+    /** Only for a job they know; somebody who came for one job signs for that one only. */
+    private boolean knowsWanted(VillageLetters letters) { return knowsWanted(nomad, letters); }
+
+    /** After a poster came down: whoever signed only for that job may sign again when it is wanted again. */
+    static void forgetOld(VillageManager village, ServerLevel level, VillageLetters letters) {
+        for (NomadEntity each : village.nomads().currentNomads(level)) {
+            if (letters.hasSigned(each.getUUID()) && !knowsWanted(each, letters)) letters.signed.remove(each.getUUID());
+        }
+    }
+
+    private static boolean knowsWanted(NomadEntity nomad, VillageLetters letters) {
+        java.util.List<String> wanted = letters.wanted();
+        if (wanted.isEmpty()) return false;
+        if (nomad.newcomer() != null) return wanted.contains(nomad.newcomer().name());
+        for (ProfessionSkill skill : nomad.getProfessionSkills()) if (wanted.contains(skill.profession().name())) return true;
+        return false;
     }
 
     private void write(VillageManager village, ServerLevel level) {
@@ -78,6 +95,8 @@ public final class BoardSigning {
         if (writing == 10 || writing == 24 || writing == 38) nomad.swing(InteractionHand.MAIN_HAND);
         if (writing == 38) {
             LettersData data = LettersData.get(level.getServer());
+            // Whoever has left the village since is forgotten.
+            data.of(village).signed.removeIf(id -> village.nomads().departureFor(id) == null);
             data.of(village).signed.add(nomad.getUUID());
             data.setDirty();
             level.playSound(null, nomad, SoundEvents.VILLAGER_WORK_CARTOGRAPHER, SoundSource.NEUTRAL, 0.7F, 1.1F);

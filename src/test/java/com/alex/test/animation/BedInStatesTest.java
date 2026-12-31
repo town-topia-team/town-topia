@@ -177,6 +177,32 @@ class BedInStatesTest {
         Set<VillagerAnimationState> standing = EnumSet.of(VillagerAnimationState.BED_UP, VillagerAnimationState.BED_UP_LOW,
                 VillagerAnimationState.BED_READY, VillagerAnimationState.BED_READY_TIRED, VillagerAnimationState.HOME_WARM,
                 VillagerAnimationState.HOME_WINDOW, VillagerAnimationState.HOME_TUCK_IN);
+        for (com.alex.test.village.brain.ArmorDressing.Piece piece : com.alex.test.village.brain.ArmorDressing.Piece.values()) {
+            for (boolean takesOff : new boolean[]{true, false}) {
+                VillagerAnimationState move = VillagerAnimationState.armorMove(piece, takesOff);
+                standing.add(move);
+                assertEquals(piece, move.armorPiece());
+                assertEquals(takesOff, move.takesArmorOff());
+                assertEquals(com.alex.test.village.brain.ArmorDressing.clip(piece, takesOff), move.bedMoveClip());
+                assertEquals(com.alex.test.village.brain.ArmorDressing.BLEND, VillagerAnimationState.bedStandingBlend(move));
+                assertEquals(com.alex.test.village.brain.ArmorDressing.TICKS, VillagerAnimationState.cycleTicks(move));
+                assertTrue(VillagerAnimationState.getDuration(move) > com.alex.test.village.brain.ArmorDressing.moveTicks(),
+                        move + " would be cut by its own clock");
+            }
+        }
+        for (com.alex.test.village.brain.BedsideGear.Kind kind : com.alex.test.village.brain.BedsideGear.Kind.values()) {
+            for (boolean down : new boolean[]{true, false}) {
+                VillagerAnimationState move = VillagerAnimationState.gearMove(kind, down);
+                standing.add(move);
+                assertEquals(kind, move.gearKind());
+                assertEquals(down, move.putsGearDown());
+                assertEquals(com.alex.test.village.brain.BedsideGear.clip(kind, down), move.bedMoveClip());
+                assertEquals(com.alex.test.village.brain.BedsideGear.BLEND, VillagerAnimationState.bedStandingBlend(move));
+                assertEquals(com.alex.test.village.brain.BedsideGear.TICKS, VillagerAnimationState.cycleTicks(move));
+                assertTrue(VillagerAnimationState.getDuration(move) > com.alex.test.village.brain.BedsideGear.moveTicks(),
+                        move + " would be cut by its own clock");
+            }
+        }
         for (com.alex.test.village.brain.BedEdge edge : com.alex.test.village.brain.BedEdge.values()) {
             standing.add(VillagerAnimationState.bedUp(BedMoves.Wake.NORMAL, edge));
             for (boolean low : new boolean[]{false, true}) {

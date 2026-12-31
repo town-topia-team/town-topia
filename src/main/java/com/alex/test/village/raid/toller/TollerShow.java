@@ -29,6 +29,8 @@ public final class TollerShow {
 
     private double shoveSince = Double.NEGATIVE_INFINITY;
     private boolean lockedOut;
+    /** A blow of his made this player's ears ring: the toll that is on is not theirs to stop. The server says when, and when it is over. */
+    private boolean ringing;
 
     /** What has been heard of the move so far: kept here for whoever makes the sounds. */
     public static final class Heard {
@@ -62,7 +64,7 @@ public final class TollerShow {
 
     /** The player here strikes the bell now. */
     public Blow strike(double now) {
-        if (!clip().isToll() || lockedOut) return Blow.KNOCK;
+        if (!clip().isToll() || lockedOut || ringing) return Blow.KNOCK;
         double elapsed = elapsed(now);
         switch (TollClock.judge(clip.window(), elapsed, first)) {
             case EARLY -> {
@@ -99,6 +101,10 @@ public final class TollerShow {
         if (clip == TollerClip.CHAIN_FALL) return;
         lockedOut = true;
         shove(now);
+    }
+
+    public void rings(boolean ringing) {
+        this.ringing = ringing;
     }
 
     /** The own CLANG was none: the toll goes on, or has gone on. */

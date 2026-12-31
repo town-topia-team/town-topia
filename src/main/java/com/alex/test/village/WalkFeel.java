@@ -15,11 +15,6 @@ public final class WalkFeel {
 
     /** Round 1: the {@code [WalkBack]} lines, see {@link WalkBackLog}. Reads only. */
     public static volatile boolean spyLog = true;
-    /**
-     * Round 2: a new stretch of a walk no longer starts by turning back to the
-     * middle of the block the villager is standing on. See {@link LegShape#startSkippable}.
-     */
-    public static volatile boolean legStart = true;
     /** Round 6: a gentle start, slowing for sharp turns, and slowing toward the end of a walk. */
     public static volatile boolean ease = true;
     /**
@@ -118,6 +113,32 @@ public final class WalkFeel {
     public static volatile boolean ladderFace = true;
 
     /**
+     * Up a ladder at a player's pace (2.4 blocks a second) instead of 4; one who hurries keeps the old
+     * pace. Down was that already.
+     */
+    public static volatile boolean ladderPace = true;
+
+    /**
+     * Held on a ladder for a player's open screen, a villager stays at its height. Off, it slid down
+     * the ladder while the player talked to it, and climbed up again after. Held for a cleric it still
+     * comes down, or the cleric could not get to it.
+     */
+    public static volatile boolean ladderHold = true;
+
+    /**
+     * Off a ladder's top as soon as the feet are over the floor by all but a hair. Off, a villager could
+     * hang a hundredth of a block under that height, where Minecraft drops the last push as too small,
+     * until it counted as stuck.
+     */
+    public static volatile boolean ladderTop = true;
+
+    /**
+     * On a ladder with nothing steering it a villager slides at 3 blocks a second ({@link LadderSlide}). Off,
+     * it dropped like a stone (unhurt) unless it was running: Minecraft wrote the limit over in the same move.
+     */
+    public static volatile boolean ladderSlide = true;
+
+    /**
      * Stuck spots B2: stuck a second time on a smoothed route, the villager
      * re-plans step by step instead of smoothing the same leg again (92 repeats
      * at one barrel). See {@code VillagerModel}.
@@ -177,25 +198,6 @@ public final class WalkFeel {
     public static volatile boolean vanillaClimb = true;
 
     /**
-     * Minecraft pathfinder leftovers step 3 (10-18): an archer walks to its arrows on the village
-     * map (streets, gates, doors) instead of a Minecraft path; one the map can't reach is left at
-     * once. Off: the Minecraft path. See {@code ArrowRecovery}.
-     */
-    public static volatile boolean arrowMap = true;
-    /**
-     * Leftovers step 4 (10-18): a merchant or nomad inside the village whose evening walk (camp
-     * tile, stroll, tavern, guest bed) has no map route, or whose route ended away from the tile,
-     * ends that walk where it stands instead of trying a Minecraft path. Outside the village the
-     * Minecraft path stays. See {@code TravelerNight}.
-     */
-    public static volatile boolean campMap = true;
-    /**
-     * Leftovers step 5 (10-18): the same for a nomad walking to its Town Hall tile; it waits where
-     * it is (hopping to an open tile after a minute without headway). Founding nomads walking in
-     * from outside keep the Minecraft path. See {@code NomadLogic}.
-     */
-    public static volatile boolean nomadMap = true;
-    /**
      * Wake spot (10-18): a villager whose stand-up tile beside its bed has no way out on the
      * village map (bed, chair and walls round it) is put back on the tile it stepped into bed
      * from. Off: Minecraft's stand-up tile only. See {@code VillagerModel#standClearOfBed}.
@@ -247,13 +249,6 @@ public final class WalkFeel {
      */
     public static volatile boolean airStart = true;
     /**
-     * Leftovers step 6 (10-18): a villager running away from a mob with no building to run to
-     * (hurt guard, archer, mage, fleeing civilian or traveller) runs to village-map tiles about
-     * 12 blocks from it, through gates and doors, never past the border. Off: Minecraft's path to
-     * a point away from the mob. See {@code DefenderRetreat}.
-     */
-    public static volatile boolean fleeMap = true;
-    /**
      * 10-18: a traveller's on-the-spot map walk (camp, stroll, tavern, guest bed, nomad's Town Hall
      * tile) gives up after 3 stucks on the way instead of re-planning for ever; it then counts as
      * "no map route" until the goal changes. Off: re-plans after every stuck. See
@@ -261,127 +256,29 @@ public final class WalkFeel {
      */
     public static volatile boolean travelGiveUp = true;
     /**
-     * Leftovers step 7 (10-18): a guard's step back from an axe and its run clear of a lit creeper
-     * go to a village-map tile on a route planned on the spot (no detours, never off a ledge the
-     * map does not link). Off: Minecraft's path to a spot behind it. See {@code GuardFootwork}.
-     */
-    public static volatile boolean stepBackMap = true;
-    /**
-     * Leftovers step 8 (10-18): no straight Minecraft run to a shelter the map can't reach. A
-     * villager too far from every map tile steps straight onto the nearest one (no drop over 3)
-     * and plans again; a building on another map island is passed over (next one, then running
-     * away). Off: the old straight run. See {@code DefenderRetreat}.
-     */
-    public static volatile boolean retreatMap = true;
-    /**
-     * Leftovers step 9 (10-18), OFF until compared in a raid: a guard's close chase (mob within 10
-     * blocks, 18 for a shooter, level and in sight) walks a short village-map route planned on the
-     * spot instead of Minecraft's path; same spot, same give-ups. {@code [ChaseMap]} line once a
-     * minute. Off: Minecraft's path, the one deliberate leftover inside the village. See
-     * {@code GuardFootwork}.
-     */
-    public static volatile boolean chaseMap = false;
-    /**
-     * Raider plan round 3 (10-19), ON since 10-23 (raider pathfinding round 1, not yet seen in a
-     * raid): a villager-sized raider on foot
-     * inside the village marches, loots, goes for a villager and runs home along the village map
-     * (route follower), by its own route rules ({@code RouteRules.raider}). Off the map, in water,
-     * mounted, or after two map stucks in a row (10 s): Minecraft's path as before. See
-     * {@code village/raid/RaiderMapWalk}; counts in the {@code [RaidNav]} line.
-     */
-    public static volatile boolean raidMap = true;
-    /**
-     * Raider plan round 4 (10-19), ON since 10-23, works only with {@link #raidMap} on:
-     * a raider whose foe is over 12 blocks away (16 with a bow) or out of sight for a second walks
-     * a village map route toward it; in sight within 8 blocks (12 with a bow) Minecraft's own
-     * attack goal does the last of it, as before. See {@code village/raid/RaidApproachGoal}.
-     */
-    public static volatile boolean raidChase = true;
-    /**
-     * Raider plan round 5 (10-19), ON since 10-23, works only with {@link #raidMap} on:
-     * the Warlord and ravagers walk by village map route over the tiles a big body fits on (2 by 2,
-     * 3 high, no doors; {@code WideTiles}), each 10-block stretch on Minecraft's own path. The
-     * Warlord's chase, detour and "is there a way" test use it too; a ravager's fight approach
-     * also needs {@link #raidChase}. See {@code village/raid/WideMapWalk}.
-     */
-    public static volatile boolean raidBig = true;
-    /**
-     * Golem walking round 2 (12-28): all of a copper golem's walks go by the village map, not only its errands. Off: Minecraft's
-     * pathfinder, as before. See {@code village/golem/walk/GolemNavigation}.
-     */
-    public static volatile boolean golemNav = true;
-    /**
-     * Golem walking round 3 (12-28): a snow golem walks by the village map too, on the villagers' own walker with its real width (0.35 to each side
-     * instead of 0.3). Off: Minecraft's pathfinder, as before.
-     */
-    public static volatile boolean golemSnow = true;
-    /**
-     * Golem walking round 4 (12-28): an iron golem and a Colossus walk by a map of the places their whole body fits on ({@code village/golem/walk/WideNet}).
-     * Off: Minecraft's pathfinder, as before.
-     */
-    public static volatile boolean golemWide = true;
-    /**
      * Golem walking round 5 (12-28): with open level ground between, a big golem goes straight at whoever it follows or fights, anew every tick; a snow
      * golem backs off onto ground the village map knows only.
      */
     public static volatile boolean golemChase = true;
     /**
-     * Golem walking round 6 (12-28): what a golem does when there is no way through: as near as it can get, round the spot it got stuck at, waiting for
-     * whoever stands in front of it, and never back to Minecraft's pathfinder.
-     */
-    public static volatile boolean golemNoWay = true;
-    /**
-     * Golem walking round 8 (12-28): outside the village's map a golem of the village walks by a small map of its own ({@code village/golem/walk/FieldMap}).
-     * Off: Minecraft's pathfinder there, as before.
-     */
-    public static volatile boolean golemField = true;
-
-    /**
      * Golems keep to their village as villagers do (12-28, {@link InsideBorder}): none walks or chases over the border, and one that is outside all the
      * same is put back on the nearest tile inside. Off: it walks home, and forgets its village over 48 blocks away.
      */
     public static volatile boolean golemBorder = true;
-    /**
-     * One walk for every body (12-30, {@code village/walk/Walker}): a copper and a snow golem walk by the shared walker. Off: by {@code CopperMapWalk}, as before.
-     */
-    public static volatile boolean ownWalkGolem = true;
-    /** The same for the Toller on his way to the bell. Off: {@code RaiderMapWalk} with legs of Minecraft's pathfinder where the map has none, as before. */
-    public static volatile boolean ownWalkToller = true;
-    /** The same for the Risen, his Dead. Off: Minecraft's pathfinder, as before. */
-    public static volatile boolean ownWalkRisen = true;
-    /** A guard or captain closing in on a foe it sees ({@code GuardFootwork}). Before {@link #chaseMap}, which is the older try at the same. */
-    public static volatile boolean ownWalkGuard = true;
-    /** Nomads, newcomers and campers inside the village ({@code TravelerApproach}). */
-    public static volatile boolean ownWalkVisitor = true;
-    /** Merchants, nomads and newcomers outside the village: on their way in and home, and running away ({@code AbstractTravelerEntity#createNavigation}). */
-    public static volatile boolean ownWalkOutside = true;
-    /** The Night Peddler, on his way in and running off ({@code NightPeddlerEntity#createNavigation}). */
-    public static volatile boolean ownWalkPeddler = true;
-    /** The same for the Raiding Thief. Off: {@code RaiderMapWalk} with legs of Minecraft's pathfinder where the map has none, as before. */
-    public static volatile boolean ownWalkThief = true;
-    /**
-     * Raider bug list 8 (10-19): the kidnapped villager is led at its captor's pace (the captor's
-     * speed against its own, a little quicker when over 4 blocks behind, never over a run) and gets
-     * a new Minecraft path only when the captor moved 1.5 blocks (about twice a second behind a
-     * walking pillager) or after a second. Off: speed 1.3
-     * (about twice a pillager) and a new path every quarter second, as before. See
-     * {@code RaidManager.tickCaptive}.
-     */
-    public static volatile boolean captivePace = true;
-    /**
-     * Raider bug list 10 (10-19), only with {@link #raidMap} on: a raider walking the map toward
-     * someone who moves keeps walking its old route while the new one is planned, and swaps when it
-     * arrives. Off: it stops for the tick or two the planning takes, as before. See
-     * {@code village/raid/RaiderMapWalk}.
-     */
-    public static volatile boolean raidReplan = true;
-    /**
-     * Raider pathfinding round 2 (10-23): a marching raider with every door within 8 blocks (a tiny
-     * village) goes to the furthest door over 7 blocks away, else the middle of the doors, else a spot
-     * 8 to 12 blocks out round it. Off: no march target, it stands still until it sees someone, as
-     * before. See {@code RaidManager.pickMarchTarget}.
-     */
-    public static volatile boolean raidNear = true;
+    /** Golems release E, rounds 1 to 3 (12-29): Delvers dig up the pieces of an old golem, which can be woken and goes to see the Dig Site every day. */
+    public static volatile boolean ancientGolem = true;
+    /** Golems release E, round 4 (12-29): now and then a golem goes along with a Lumberjack and carries a trunk; he fells up to twice his usual load. */
+    public static volatile boolean golemLogs = true;
+    /** Golems release E, rounds 5 and 6 (12-29): every ten village days a game with a golem in the late afternoon ({@code village/golem/day}). */
+    public static volatile boolean golemDay = true;
+    /** Golems release G, round 1 (12-30): copper golems bring lunch to villagers far from storage. */
+    public static volatile boolean golemLunch = true;
+    /** Golems release G, round 2 (12-30): copper golems collect goods from Farmers, Lumberjacks and Miners at work. */
+    public static volatile boolean golemCollect = true;
+    /** Golems release G, round 3 (12-30): snow golems put out who burns, and fires at houses and fields. */
+    public static volatile boolean golemFire = true;
+    /** Golems release G, round 5 (12-30): an iron golem carries whoever lies on the ground to a quiet place and the Cleric, and one just saved to the Infirmary. */
+    public static volatile boolean golemRescue = true;
     /**
      * Raider pathfinding round 3 (10-23): a raid camp (and the horde's sides, the scout's post) goes
      * on ground the village map joins to a building door whenever such a spot is found, flat before
@@ -390,65 +287,12 @@ public final class WalkFeel {
      */
     public static volatile boolean raidCampIn = true;
     /**
-     * Raider pathfinding round 4 (10-23), only with {@link #raidMap} on: when the map finds no way to a
-     * marcher's door (no route, or stuck twice in a row), it leaves that door alone 30 s and goes for
-     * another; a looter with no way to its chest gives it up and fights. No other door left, the camp,
-     * running home, a snatch: Minecraft's path as before. Off: Minecraft's path for 2 to 10 s, which
-     * presses into the wall nearest the door. See {@code RaidMarchGoal.giveUpOn}.
-     */
-    public static volatile boolean raidNoVanilla = true;
-    /**
-     * Raider pathfinding round 5a (10-23), only with {@link #raidMap} on: a raider on the village map in
-     * water too deep to wade swims to the nearest dry map tile the map walks on from to its goal (else
-     * the least swim plus walk), then walks the map; a toe in the water at a bank is walked on. Off: any
-     * water means Minecraft's path toward the goal itself, as before. See {@code RaiderMapWalk.swimAshore}.
-     * Since bug B6 (10-23) also the walk toward a foe ({@code RaidApproachGoal}): a toe in the water no
-     * longer hands the fight to Minecraft.
-     */
-    public static volatile boolean raidWater = true;
-    /**
      * Raider pathfinding bug B5 (10-23): "does this camp spot (or way out of the water) join the
      * village" asks the raider's own rules too (no ladders, no ranch gates), with one route search
      * after the map's quick answer, a few per pick. Off: the quick answer only, by villager rules,
-     * so a camp could be joined only by a ladder or a ranch gate. See {@code RaiderMapWalk.raiderReaches}.
+     * so a camp could be joined only by a ladder or a ranch gate. See {@code RaidCamp.raiderReaches}.
      */
     public static volatile boolean raidJoinRules = true;
-    /**
-     * Raider pathfinding bug B8, old item 21 (10-23), only with {@link #raidMap} on: a route to someone
-     * moving walked to its end is planned again at once when they moved on (before: a pause of up to
-     * 1 s); when they did not, the route cannot get nearer, so Minecraft's path does the last of it (the
-     * attack goal for its 10 s, the grab for 2 s). Off: wait for the next plan and walk the same route again,
-     * which stood a raider for good beside a foe behind a wall. See {@code RaiderMapWalk} DONE.
-     */
-    public static volatile boolean raidChaseEnd = true;
-    /**
-     * Raider pathfinding bug B3 (10-23): a raider's walk on Minecraft's path (a march leg, running home,
-     * a snatch chase) is searched 40 walked blocks (Minecraft: the follow range, a vindicator's 12), and
-     * a half path (no full way: Minecraft then walks to the spot nearest the goal, often a wall) is not
-     * walked: counted as no path, tried again in a second. Off: half paths walked, as before. See
-     * {@code RaidLegs.far}.
-     */
-    public static volatile boolean raidHalfPath = true;
-    /**
-     * Raider pathfinding bug B4 (10-23): a raider's legs on Minecraft's path are kept until walked (or
-     * 10 s), not swapped every second; each is the spot nearest the goal within 18 degrees of it, the
-     * 90-degree fan after a blocked leg or when none is near. Off: a new random leg every second, the
-     * darkest of 10 in a 90-degree fan, so raiders zigzagged. See {@code RaidLegs.pickLeg}.
-     */
-    public static volatile boolean raidLegs = true;
-    /**
-     * Raider pathfinding bug B8, old item 14 (10-23), only with {@link #raidMap} on: a foe off the map's
-     * tiles (on a roof, down a hole) is walked to the map tile nearest it (6 across, 8 up or down), and
-     * a foe just outside the border to the map's edge toward it; Minecraft's attack does the rest. Off:
-     * the fight was Minecraft's from wherever the raider stood. See {@code RaiderMapWalk.routeGoal}.
-     */
-    public static volatile boolean raidFoeNear = true;
-    /**
-     * Raider pathfinding bug B8, old item 17 (10-23), only with {@link #raidBig} on: the big-body tile
-     * map is made again 5 s after the village map changed near a big body (a wall built or broken),
-     * not only every 30 s. Off: up to 30 s old, as before. See {@code WideMapWalk.tileRules}.
-     */
-    public static volatile boolean raidBigFresh = true;
     /**
      * Raiders reach the village, round 1 (12-21): raids come only from ground their raiders can walk in
      * from (150 blocks at most, no big detour, worked out from the building doors outward), and of that the
@@ -458,24 +302,6 @@ public final class WalkFeel {
      * of the built-up part. See {@code WayIn}, {@code RaidSpots}.
      */
     public static volatile boolean raidWayIn = true;
-    /**
-     * Round 2 (12-21): a raider that gets no nearer its foe for 6 s, and cannot hit or shoot it, leaves it be
-     * for 20 s and marches on (at once back on it when it comes within reach); banner leaders walk like the
-     * rest. Off: it stood at the wall facing it for good. See {@code RaidStandoff}.
-     */
-    public static volatile boolean raidLetGo = true;
-    /**
-     * Round 3 (12-21): raiders on Minecraft's path (riders, big bodies, after the map gave up) follow the
-     * walk-in map's own way to the village instead of the straight line; a rider's horse searches 40 blocks as
-     * other raiders do; big bodies have a map route to a village over 64 blocks off. Off: as before.
-     */
-    public static volatile boolean raidLegsIn = true;
-    /**
-     * Round 4 (12-21), Bad Omen raids only (the others have time limits): of a wave's last three raiders, one
-     * that got at nobody and no nearer for 2 minutes, with no player near it, leaves (neither beaten nor
-     * escaped), and a looter frozen on its way out has got away. Off: the raid waits for them for ever.
-     */
-    public static volatile boolean raidLost = true;
     /**
      * Raider plan bug 5 (10-19): an iron door is redstone's, as in Minecraft. Villagers never open
      * or shut one (walk, lead, evening greeting); their routes go through it only while it stands
@@ -773,6 +599,9 @@ public final class WalkFeel {
      * his hands get at the cell first, else the nearest spot he can walk to that sees it, and from there he throws. Off: 5.
      */
     public static volatile boolean buildFar = true;
+
+    /** The Builder does all he gets at from one spot before he moves on, not cell after cell in rows (12-29). */
+    public static volatile boolean buildStretch = true;
     /**
      * Builder plan round 1a (12-28): his map hears of his own blocks before every trip to storage; a way out that fails from
      * his own site is tried once more and never blamed on the chest; still shut in, he is stood beside the site. Off: he
@@ -810,7 +639,6 @@ public final class WalkFeel {
     /** The movement switches that are on, for the log. */
     public static String roundsOn() {
         StringBuilder on = new StringBuilder();
-        if (legStart) on.append(" legstart");
         if (ease) on.append(" ease");
         if (chaseHandover) on.append(" handover");
         if (steadySpot) on.append(" guardspot");
@@ -826,6 +654,10 @@ public final class WalkFeel {
         if (ladderSlab) on.append(" ladderslab");
         if (ladderBlame) on.append(" ladderblame");
         if (ladderFace) on.append(" ladderface");
+        if (ladderPace) on.append(" ladderpace");
+        if (ladderHold) on.append(" ladderhold");
+        if (ladderTop) on.append(" laddertop");
+        if (ladderSlide) on.append(" ladderslide");
         if (stuckDetailed) on.append(" stuckdetailed");
         if (noProduceStep) on.append(" produce");
         if (stickySteps) on.append(" stickysteps");
@@ -838,9 +670,6 @@ public final class WalkFeel {
         if (vanillaClimb) on.append(" vanillaclimb");
         if (roadPace) on.append(" roadpace");
         if (roadChoice) on.append(" roadchoice");
-        if (arrowMap) on.append(" arrowmap");
-        if (campMap) on.append(" campmap");
-        if (nomadMap) on.append(" nomadmap");
         if (wakeSpot) on.append(" wakespot");
         if (wakeCell) on.append(" wakecell");
         if (wakeBedside) on.append(" wakebedside");
@@ -849,7 +678,6 @@ public final class WalkFeel {
         if (tieBreak) on.append(" tiebreak");
         if (climbCost) on.append(" climbcost");
         if (airStart) on.append(" airstart");
-        if (fleeMap) on.append(" fleemap");
         if (travelGiveUp) on.append(" travelgiveup");
         if (frozenGround) on.append(" frozenground");
         if (newTree) on.append(" newtree");
@@ -862,43 +690,18 @@ public final class WalkFeel {
         if (treeCrown) on.append(" treecrown");
         if (treeSplit) on.append(" treesplit");
         if (tree2x2) on.append(" tree2x2");
-        if (stepBackMap) on.append(" stepbackmap");
-        if (retreatMap) on.append(" retreatmap");
-        if (chaseMap) on.append(" chasemap");
-        if (raidMap) on.append(" raidmap");
-        if (raidChase) on.append(" raidchase");
-        if (raidBig) on.append(" raidbig");
-        if (golemNav) on.append(" golemnav");
-        if (golemSnow) on.append(" golemsnow");
-        if (golemWide) on.append(" golemwide");
         if (golemChase) on.append(" golemchase");
-        if (golemNoWay) on.append(" golemnoway");
-        if (golemField) on.append(" golemfield");
         if (golemBorder) on.append(" golemborder");
-        if (ownWalkGolem) on.append(" ownwalk-golem");
-        if (ownWalkToller) on.append(" ownwalk-toller");
-        if (ownWalkRisen) on.append(" ownwalk-risen");
-        if (ownWalkGuard) on.append(" ownwalk-guard");
-        if (ownWalkVisitor) on.append(" ownwalk-visitor");
-        if (ownWalkOutside) on.append(" ownwalk-outside");
-        if (ownWalkPeddler) on.append(" ownwalk-peddler");
-        if (ownWalkThief) on.append(" ownwalk-thief");
-        if (captivePace) on.append(" captivepace");
-        if (raidReplan) on.append(" raidreplan");
-        if (raidNear) on.append(" raidnear");
+        if (ancientGolem) on.append(" ancientgolem");
+        if (golemLogs) on.append(" golemlogs");
+        if (golemDay) on.append(" golemday");
+        if (golemLunch) on.append(" golemlunch");
+        if (golemCollect) on.append(" golemcollect");
+        if (golemFire) on.append(" golemfire");
+        if (golemRescue) on.append(" golemrescue");
         if (raidCampIn) on.append(" raidcampin");
-        if (raidNoVanilla) on.append(" raidnovanilla");
-        if (raidWater) on.append(" raidwater");
         if (raidJoinRules) on.append(" raidjoinrules");
-        if (raidChaseEnd) on.append(" raidchaseend");
-        if (raidHalfPath) on.append(" raidhalfpath");
-        if (raidLegs) on.append(" raidlegs");
-        if (raidFoeNear) on.append(" raidfoenear");
-        if (raidBigFresh) on.append(" raidbigfresh");
         if (raidWayIn) on.append(" raidwayin");
-        if (raidLetGo) on.append(" raidletgo");
-        if (raidLegsIn) on.append(" raidlegsin");
-        if (raidLost) on.append(" raidlost");
         if (ironDoors) on.append(" irondoors");
         if (tables) on.append(" tables");
         if (warlordTurn) on.append(" warlordturn");

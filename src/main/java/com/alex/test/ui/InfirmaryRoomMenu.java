@@ -5,6 +5,7 @@ import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.InfirmaryRoomPayloads;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.building.InfirmaryBuilding;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.claims.RoomRights;
@@ -33,15 +34,16 @@ import java.util.UUID;
  * bottles, and the potions ordered from them. Only the orders can be changed here. The snapshot is sent when the window opens, and once a second while it is
  * open when something changed.
  */
-public final class InfirmaryRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class InfirmaryRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     private static final int REFRESH_TICKS = 20;
 
     /** Why the room is not used now: it is gone or open, or there is no way to it. */
     public enum Trouble { NONE, ROOM, WAY }
 
+    /** {@code unseen}: villagers out of sight, whatever their job. */
     public record Snapshot(Trouble trouble, InfirmaryReport.Room room, List<InfirmaryReport.Patient> patients,
-                           List<InfirmaryReport.Healer> healers, InfirmaryReport.Goods goods, List<InfirmaryReport.Ordered> orders) {}
+                           List<InfirmaryReport.Healer> healers, int unseen, InfirmaryReport.Goods goods, List<InfirmaryReport.Ordered> orders) {}
 
     @Nullable private final VillageManager village;
     @Nullable private final InfirmaryBuilding infirmary;
@@ -111,7 +113,7 @@ public final class InfirmaryRoomMenu extends AbstractContainerMenu implements Np
         Trouble trouble = infirmary.isValid() ? Trouble.NONE : infirmary.isShapeValid() ? Trouble.WAY : Trouble.ROOM;
         InfirmaryReport.Goods goods = InfirmaryReport.goods(village, level);
         return new Snapshot(trouble, InfirmaryReport.room(level, infirmary), InfirmaryReport.patients(village, level),
-                InfirmaryReport.healers(village, level), goods, InfirmaryReport.orders(village, level, goods));
+                InfirmaryReport.healers(village, level), InfirmaryReport.unseen(village), goods, InfirmaryReport.orders(village, level, goods));
     }
 
     private static void writeCells(FriendlyByteBuf buffer, List<BlockPos> cells) {
@@ -156,6 +158,8 @@ public final class InfirmaryRoomMenu extends AbstractContainerMenu implements Np
             buf.writeVarInt(h.entityId());
             buf.writeUtf(cut(h.name(), 128), 128);
             buf.writeVarInt(h.level());
+            buf.writeEnum(h.doing());
+            buf.writeEnum(h.reason());
             buf.writeVarInt(h.herbs());
             buf.writeVarInt(h.potions());
             buf.writeVarInt(h.most());
@@ -169,6 +173,7 @@ public final class InfirmaryRoomMenu extends AbstractContainerMenu implements Np
             buf.writeVarInt(h.strength());
             buf.writeVarInt(h.weakness());
         });
+        buffer.writeVarInt(snapshot.unseen());
         buffer.writeVarInt(snapshot.goods().wart());
         for (PotionKind kind : PotionKind.values()) buffer.writeVarInt(snapshot.goods().of(kind));
         buffer.writeCollection(snapshot.orders(), (buf, o) -> {
@@ -192,16 +197,16 @@ public final class InfirmaryRoomMenu extends AbstractContainerMenu implements Np
                 buf.readEnum(Profession.class), buf.readVarInt(), buf.readVarInt(), buf.readEnum(InfirmaryReport.Care.class),
                 readMaybe(buf), buf.readBoolean(), buf.readBoolean(), buf.readVarInt() - 1));
         List<InfirmaryReport.Healer> healers = buffer.readList(buf -> new InfirmaryReport.Healer(buf.readVarInt(), buf.readUtf(128),
-                buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
+                buf.readVarInt(), buf.readEnum(InfirmaryReport.Doing.class), buf.readEnum(WorkReason.class), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
                 buf.readVarInt() - 1, buf.readBoolean(), readMaybe(buf), readKind(buf.readVarInt()),
                 buf.readBoolean(), buf.readVarInt(), buf.readVarInt()));
-        int wart = buffer.readVarInt();
+        int unseen = buffer.readVarInt(), wart = buffer.readVarInt();
         List<Integer> beside = new ArrayList<>();
         for (int i = 0; i < PotionKind.values().length; i++) beside.add(buffer.readVarInt());
         List<InfirmaryReport.Ordered> orders = buffer.readList(buf -> new InfirmaryReport.Ordered(buf.readUUID(), buf.readEnum(PotionKind.class),
                 buf.readVarInt(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(64),
                 buf.readEnum(InfirmaryReport.OrderState.class), buf.readVarInt() - 1));
-        return new Snapshot(trouble, room, patients, healers, new InfirmaryReport.Goods(wart, List.copyOf(beside)), orders);
+        return new Snapshot(trouble, room, patients, healers, unseen, new InfirmaryReport.Goods(wart, List.copyOf(beside)), orders);
     }
 
     @Nullable private static PotionKind readKind(int number) {
@@ -239,11 +244,11 @@ public final class InfirmaryRoomMenu extends AbstractContainerMenu implements Np
     }
 
     public Snapshot snapshot() { return snapshot; }
-    public UUID frameId() { return frameId; }
-    public BlockPos doorPos() { return doorPos; }
-    public int version() { return version; }
+    @Override public UUID frameId() { return frameId; }
+    @Override public BlockPos doorPos() { return doorPos; }
+    @Override public int version() { return version; }
     /** The Mayor's entity id when opened from its building overview, else -1. */
-    public int mayorId() { return mayorId; }
+    @Override public int mayorId() { return mayorId; }
     public RoomRights rights() { return rights; }
 
     @Override public void broadcastChanges() {

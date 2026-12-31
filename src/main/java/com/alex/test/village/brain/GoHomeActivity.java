@@ -119,8 +119,10 @@ public final class GoHomeActivity extends Activity {
      * bed in one tick, held on its tile for the stretch. It is awake in both ({@link #isResting()} says no), so
      * whatever sends an awake villager running does so at once, and {@link #wakeUp} (every way this activity ends
      * or is cut short) leaves nothing of it behind.
+     * DRESSING: a guard puts its armor on again, on the same spot, piece by piece ({@link ArmorDressing}).
+     * TAKING_UP: last of all it takes its sword and shield ({@link BedsideGear}).
      */
-    private enum GetUp { WAKING, UP }
+    private enum GetUp { WAKING, UP, DRESSING, TAKING_UP }
 
     /**
      * Getting into bed (bed plan round 6; lengths and the choice of move: {@link BedMoves}), the mirror of
@@ -133,8 +135,10 @@ public final class GoHomeActivity extends Activity {
      * IN: laid in the bed in one tick, the move it lands with playing before tonight's way to lie. From that tick it
      * is asleep in its bed exactly as it always was the moment it lay down ({@link #sleeping}); only the pose refresh
      * and its morning wait until the move is over.
+     * PUTTING_DOWN: first of all a guard leans its shield and sword against the wall ({@link BedsideGear}).
+     * UNDRESSING: before READY, a guard takes its armor off piece by piece ({@link ArmorDressing}). Awake on its tile like READY, both.
      */
-    private enum GetIn { READY, ON, IN }
+    private enum GetIn { PUTTING_DOWN, UNDRESSING, READY, ON, IN }
 
     private final boolean untilMorning;
     private final boolean untilNight;
@@ -198,6 +202,11 @@ public final class GoHomeActivity extends Activity {
     private boolean getInLow = false;
     /** A child in its bed bouncing on it first ({@link GetIn#IN}, BED_BOUNCE); it lies back after that. */
     private boolean bouncing = false;
+    /** The piece of armor it takes off or puts on now ({@link GetIn#UNDRESSING}, {@link GetUp#DRESSING}), and the ticks into that move. */
+    private ArmorDressing.Piece armorPiece = null;
+    private int armorTicks = 0;
+    /** Ticks into putting shield and sword down or taking them up ({@link GetIn#PUTTING_DOWN}, {@link GetUp#TAKING_UP}). */
+    private int gearTicks = 0;
     /** The edge it got in over last: there it gets out again, if that tile is free. Null: with a hop, or not since the world loaded. */
     private BedEdge cameOver = null;
 
@@ -357,6 +366,8 @@ public final class GoHomeActivity extends Activity {
                 noteNs = System.nanoTime() - lap;
             } else if (isAlreadyAtBed(ctx, bedPos, walkTarget) && getsInFromHere(ctx)) {
                 startSleepingInAssignedBed(ctx);
+            } else {
+                walkTarget = whereItGetsOut(ctx, walkTarget);
             }
         } else {
             lap = System.nanoTime();
@@ -379,7 +390,10 @@ public final class GoHomeActivity extends Activity {
     protected Status tick(Context ctx) {
         if (ctx.model().isEscapingWater()) {
             // In water while it was getting ready for bed: that is over. Out of it, it walks to the bed again.
-            if (isBesideBedGettingIn()) dropGetIn(ctx);
+            if (isBesideBedGettingIn()) {
+                dropGetIn(ctx);
+                ctx.npc().armorBackOn();
+            }
             // Nor does it yawn there.
             if (yawnUntil != 0L) endYawn(ctx);
             resetMove();
@@ -402,6 +416,7 @@ public final class GoHomeActivity extends Activity {
                 ctx.model().stopMoving();
                 ctx.model().setReservedSleepSpot(null);
                 clearOuting(ctx);       // on its way back to a bed that is no longer its own: from here on as any evening
+                ctx.npc().armorBackOn();                                          // its things do not stay beside the old one
                 resetMove();
                 bedPos = null;
                 walkTarget = null;
@@ -618,6 +633,7 @@ public final class GoHomeActivity extends Activity {
                     }
                     ctx.mgr().releaseTemporaryBedFor(ctx.model().npcId);
                     clearOuting(ctx);
+                    ctx.npc().armorBackOn();
                     bedPos = null;
                     walkTarget = pickSleepSpot(ctx);
                     noteHallFallback(ctx, "the walk to its bed failed");
@@ -632,6 +648,7 @@ public final class GoHomeActivity extends Activity {
                     // else sit-sleep tonight.
                     ctx.mgr().releaseTemporaryBedFor(ctx.model().npcId);
                     clearOuting(ctx);
+                    ctx.npc().armorBackOn();
                     bedPos = null;
                     walkTarget = null;
                     findPlaceToSleep(ctx, "its bed was broken on the way");
@@ -653,6 +670,7 @@ public final class GoHomeActivity extends Activity {
                     giveUpBed(ctx, "its bed is someone else's or in no building");
                     return Status.RUNNING;
                 }
+                checkBedside(ctx);
             }
             if (getIn == GetIn.IN) {
                 // The move it landed in the bed with still plays: the refresh below would put a way to lie in its
@@ -701,8 +719,7 @@ public final class GoHomeActivity extends Activity {
                 return Status.RUNNING;
             }
             if (sleeping || outing != null) ctx.brain().onWokeAfterFullSleep();
-            wakeUp(ctx);
-            return Status.DONE;
+            return upAndDress(ctx);
         }
         return Status.RUNNING;
     }
@@ -868,8 +885,7 @@ public final class GoHomeActivity extends Activity {
         ServerLevel level = ctx.level();
         if (morningCame(ctx)) {
             ctx.brain().onWokeAfterFullSleep();
-            wakeUp(ctx);
-            return Status.DONE;
+            return upAndDress(ctx);
         }
         String cut = npc.hurtTime > 0 || npc.isOnFire() ? "hurt"
                 : com.alex.test.village.villagers.guard.behavior.GuardAlertSystem.isVillageAlarmed(ctx.mgr(), level) ? "the alarm"
@@ -1058,14 +1074,197 @@ public final class GoHomeActivity extends Activity {
                 overSide > 0 ? ", first " + overSide + " ticks over its left side" : ""));
     }
 
+    // Armor off and on beside the bed (docs/features/guard/2026-12-30-armor-off-in-bed.md)
+
+    /** The next piece's move begins; false: nothing (more) to take off or to put on. */
+    private boolean nextArmorMove(Context ctx, boolean takesOff) {
+        NpcEntity npc = ctx.npc();
+        armorPiece = ArmorDressing.next(npc.armorWorn(), npc.armorOff(), takesOff);
+        armorTicks = 0;
+        if (armorPiece == null) return false;
+        npc.setAnimation(VillagerAnimationState.armorMove(armorPiece, takesOff));
+        return true;
+    }
+
+    /** One tick of taking off or putting on; false: all of it is done, or something else has its body. */
+    private boolean tickArmorMove(Context ctx, boolean takesOff) {
+        NpcEntity npc = ctx.npc();
+        if (armorPiece == null || npc.getAnimation() != VillagerAnimationState.armorMove(armorPiece, takesOff)) return false;
+        armorTicks++;
+        if (armorTicks == ArmorDressing.changesAt(armorPiece, takesOff)) npc.changeArmor(armorPiece, takesOff);
+        return armorTicks < ArmorDressing.moveTicks() || nextArmorMove(ctx, takesOff);
+    }
+
+    /** Up on its feet for the day, where it stands: what is off of its armor it puts on there; false: nothing is off, or it sat on a chair. */
+    private boolean startDressing(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (npc.armorOff() == 0 || npc.isPassenger() || npc.isChairSeated() || !nextArmorMove(ctx, false)) return false;
+        getUp = GetUp.DRESSING;
+        BedsideGear.Spot spot = bedsideSpotHere(npc);
+        // Round to where it lies: it was laid there looking at the bed.
+        if (spot != null && spot.pile() != BedsideGear.Pile.NONE) getUpYaw = Direction.from2DDataValue(spot.toBed()).toYRot();
+        if (Float.isNaN(getUpYaw)) getUpYaw = npc.getYRot();
+        holdBesideBed(ctx);
+        return true;
+    }
+
+    // Shield, sword and tools beside the bed (docs/features/guard/2026-12-30-gear-beside-bed.md)
+
+    /** Its armor is on: sword and shield last. False: they are not there, or it does not stand where it can reach them. */
+    private boolean startTakingUp(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        BedsideGear.Spot spot = bedsideSpotHere(npc);
+        if (spot == null || spot.kind() == null || !npc.carriesGuardSword() || !npc.gearPlaced(BedsideGear.WEAPON)
+                || npc.isPassenger() || npc.isChairSeated()) return false;
+        getUp = GetUp.TAKING_UP;
+        gearTicks = 0;
+        getUpYaw = Direction.from2DDataValue(spot.way()).toYRot();
+        holdBesideBed(ctx);
+        npc.setAnimation(VillagerAnimationState.gearMove(spot.kind(), false));
+        return true;
+    }
+
+    /** Where its things are, if it stands on the tile it put them down from; else null. */
+    private static BedsideGear.Spot bedsideSpotHere(NpcEntity npc) {
+        return npc.blockPosition().equals(npc.bedsideTile()) ? npc.bedsideSpot() : null;
+    }
+
+    /** One tick of putting down or taking up; false: done, or something else has its body. */
+    private boolean tickGearMove(Context ctx, boolean putsDown) {
+        NpcEntity npc = ctx.npc();
+        BedsideGear.Spot spot = npc.bedsideSpot();
+        if (spot == null || spot.kind() == null
+                || npc.getAnimation() != VillagerAnimationState.gearMove(spot.kind(), putsDown)) return false;
+        int thing = BedsideGear.changesAt(++gearTicks, putsDown);
+        if (thing != 0) npc.moveGear(thing, putsDown);
+        return gearTicks < BedsideGear.moveTicks();
+    }
+
+    /** What it has to lean somewhere: a guard its sword and shield, anybody else a tool or a bow ({@link BedsideGear#SHIELD}, WEAPON). */
+    private static int thingsToLean(NpcEntity npc) {
+        if (npc.carriesGuardSword()) return BedsideGear.WEAPON | (npc.hasShieldAndSword() ? BedsideGear.SHIELD : 0);
+        return BedsideRoom.leans(npc.getMainHandItem()) ? BedsideGear.WEAPON : 0;
+    }
+
+    /** Looks for the place of its things round {@code tile} beside its bed; {@code there}: they are there from this tick on. */
+    private void chooseBedside(Context ctx, BlockPos tile, int toBed, Direction toPillow, boolean there) {
+        NpcEntity npc = ctx.npc();
+        int things = thingsToLean(npc);
+        BedsideGear.Spot spot = BedsideGear.choose(new BedsideRoom(npc, tile.getY()), tile.getX(), tile.getZ(), toBed,
+                toPillow.get2DDataValue(), things, npc.armorWorn() != 0, npc.carriesGuardSword());
+        if (spot == null) npc.clearBedside();
+        else npc.setBedside(tile, spot, there && spot.kind() != null ? things : 0);
+    }
+
+    /**
+     * Beside its claimed bed, before anything else: a guard puts its shield and sword down with a move of its own (true).
+     * Anybody else's tool is leaned there as its hands are empty from here on, with no move (false).
+     */
+    private boolean startPuttingDown(Context ctx, int[] step, Direction toPillow) {
+        NpcEntity npc = ctx.npc();
+        BlockPos at = npc.blockPosition();
+        int toBed = BedsideGear.wayOf(step[0], step[1]);
+        if (restrictedTownHall != null || npc.bedsideSpot() != null || toBed < 0 || at.getY() != bedPos.getY()
+                || thingsToLean(npc) == 0 && npc.armorWorn() == 0) return false;
+        boolean guard = npc.carriesGuardSword();
+        chooseBedside(ctx, at, toBed, toPillow, !guard);
+        BedsideGear.Spot spot = npc.bedsideSpot();
+        if (!guard || spot == null || spot.kind() == null) return false;
+        getIn = GetIn.PUTTING_DOWN;
+        gearTicks = 0;
+        getInToBed = Direction.from2DDataValue(spot.way()).toYRot();
+        observedClaim = ctx.mgr().bedClaimOf(ctx.model().npcId);
+        holdGettingReady(ctx);
+        npc.setAnimation(VillagerAnimationState.gearMove(spot.kind(), true));
+        ctx.brain().diary().log(String.format("%s SLEEP shield and sword down beside bed %s first (%s)",
+                VillagerDiary.ts(ctx.level()), bedPos.toShortString(), spot.kind()));
+        return true;
+    }
+
+    /** Lying in its bed: its things are beside it, however it got in there (a reload, no time to put them down). */
+    private void bedsideInBed(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        int things = thingsToLean(npc);
+        if (restrictedTownHall != null || bedPos == null || things == 0 && npc.armorWorn() == 0) return;
+        BedsideGear.Spot spot = npc.bedsideSpot();
+        if (spot != null) {
+            if (spot.kind() != null) npc.gearIsPlaced(things);
+            return;
+        }
+        BlockState bed = ctx.level().getBlockState(bedPos);
+        if (!bed.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) return;
+        Direction toPillow = bed.getValue(BlockStateProperties.HORIZONTAL_FACING);
+        // Where it will get out in the morning.
+        BedExit.Exit exit = BedExit.find(npc, ctx.mgr().getGraph(), bedPos, toPillow, cameOver, !BedRoom.hasHeadroom(ctx.level(), bedPos));
+        if (exit == null) return;
+        int[] out = exit.edge().out(toPillow.getStepX(), toPillow.getStepZ());
+        chooseBedside(ctx, exit.tile(), BedsideGear.wayOf(-out[0], -out[1]), toPillow, true);
+    }
+
+    /** Now and then while it sleeps: the wall may be gone, or a chest stands where its armor lay. Then they get another place, or none. */
+    private void checkBedside(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        BedsideGear.Spot spot = npc.bedsideSpot();
+        if (spot == null || BedsideGear.stillFits(new BedsideRoom(npc, npc.bedsideTile().getY()), spot)) return;
+        npc.clearBedside();
+        bedsideInBed(ctx);
+    }
+
+    /**
+     * For one with things to put down beside its bed: the tile on that side it will get out onto in the morning, so that
+     * it stands where they are. Only one step from {@code target} on the village's map; else {@code target}.
+     */
+    private BlockPos whereItGetsOut(Context ctx, BlockPos target) {
+        NpcEntity npc = ctx.npc();
+        NavGraph graph = ctx.mgr().getGraph();
+        if (restrictedTownHall != null || graph == null || target.getY() != bedPos.getY()
+                || thingsToLean(npc) == 0 && npc.armorWorn() == 0) return target;
+        BlockState bed = ctx.level().getBlockState(bedPos);
+        if (!bed.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) return target;
+        Direction toPillow = bed.getValue(BlockStateProperties.HORIZONTAL_FACING);
+        BedEdge edge = BedEdge.at(bedPos.getX(), bedPos.getZ(), toPillow.getStepX(), toPillow.getStepZ(), target.getX(), target.getZ());
+        if (edge == null) return target;
+        BedExit.Exit exit = BedExit.find(npc, graph, bedPos, toPillow, edge, !BedRoom.hasHeadroom(ctx.level(), bedPos));
+        if (exit == null || exit.edge() != edge || exit.tile().distManhattan(target) != 1) return target;
+        NavNode from = graph.nodeAt(target.getX(), target.getY(), target.getZ());
+        NavNode to = graph.nodeAt(exit.tile().getX(), exit.tile().getY(), exit.tile().getZ());
+        if (from == null || to == null) return target;
+        for (NavNode beside : from.neighbours()) if (beside == to) return exit.tile();
+        return target;
+    }
+
+    /** Its morning came while it was not lying in its bed: up at once; a guard with its armor off puts it on first. */
+    private Status upAndDress(Context ctx) {
+        boolean sat = outChair != null || !isStandingOffLadder(ctx);
+        ctx.model().stopMoving();
+        resetMove();
+        stepOutOfBed(ctx);
+        if (!sat && (startDressing(ctx) || startTakingUp(ctx))) return Status.RUNNING;
+        ctx.npc().armorBackOn();
+        return Status.DONE;
+    }
+
     private Status tickGettingUp(Context ctx) {
         NpcEntity npc = ctx.npc();
+        if (getUp == GetUp.DRESSING) {
+            holdBesideBed(ctx);
+            // stop() ends it like every wake-up; were a piece still off then, it is back on at once.
+            return tickArmorMove(ctx, false) || (npc.armorOff() & npc.armorWorn()) == 0 && startTakingUp(ctx)
+                    ? Status.RUNNING : Status.DONE;
+        }
+        if (getUp == GetUp.TAKING_UP) {
+            holdBesideBed(ctx);
+            return tickGearMove(ctx, false) ? Status.RUNNING : Status.DONE;
+        }
         if (getUp == GetUp.WAKING) {
             // Something stood it up meanwhile (a hit, its bed broken under it): it is up, and that is that.
             if (!npc.isSleeping()) {
                 boolean night = outing != null;
-                wakeUp(ctx);
-                if (!night) return Status.DONE;
+                if (!night) {
+                    wakeUp(ctx);
+                    return Status.DONE;
+                }
+                stepOutOfBed(ctx);
                 // In the middle of the night: as any sleeper knocked out of its bed.
                 knockedOutOfBed(ctx);
                 return Status.RUNNING;
@@ -1105,7 +1304,7 @@ public final class GoHomeActivity extends Activity {
             BedEdge edge = exit == null ? null : exit.edge();
             NightOutings.Kind night = outing;
             outing = null;
-            wakeUp(ctx);
+            stepOutOfBed(ctx);
             outing = night;
             getUp = GetUp.UP;
             getUpTicks = wake.upTicks(edge);
@@ -1140,7 +1339,9 @@ public final class GoHomeActivity extends Activity {
             outTicks = 0;
             return Status.RUNNING;
         }
-        // The stretch is over: stop() ends this the way every wake-up ends.
+        // The stretch is over: a guard puts its armor on before it goes, and takes its sword and shield.
+        if (startDressing(ctx) || startTakingUp(ctx)) return Status.RUNNING;
+        // stop() ends this the way every wake-up ends.
         return Status.DONE;
     }
 
@@ -1217,6 +1418,10 @@ public final class GoHomeActivity extends Activity {
         // Over the edge of the bed, from any tile beside it but the one past the pillow.
         BedEdge edge = step == null ? null : BedEdge.at(bedPos.getX(), bedPos.getZ(),
                 toPillow.getStepX(), toPillow.getStepZ(), at.getX(), at.getZ());
+        // A guard puts its shield and sword down first of all; when that is done it comes back here and has a place for them.
+        if (step != null && startPuttingDown(ctx, step, toPillow)) return;
+        // Then its armor comes off; when that is done it comes back here with nothing left to take off.
+        if (step != null && startUndressing(ctx, step)) return;
         // A block right above the bed: no sitting up in there. In over a long side it slides in flat (a child crawls
         // in); from anywhere else it lies down at once.
         getInLow = !BedRoom.hasHeadroom(ctx.level(), bedPos);
@@ -1258,7 +1463,23 @@ public final class GoHomeActivity extends Activity {
 
     /** Awake beside its bed, in one of the moves of getting in. */
     private boolean isBesideBedGettingIn() {
-        return getIn == GetIn.READY || getIn == GetIn.ON;
+        return getIn == GetIn.PUTTING_DOWN || getIn == GetIn.UNDRESSING || getIn == GetIn.READY || getIn == GetIn.ON;
+    }
+
+    /** Beside its claimed bed, turned to it: the first piece of armor comes off. False: it wears none that is still on. */
+    private boolean startUndressing(Context ctx, int[] step) {
+        if (!nextArmorMove(ctx, true)) return false;
+        NpcEntity npc = ctx.npc();
+        getIn = GetIn.UNDRESSING;
+        getInToBed = BedMoves.yawOfStep(step[0], step[1]);
+        observedClaim = ctx.mgr().bedClaimOf(ctx.model().npcId);
+        holdGettingReady(ctx);
+        npc.yRotO = getInToBed;
+        npc.yBodyRotO = getInToBed;
+        npc.yHeadRotO = getInToBed;
+        ctx.brain().diary().log(String.format("%s SLEEP armor off beside bed %s first",
+                VillagerDiary.ts(ctx.level()), bedPos.toShortString()));
+        return true;
     }
 
     /** Turns its back to the bed, sits down on the edge, swings its legs up ({@link GetIn#ON}); it goes on looking at the bed as far as the game knows, the clip turns it. */
@@ -1271,7 +1492,12 @@ public final class GoHomeActivity extends Activity {
     }
 
     /** The state it is in beside its bed, by its own count. */
-    private VillagerAnimationState besideBedState() {
+    private VillagerAnimationState besideBedState(NpcEntity npc) {
+        if (getIn == GetIn.UNDRESSING) return armorPiece == null ? null : VillagerAnimationState.armorMove(armorPiece, true);
+        if (getIn == GetIn.PUTTING_DOWN) {
+            BedsideGear.Spot spot = npc.bedsideSpot();
+            return spot == null || spot.kind() == null ? null : VillagerAnimationState.gearMove(spot.kind(), true);
+        }
         if (getIn == GetIn.ON) return getInEdge == null ? null : VillagerAnimationState.bedOn(getInEdge, getInLow);
         return getInReady == null ? null : VillagerAnimationState.bedReady(getInReady);
     }
@@ -1341,8 +1567,7 @@ public final class GoHomeActivity extends Activity {
                 || (untilNight && com.alex.test.village.villagers.guard.GuardShift.isShiftNight(ctx))) {
             // But one that was up in the night did lie: its rest is paid.
             if (outing != null) ctx.brain().onWokeAfterFullSleep();
-            wakeUp(ctx);
-            return Status.DONE;
+            return upAndDress(ctx);
         }
         if (!isBedHead(ctx, bedPos)) {
             giveUpBed(ctx, "its bed was broken");
@@ -1350,9 +1575,17 @@ public final class GoHomeActivity extends Activity {
         }
         // Something else has its body (the move ran out while this activity stood still, another animation was
         // set over it): no hop out of a pose nobody sees. It lies down the plain way, as it always did.
-        if (npc.getAnimation() != besideBedState()) {
+        if (npc.getAnimation() != besideBedState(npc)) {
             clearGetIn();
             if (claimBed(ctx)) lieDownInBed(ctx, false);
+            return Status.RUNNING;
+        }
+        if (getIn == GetIn.PUTTING_DOWN || getIn == GetIn.UNDRESSING) {
+            holdGettingReady(ctx);
+            if (getIn == GetIn.PUTTING_DOWN ? tickGearMove(ctx, true) : tickArmorMove(ctx, true)) return Status.RUNNING;
+            // Both are down, or all of it is off: on with getting into bed, as one that has none.
+            clearGetIn();
+            startSleepingInAssignedBed(ctx);
             return Status.RUNNING;
         }
         if (--getInTicks > 0) {
@@ -1382,7 +1615,7 @@ public final class GoHomeActivity extends Activity {
     private void holdGettingReady(Context ctx) {
         NpcEntity npc = ctx.npc();
         npc.holdStillForAnimation();
-        float yaw = getInEdge != null ? getInToBed : BedMoves.readyYaw(getInToBed, getInToFoot, getInTicks);
+        float yaw = getInEdge != null || getIn == GetIn.PUTTING_DOWN || getIn == GetIn.UNDRESSING ? getInToBed : BedMoves.readyYaw(getInToBed, getInToFoot, getInTicks);
         npc.setYRot(yaw);
         npc.setYBodyRot(yaw);
         npc.setYHeadRot(yaw);
@@ -1413,6 +1646,7 @@ public final class GoHomeActivity extends Activity {
         resetMove();
         clearOuting(ctx);
         ctx.npc().startBedSleep(bedPos);
+        armorOffInBed(ctx);
         // Which ways to lie fit this bed: asked once as it lies down. Not the same as in the bed it lay in before
         // tonight (it moved to another one): tonight's list of poses is made again.
         boolean low = !BedRoom.hasHeadroom(ctx.level(), bedPos);
@@ -1448,9 +1682,18 @@ public final class GoHomeActivity extends Activity {
         ctx.brain().remember(MemoryTopic.GOOD_REST, ctx.level());
     }
 
+    /** Lying in its own bed a guard has no armor on, however it got in there (no room to undress, a reload); it lies beside the bed. */
+    private void armorOffInBed(Context ctx) {
+        if (ctx.npc().armorWorn() != 0) ctx.npc().setArmorOff(ArmorDressing.ALL);
+        bedsideInBed(ctx);
+    }
+
     /** Nothing of getting into bed is left. */
     private void clearGetIn() {
         getIn = null;
+        armorPiece = null;
+        armorTicks = 0;
+        gearTicks = 0;
         getInTicks = 0;
         bouncing = false;
         getInReady = null;
@@ -1461,7 +1704,8 @@ public final class GoHomeActivity extends Activity {
 
     /** Getting into bed is cut short where it stands: its getting-ready move, if it still shows, ends too. */
     private void dropGetIn(Context ctx) {
-        if (isBesideBedGettingIn() && (ctx.npc().getAnimation().isBedReady() || ctx.npc().getAnimation().isBedOn())) {
+        if (isBesideBedGettingIn() && (ctx.npc().getAnimation().isBedReady() || ctx.npc().getAnimation().isBedOn()
+                || ctx.npc().getAnimation().isBedsideMove())) {
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         }
         faceBedAgain(ctx);
@@ -2033,7 +2277,14 @@ public final class GoHomeActivity extends Activity {
         return wallSeat != null ? VillagerAnimationState.WALL_SITUP : VillagerAnimationState.SITUP;
     }
 
+    /** Up, and whatever it had off of its armor is on again at once (the alarm, a hit, the end of its night). */
     private void wakeUp(Context ctx) {
+        stepOutOfBed(ctx);
+        ctx.npc().armorBackOn();
+    }
+
+    /** {@link #wakeUp} for one whose armor stays off for now: up in the night, or about to put it on. */
+    private void stepOutOfBed(Context ctx) {
         clearOuting(ctx);
         ctx.model().setReservedSleepSpot(null);
         if (ctx.npc().isSleeping()) ctx.npc().stopSleeping();
@@ -2062,6 +2313,7 @@ public final class GoHomeActivity extends Activity {
         getOutOfBed(ctx);
         // Getting ready beside it: that ends here, standing plainly. (Landing in it: stood up by the line above.)
         dropGetIn(ctx);
+        ctx.npc().armorBackOn();
         clearScare();
         lying.clear();
         sleeping = false;
@@ -2140,6 +2392,7 @@ public final class GoHomeActivity extends Activity {
     /** Tonight at a wall spot outside instead; the bed claim itself is kept. */
     private void sleepElsewhere(Context ctx) {
         clearOuting(ctx);
+        ctx.npc().armorBackOn();
         bedPos = null;
         walkTarget = pickSleepSpot(ctx);
         resetMove();
@@ -2155,6 +2408,7 @@ public final class GoHomeActivity extends Activity {
 
     private void resumeBedSleep(Context ctx) {
         sleeping = true;
+        armorOffInBed(ctx);
         // Stagger animation refresh across villagers using UUID hash so they
         // don't all breathe in sync.
         bedAnimPhase = Math.abs(ctx.npc().getNpcId().hashCode()) % SLEEP_ANIM_REFRESH;

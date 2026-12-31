@@ -1,5 +1,6 @@
 package com.alex.test.client;
 
+import com.alex.test.Tr;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintLimits;
 import net.minecraft.Util;
 
@@ -43,13 +44,12 @@ public final class DroppedBlueprintFiles {
                 try {
                     long bytes = Files.size(path);
                     if (bytes > BlueprintLimits.MAX_FILE_BYTES) {
-                        problems.add(String.format(Locale.ROOT, "%s is too big: %.1f MB, the limit is 2 MB.", name,
-                                bytes / (1024.0 * 1024.0)));
+                        problems.add(Tr.s("screen.dynamicvillages.builder_desk.dropped_too_big", "%s is too big: %s MB, the limit is 2 MB.", name, String.format(Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0))));
                         continue;
                     }
                     files.add(BlueprintFiles.inListedFolder(gameDir, path) ? path : copy(gameDir, path));
                 } catch (IOException | SecurityException e) {
-                    problems.add(name + " could not be copied. Check that the game folder can be written to.");
+                    problems.add(Tr.s("screen.dynamicvillages.builder_desk.dropped_not_copied", "%s could not be copied. Check that the game folder can be written to.", name));
                 }
             }
             return new Result(List.copyOf(files), List.copyOf(problems), notBuildings);

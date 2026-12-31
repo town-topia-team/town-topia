@@ -241,7 +241,7 @@ public final class RanchStatus {
                     : Tr.c("screen.dynamicvillages.ranch.why.resting", "Resting after breeding");
             case BUSY -> Tr.c("screen.dynamicvillages.ranch.why.busy", "The adults are busy right now");
             case NO_FOOD -> noFood(line.kind());
-            case FOOD_HELD -> Tr.c("screen.dynamicvillages.ranch.why.food_held", "Food is in storage, but the Rancher may not take it (Stock tab or a full pack)");
+            case FOOD_HELD -> Tr.c("screen.dynamicvillages.ranch.why.food_held", "Food is in storage, but the Rancher may not take it (Orders tab or a full pack)");
             case FETCH -> Tr.c("screen.dynamicvillages.ranch.why.fetch", "Ready: the Rancher fetches the food from storage");
             case READY -> Tr.c("screen.dynamicvillages.ranch.why.ready", "Ready: the Rancher has the food");
             case NEXT -> Tr.c("screen.dynamicvillages.ranch.why.next", "Next to breed");

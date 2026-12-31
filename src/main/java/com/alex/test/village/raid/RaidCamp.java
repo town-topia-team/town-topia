@@ -225,7 +225,7 @@ public final class RaidCamp {
 
     /**
      * Bug B5 (10-23): of the doors the map's quick answer joins {@code pos} to, one a raider's route
-     * reaches too ({@link RaiderMapWalk#raiderReaches}). Searches are taken from {@code checks}; none
+     * reaches too ({@link #raiderReaches}). Searches are taken from {@code checks}; none
      * left: the quick answer stands.
      */
     private static boolean raiderJoins(NavGraph graph, RouteRules rules, BlockPos pos, List<BlockPos> doors, int[] checks) {
@@ -233,9 +233,19 @@ public final class RaidCamp {
             if (!NavReachability.canReach(graph, pos, door)) continue;
             if (checks[0] <= 0) return true;
             checks[0]--;
-            if (RaiderMapWalk.raiderReaches(graph, rules, pos, door, JOIN_RULE_TILES)) return true;
+            if (raiderReaches(graph, rules, pos, door, JOIN_RULE_TILES)) return true;
         }
         return false;
+    }
+
+    /**
+     * Bug B5 (10-23): the map's quick "can I walk there" ({@link NavReachability}) goes by villager rules, so a ladder or a ranch gate counts.
+     * Asked after it: a route search under the walker's own {@code rules}, from {@code to} back to {@code from} (a fenced-in goal side fails
+     * fast), at most {@code maxTiles} tiles. No answer in that many: the quick answer stands.
+     */
+    static boolean raiderReaches(NavGraph graph, RouteRules rules, BlockPos from, BlockPos to, int maxTiles) {
+        Boolean found = com.alex.test.village.AStarPathfinder.reaches(graph, to, from, rules, maxTiles);
+        return found == null || found;
     }
 
     /** Puts the camp up at {@code spot}; returns every block placed, in order. */

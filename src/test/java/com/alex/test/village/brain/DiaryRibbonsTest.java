@@ -71,11 +71,18 @@ class DiaryRibbonsTest {
 
     @Test
     void onlyWhomItKnewWell() {
-        assertEquals(List.of("DIED\t\"Farmer Kel Miller\""),
-                DiaryRibbons.of(tabs("2|0|TALKED|Kel Miller|FRIEND", "3|0|EVENT|DEATH|-|\"Farmer Kel Miller\"")).ribbons().get(0).what());
+        // By name, without the job the news puts before it; of two that fit the whole one.
+        assertEquals(List.of("DIED\tKel Miller"),
+                DiaryRibbons.of(tabs("2|0|TALKED|Kel Miller|FRIEND", "2|9|TALKED|Miller|FRIEND", "3|0|EVENT|DEATH|-|\"Farmer Kel Miller\"")).ribbons().get(0).what());
         assertEquals(List.of("TAKEN\t\"Mia\""),
                 DiaryRibbons.of(tabs("2|0|TALKED|Kel Miller|FRIEND", "3|0|EVENT|TAKEN|HOUSEMATE|\"Mia\"", "3|1|EVENT|DEATH|-|\"Kel Miller\"")).ribbons().get(0).what());
         assertTrue(DiaryRibbons.of(tabs("3|0|EVENT|DEATH|-|\"Kel Miller\"")).ribbons().isEmpty());
+        // A friend needs no chats in the book any more (diary polish round 3); somebody of its own still comes first.
+        assertEquals(List.of("DIED\t\"Kel Miller\""), DiaryRibbons.of(tabs("3|0|EVENT|DEATH|FRIEND|\"Kel Miller\"")).ribbons().get(0).what());
+        for (List<String> book : List.of(tabs("3|0|EVENT|DEATH|FRIEND|\"Kel\"", "3|9|EVENT|TAKEN|PARENT|\"Mia\""),
+                tabs("3|0|EVENT|TAKEN|PARENT|\"Mia\"", "3|9|EVENT|DEATH|FRIEND|\"Kel\""))) {
+            assertEquals(List.of("TAKEN\t\"Mia\""), DiaryRibbons.of(book).ribbons().get(0).what());
+        }
     }
 
     @Test

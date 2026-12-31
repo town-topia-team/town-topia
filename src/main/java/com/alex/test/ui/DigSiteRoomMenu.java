@@ -42,7 +42,7 @@ import java.util.UUID;
  * <p>Sent when the screen opens, after a change, and once a second while it is open
  * when anything changed. With the site's chunk unloaded only the numbers and finds are sent.
  */
-public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     /** A column: its x, z and depth below the rim's ground (0 = rim ground). */
     public record Cell(int x, int z, int depth) {}
@@ -67,23 +67,30 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
      * @param digLine     the dig line's depth: druids grow earth back up to here
      * @param day         today's village day number (for the rare finds' "N days ago")
      * @param collection  what the whole village ever found of the collection's items
+     * @param golemPieces which pieces of the old golem the village has, a bit for each ({@code AncientFinds.bit})
      */
     public record Snapshot(boolean valid, boolean loaded, int gateX, int gateZ, int rimY,
                            int ladderX, int ladderZ, List<Cell> pit, List<Cell> rim, List<Cell> otherHoles, List<Worker> workers,
                            int hunters, int places, boolean druidHere, boolean dugOut, boolean workshop,
                            boolean grindstone, int depthLimit, int fullLimit, int digLine, long day,
                            List<Count> today, List<Count> yesterday, List<DigSiteBook.Rare> rare,
-                           List<DigSiteBook.First> collection) {
+                           List<DigSiteBook.First> collection, int golemPieces) {
         public int deepest() {
             int deepest = 0;
             for (Cell cell : pit) deepest = Math.max(deepest, cell.depth());
             return deepest;
         }
 
+        /** No flat rim ground beside the ladder's column, as {@link DigSiteBuilding#ladderBlocked}: the pit is out of reach, not dug out. */
+        public boolean ladderBlocked() {
+            for (Cell cell : rim) if (Math.abs(cell.x() - ladderX) + Math.abs(cell.z() - ladderZ) == 1) return false;
+            return true;
+        }
+
         public Snapshot withDepthLimit(int next) {
             return new Snapshot(valid, loaded, gateX, gateZ, rimY, ladderX, ladderZ, pit, rim, otherHoles, workers,
                     hunters, places, druidHere, dugOut, workshop, grindstone, next, fullLimit, digLine, day,
-                    today, yesterday, rare, collection);
+                    today, yesterday, rare, collection, golemPieces);
         }
     }
 
@@ -191,7 +198,8 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
                 site.hasWorkshop(), site.hasGrindstone(), book.depth(id), com.alex.test.village.villagers.relichunter.RelicHunterBalance.DIG_LIMIT,
                 rimGround - site.digLineY(), day,
                 counts(book.today(id, day)), counts(book.yesterday(id, day)), book.rare(id),
-                List.copyOf(RelicFinds.collected(book)));
+                List.copyOf(RelicFinds.collected(book)),
+                com.alex.test.village.golem.GolemBook.get(level.getServer()).ancientPieces(village.getVillageId()));
     }
 
     /** Holes in the ring that are not the pit, with their depth as of the last scan. */
@@ -279,6 +287,7 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
             buf.writeUtf(first.who(), 64);
             buf.writeVarInt(first.count());
         });
+        buffer.writeVarInt(snapshot.golemPieces());
     }
 
     public static Snapshot readSnapshot(FriendlyByteBuf buffer) {
@@ -310,7 +319,7 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
                 buf.readVarLong(), buf.readUtf(64), buf.readVarInt()));
         return new Snapshot(valid, loaded, gateX, gateZ, rimY, ladderX, ladderZ, pit, rim, other, workers,
                 hunters, places, druidHere, dugOut, workshop, grindstone, depthLimit, fullLimit, digLine, day,
-                today, yesterday, rare, collection);
+                today, yesterday, rare, collection, buffer.readVarInt());
     }
 
     // =========================================================================
@@ -331,13 +340,15 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     public Snapshot snapshot() { return snapshot; }
-    public UUID frameId() { return frameId; }
+    @Override public UUID frameId() { return frameId; }
+    /** The entrance, at the height of feet on the rim. */
+    @Override public BlockPos doorPos() { return new BlockPos(snapshot.gateX(), snapshot.rimY(), snapshot.gateZ()); }
     public BlockPos framePos() { return framePos; }
     public String message() { return message; }
     public RoomRights rights() { return rights; }
-    public int version() { return version; }
+    @Override public int version() { return version; }
     /** The Mayor's entity id when opened from its Buildings list, else -1. */
-    public int mayorId() { return mayorId; }
+    @Override public int mayorId() { return mayorId; }
     @Nullable public VillageManager serverVillage() { return village; }
     @Nullable public DigSiteBuilding serverSite() { return site; }
 

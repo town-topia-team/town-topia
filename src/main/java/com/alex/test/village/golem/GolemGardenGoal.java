@@ -4,6 +4,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.social.TalkManner;
 import com.alex.test.village.social.TalkMoves;
+import com.alex.test.village.VillageDays;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.VillagerBrain;
@@ -46,7 +47,7 @@ final class GolemGardenGoal extends Goal {
     @Nullable private NpcEntity farmer;
     @Nullable private VillagerBrain held;
     private int ticks, nextLook, growsAt;
-    private boolean over;
+    private boolean over, gotIt;
 
     GolemGardenGoal(IronGolem golem, VillageGolem own) {
         this.golem = golem;
@@ -82,10 +83,14 @@ final class GolemGardenGoal extends Goal {
         if (golem.tickCount >= growsAt && golem.level() instanceof ServerLevel level) growsAt = grow(golem, own, level, growsAt);
         if (golem.tickCount < nextLook) return false;
         nextLook = golem.tickCount + 40;
-        if (!own.has(GolemUpgrade.GARDEN) || own.isPickedOn(golem.level().getDayTime() / 24000) || own.move() != null || !calm()) return false;
+        if (!own.has(GolemUpgrade.GARDEN) || own.isPickedOn(VillageDays.dayIndex(golem.level().getDayTime())) || own.move() != null || !calm()) return false;
         long hour = golem.level().getDayTime() % 24000;
         if (hour < FIRST_HOUR || hour > LAST_HOUR || own.isStillIndoors((ServerLevel) golem.level())) return false;
-        farmer = golem.level().getEntitiesOfClass(NpcEntity.class, golem.getBoundingBox().inflate(LOOKS_FOR, 3, LOOKS_FOR), this::isFree).stream()
+        if (own.village() == null) return false;
+        ItemStack bears = bears(VillageDays.dayIndex(golem.level().getDayTime()));
+        // One whose pack is full gets nothing, so he is not kept from his work either.
+        farmer = golem.level().getEntitiesOfClass(NpcEntity.class, golem.getBoundingBox().inflate(LOOKS_FOR, 3, LOOKS_FOR),
+                npc -> isFree(npc) && npc.getInventory().capacityFor(bears) >= bears.getCount()).stream()
                 .min(Comparator.comparingDouble(golem::distanceToSqr)).orElse(null);
         nextLook = golem.tickCount + (farmer == null ? 100 : RETRY);
         return farmer != null;
@@ -111,7 +116,7 @@ final class GolemGardenGoal extends Goal {
     @Override
     public void start() {
         next(Step.WALK);
-        over = false;
+        over = gotIt = false;
     }
 
     private void next(Step now) {
@@ -157,7 +162,7 @@ final class GolemGardenGoal extends Goal {
             case PICK -> {
                 if (ticks == HAS_IT_AT) pick((ServerLevel) golem.level());
                 if (ticks < PICKS_FOR) return;
-                farmer.playTalk(TalkMoves.Move.TALK_THANKS, new TalkManner(false, TalkManner.Pace.NORMAL, true));
+                if (gotIt) farmer.playTalk(TalkMoves.Move.TALK_THANKS, new TalkManner(false, TalkManner.Pace.NORMAL, true));
                 own.release();
                 next(Step.THANKS);
             }
@@ -184,12 +189,18 @@ final class GolemGardenGoal extends Goal {
         } else if (ticks % 10 == 1) golem.getNavigation().moveTo(farmer, own.pace());
     }
 
-    private void pick(ServerLevel level) {
-        long day = level.getDayTime() / 24000;
+    /** What hangs on it that day, as goods of its village. */
+    private ItemStack bears(long day) {
         Item item = BEARS.get((int) Math.floorMod(day + golem.getId(), (long) BEARS.size()));
-        ItemStack found = new ItemStack(item, item == Items.SWEET_BERRIES ? 3 : 1);
-        found = com.alex.test.village.tokens.VillageItemOwnership.produce(found, own.village());
-        if (found.isEmpty() || !farmer.getInventory().addItem(found.copy())) return;              // his pack is full: it is still there later
+        return com.alex.test.village.tokens.VillageItemOwnership.produce(new ItemStack(item, item == Items.SWEET_BERRIES ? 3 : 1), own.village());
+    }
+
+    private void pick(ServerLevel level) {
+        long day = VillageDays.dayIndex(level.getDayTime());
+        ItemStack found = bears(day);
+        Item item = found.getItem();
+        if (found.isEmpty() || !farmer.getInventory().addItem(found.copy())) return;              // his pack has filled up since: it is still there later
+        gotIt = true;
         own.picked(day);
         farmer.holdDisplayItem(new ItemStack(item), level.getGameTime() + PICKS_FOR - HAS_IT_AT + SHOWS_FOR);
         level.playSound(null, farmer.blockPosition(), item == Items.SWEET_BERRIES ? SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES : SoundEvents.FLOWERING_AZALEA_BREAK, SoundSource.NEUTRAL, 0.8F, 1.1F);

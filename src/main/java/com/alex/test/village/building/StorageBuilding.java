@@ -2425,10 +2425,13 @@ public final class StorageBuilding extends Building {
     }
 
     /** How many of it are in this chest, both halves. */
-    public int countInChest(ServerLevel level, BlockPos pos, Item item) {
+    public int countInChest(ServerLevel level, BlockPos pos, ItemStack like) {
         int count = 0;
         for (Held held : distinct(level, halves(level, pos)))
-            for (int slot = 0; slot < held.inventory().size(); slot++) if (held.inventory().peek(slot).is(item)) count += held.inventory().peek(slot).getCount();
+            for (int slot = 0; slot < held.inventory().size(); slot++) {
+                ItemStack there = held.inventory().peek(slot);
+                if (ItemStack.isSameItemSameComponents(there, like) && mayUse(level, there)) count += there.getCount();
+            }
         return count;
     }
 

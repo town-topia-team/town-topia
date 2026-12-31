@@ -61,8 +61,8 @@ public final class ClericSettingsSchema {
                                             + "OFF: hides indoors and only heals\nwho it sees from the door."),
                             SettingsSchema.Row.behaviorToggle(
                                     RESCUE_FALLEN, "Rescue the Fallen", true)
-                                    .describedAs("ON: the struck down lie hurt for 30\nseconds, and the cleric can save them\n"
-                                            + "once a day. Needs Healing in Fights.\nOFF: they die at once."),
+                                    .describedAs("ON: the cleric gets fallen villagers up,\nand itself with a bottle of its own.\n"
+                                            + "Once a day each. Needs Healing in Fights.\nOFF: it does neither."),
                             SettingsSchema.Row.behaviorToggle(
                                     BATTLE_BLESSING, "Battle Blessing", true)
                                     .describedAs("ON: when a big fight breaks out,\nblesses nearby guards so they take\n"

@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.Tr;
 import com.alex.test.village.building.BuildingRequirements;
 import com.alex.test.village.building.MageTowerBuilding;
 import com.alex.test.village.building.WatchtowerBuilding;
@@ -25,22 +26,28 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import javax.annotation.Nullable;
 
 /**
- * Which building type a blueprint looks like, from the blocks in it: beds make a house,
- * anvils a forge, and so on. Only a hint for the desk ("Looks like a Kitchen") and for
- * its "Village needs" group. The real check stays the room scan once the building
- * stands and its token hangs, so a wrong guess costs nothing.
+ * Which building type a blueprint is ({@link #type}): the one its file or theme names, else the one it
+ * looks like, from the blocks in it: beds make a house, anvils a forge, and so on. Only a hint for the
+ * desk ("Looks like a Kitchen"), its "Village needs" group and an order's token slot. The real check
+ * stays the room scan once the building stands and its token hangs, so a wrong guess costs nothing.
  *
  * <p>Mirrors the features in {@link BuildingRequirements}: the rarer, more telling
  * blocks are checked first, so a tavern with guest beds still reads as a tavern.
- * Common code: the server may use it for ordered builds later.
+ * Common code: the server uses it for orders.
  */
 public final class BlueprintRoomGuess {
 
     private BlueprintRoomGuess() {}
 
+    /** What its file or theme says it is, else what it looks like; null when nothing stands out. */
+    @Nullable
+    public static TokenType type(Blueprint blueprint) {
+        return blueprint.kind().told() ? blueprint.kind().type() : guess(blueprint);
+    }
+
     /** The building type it most looks like, or null when nothing stands out. */
     @Nullable
-    public static TokenType guess(Blueprint blueprint) {
+    static TokenType guess(Blueprint blueprint) {
         // Count per palette entry first: far fewer states than cells.
         int[] perState = new int[blueprint.palette().size()];
         for (int i = 0; i < blueprint.volume(); i++) {
@@ -70,10 +77,7 @@ public final class BlueprintRoomGuess {
             return TokenType.WATCHTOWER;
         }
         if (c.beds > 0 && c.brewingStands > 0) return TokenType.INFIRMARY;
-        if (c.beds > 0) {
-            return c.beds <= 2 ? TokenType.TWO_BED_HOUSE
-                    : c.beds <= 4 ? TokenType.FOUR_BED_HOUSE : TokenType.SIX_BED_HOUSE;
-        }
+        if (c.beds > 0) return house(c.beds);
         if (c.heat > 0) return TokenType.KITCHEN;
         if (c.containers >= 2) return TokenType.STORAGE;
         // A fenced pen with a gate and no door.
@@ -81,9 +85,31 @@ public final class BlueprintRoomGuess {
         return null;
     }
 
+    /** The house token that is enough for this many beds; the biggest for more. */
+    static TokenType house(int beds) {
+        return beds <= 2 ? TokenType.TWO_BED_HOUSE : beds <= 4 ? TokenType.FOUR_BED_HOUSE : TokenType.SIX_BED_HOUSE;
+    }
+
+    /** How many beds stand in it. */
+    public static int beds(Blueprint blueprint) {
+        boolean[] foot = new boolean[blueprint.palette().size()];
+        boolean any = false;
+        for (int p = 0; p < foot.length; p++) {
+            BlockState state = blueprint.palette().get(p);
+            foot[p] = state.getBlock() instanceof BedBlock && state.getValue(BedBlock.PART) == BedPart.FOOT;
+            any |= foot[p];
+        }
+        int beds = 0;
+        for (int i = 0; any && i < blueprint.volume(); i++) {
+            int p = blueprint.paletteIndex(i);
+            if (p != Blueprint.VOID && foot[p]) beds++;
+        }
+        return beds;
+    }
+
     /** "Kitchen", "2 Bed House"; "No match" when null. */
     public static String displayName(@Nullable TokenType type) {
-        return type == null ? "No match" : BuildingRequirements.displayName(type);
+        return type == null ? Tr.s("screen.dynamicvillages.builder_desk.no_match", "No match") : BuildingRequirements.displayName(type);
     }
 
     /**

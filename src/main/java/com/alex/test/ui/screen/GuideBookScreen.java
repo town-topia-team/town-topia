@@ -28,7 +28,7 @@ import static com.alex.test.ui.screen.StorageUi.inside;
 
 /**
  * The TownTopia Guide book, drawn like the Mayor's window instead of the vanilla
- * book: a dark frame, four tabs (Start, Wiki, Visitors, Mines) and a body of
+ * book: a dark frame, a tab for each page and a body of
  * cards. The pages themselves are {@link GuidePages}.
  *
  * <p>Also what the Mayor's Book shows where it cannot show a village (12-21): the
@@ -119,6 +119,12 @@ public final class GuideBookScreen extends Screen {
         if (pages.tooltip() != null) graphics.renderTooltip(font, pages.tooltip(), mouseX, mouseY);
     }
 
+    /** Every name fits beside its icon; if not, the tabs show names only. */
+    private boolean iconsFit() {
+        for (Section target : Section.values()) if (font.width(GuidePages.label(target)) > tabW() - 25) return false;
+        return true;
+    }
+
     /** The Mayor's tab: item icon and label, green fill and bar while selected. */
     private void drawTab(GuiGraphics graphics, Section target, int mouseX, int mouseY) {
         int x = tabX(target);
@@ -129,8 +135,14 @@ public final class GuideBookScreen extends Screen {
         graphics.fill(x, y, x + w, y + TAB_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + w - 1, y + TAB_H, selected ? TAB_ON : hovered ? ROW_HOVER : ROW);
         if (selected) graphics.fill(x + 1, y + TAB_H - 2, x + w - 1, y + TAB_H, ACCENT);
-        graphics.renderFakeItem(GuidePages.icon(target), x + 5, y + 3);
-        graphics.drawString(font, StorageUi.trim(font, GuidePages.label(target), w - 29), x + 25, y + 8, TEXT, false);
+        String label = GuidePages.label(target);
+        if (iconsFit()) {
+            graphics.renderFakeItem(GuidePages.icon(target), x + 4, y + 3);
+            graphics.drawString(font, label, x + 23, y + 8, TEXT, false);
+        } else {
+            String shown = StorageUi.trim(font, label, w - 6);
+            graphics.drawString(font, shown, x + (w - font.width(shown)) / 2, y + 8, TEXT, false);
+        }
     }
 
     // ---------------------------------------------------------------------

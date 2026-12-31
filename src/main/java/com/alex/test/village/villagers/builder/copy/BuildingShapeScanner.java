@@ -13,6 +13,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -77,11 +79,22 @@ final class BuildingShapeScanner {
      * the walls around it. Outside them nothing at or below {@code floorRow} (the floor under
      * the door) is part of the building, and no ground cover is: paths, yard paving and garden
      * fences stay out. {@code otherNames} names each of {@code otherShells}; {@code border} is
-     * the village border (minX, minZ, maxX, maxZ), so a cut there can be told apart.
+     * the village border (minX, minZ, maxX, maxZ), so a cut there can be told apart. {@code stacked}: the others that
+     * stand right on top of this building or under it; null when none does.
      */
     record Area(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<int[]> otherShells,
                 List<String> otherNames, @Nullable int[] ownShell, @Nullable boolean[] reach,
-                @Nullable int[] border, @Nullable boolean[] footprint, int floorRow) {
+                @Nullable int[] border, @Nullable boolean[] footprint, int floorRow, @Nullable Stacked stacked) {
+        /**
+         * Flats above each other. A building's box goes as high as its roof is looked for, so the lower one's covers the
+         * upper one whole: from the upper one's floor up, over its rooms ({@code rooms}: the columns, eaves too), what stands
+         * there is the upper one's.
+         *
+         * @param from per other building under this one: this one's floor; {@link Integer#MAX_VALUE} for all others
+         * @param over per other building: it stands on top of this one
+         */
+        record Stacked(int[] from, boolean[] over, boolean[] rooms) {}
+
         /** Why a block may not be searched ({@link #why}); another building's is OTHER plus its index. */
         static final int OK = 0, FAR = 1, BORDER = 2, ABOVE = 3, BELOW = 4, OTHER = 5;
 
@@ -103,11 +116,21 @@ final class BuildingShapeScanner {
                 return pastBorder ? BORDER : FAR;
             }
             if (reach != null && !reach[column(x, z)]) return FAR;
-            if (ownShell != null && inBox(ownShell, x, y, z)) return OK;
+            if (ownShell != null && inBox(ownShell, x, y, z) && !overhead(x, y, z)) return OK;
             for (int i = 0; i < otherShells.size(); i++) {
+                if (stacked != null && y >= stacked.from()[i] && stacked.rooms()[column(x, z)]) continue;
                 if (inBox(otherShells.get(i), x, y, z)) return OTHER + i;
             }
             return OK;
+        }
+
+        /** In the flat above: over its floor, which is this one's ceiling and goes with both. */
+        private boolean overhead(int x, int y, int z) {
+            for (int i = 0; stacked != null && i < otherShells.size(); i++) {
+                int[] box = otherShells.get(i);
+                if (stacked.over()[i] && y > box[1] && inBox(box, x, y, z)) return true;
+            }
+            return false;
         }
 
         /** Outside the columns of the detected floor and its walls; false when there is no detected floor. */
@@ -137,6 +160,8 @@ final class BuildingShapeScanner {
         static final int SIDE_CAP = 1, BLOCK_CAP = 2;
 
         final LongOpenHashSet blocks = new LongOpenHashSet();
+        /** Plants on the outside ({@link WallPlants}). Not {@link #blocks}: a curtain of vines closes no room in. */
+        final LongOpenHashSet plants = new LongOpenHashSet();
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         /** The cap that stopped the search ({@link #SIDE_CAP}, {@link #BLOCK_CAP}), so part may be missing; 0: none. */
@@ -146,6 +171,8 @@ final class BuildingShapeScanner {
          * Only the first block of each cut part, so the copy can say what cut it.
          */
         final Long2IntOpenHashMap cuts = new Long2IntOpenHashMap();
+        /** Where the search stopped at ground cover: blocks touching the building left out as ground, and those taken but not gone on from. */
+        final LongOpenHashSet rim = new LongOpenHashSet();
 
         boolean hitLimit() {
             return cap != 0;
@@ -173,6 +200,10 @@ final class BuildingShapeScanner {
 
         void add(int x, int y, int z) {
             blocks.add(BlockPos.asLong(x, y, z));
+            include(x, y, z);
+        }
+
+        private void include(int x, int y, int z) {
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
             minZ = Math.min(minZ, z);
@@ -404,11 +435,13 @@ final class BuildingShapeScanner {
     // =========================================================================
 
     /**
-     * The first block a player placed in this column, looking down from a little above
-     * {@code hintY}; null when the first block there is natural ground or nothing.
+     * The clicked block when a player placed it, else the first such block in this column, looking down from a little
+     * above {@code hintY}; null when the first block there is natural ground or nothing.
      */
     @Nullable
     BlockPos findSeed(int x, int hintY, int z) {
+        // First, or a click on a wall would take the flat above it.
+        if (isBuilt(x, hintY, z) && area.allows(x, hintY, z)) return new BlockPos(x, hintY, z);
         for (int y = hintY + 4; y >= hintY - 8; y--) {
             BlockState state = state(x, y, z);
             if (state == null || state.isAir()) continue;
@@ -513,6 +546,7 @@ final class BuildingShapeScanner {
                 shape.add(x, y, z);
                 // An open-air floor (a ranch's grass) is ground cover: its fence comes, the meadow does not.
                 if (!isGroundCover(x, y, z)) queue.enqueue(key);
+                else shape.rim.add(key);
             }
         }
         for (BlockPos seed : seeds) {
@@ -526,6 +560,7 @@ final class BuildingShapeScanner {
             }
             shape.add(x, y, z);
             if (!isGroundCover(x, y, z)) queue.enqueue(key);
+            else shape.rim.add(key);
         }
         search:
         while (!queue.isEmpty()) {
@@ -538,7 +573,11 @@ final class BuildingShapeScanner {
                         int x = bx + dx, y = by + dy, z = bz + dz;
                         long next = BlockPos.asLong(x, y, z);
                         if (!seen.add(next)) continue;
-                        if (!isBuilt(x, y, z) || isGroundOutside(x, y, z)) continue;
+                        if (!isBuilt(x, y, z)) continue;
+                        if (isGroundOutside(x, y, z)) {
+                            shape.rim.add(next);
+                            continue;
+                        }
                         int why = area.why(x, y, z);
                         if (why != Area.OK) {
                             // A path or fence running past a limit was never going to come: not a cut.
@@ -556,12 +595,90 @@ final class BuildingShapeScanner {
                         shape.add(x, y, z);
                         // A path tile at the door comes along; the path beyond it does not.
                         if (!isGroundCover(x, y, z)) queue.enqueue(next);
+                        else shape.rim.add(next);
                     }
                 }
             }
         }
         addFoundation(shape);
+        addPlants(shape);
         return shape;
+    }
+
+    /** More than this left outside is a street, not a part of the house. */
+    private static final int MAX_LEFT = 2_000;
+    /** How far sideways the end of a deck is looked for. */
+    private static final int LEFT_RUN = 24;
+
+    /**
+     * What stands out above the ground right by the building and yet was left out as ground: steps, a deck, the rim of a
+     * stone base. What lies level with the land (a path, a paved yard) is ground; fences and lamps are the garden's.
+     */
+    LongOpenHashSet leftOutside(Shape shape) {
+        LongOpenHashSet left = new LongOpenHashSet(), seen = new LongOpenHashSet(shape.rim);
+        LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+        for (long key : shape.rim) {
+            int x = BlockPos.getX(key), y = BlockPos.getY(key), z = BlockPos.getZ(key);
+            if (shape.blocks.contains(key)) queue.enqueue(key);
+            // Never the neighbour's floor: no bigger copy takes that along.
+            else if (area.why(x, y, z) < Area.OTHER && standsOut(shape, x, y, z)) {
+                left.add(key);
+                queue.enqueue(key);
+            }
+        }
+        while (!queue.isEmpty()) {
+            long key = queue.dequeueLong();
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int x = BlockPos.getX(key) + dx, y = BlockPos.getY(key) + dy, z = BlockPos.getZ(key) + dz;
+                        long next = BlockPos.asLong(x, y, z);
+                        if (!seen.add(next) || shape.blocks.contains(next) || !isBuilt(x, y, z) || !area.allows(x, y, z)) continue;
+                        // Only more of the same: never on into a house at the other end of the deck.
+                        if (!(area.footprint() == null ? isGroundCover(x, y, z) : isGroundOutside(x, y, z))) continue;
+                        if (!standsOut(shape, x, y, z)) continue;
+                        if (left.size() >= MAX_LEFT) return new LongOpenHashSet();
+                        left.add(next);
+                        queue.enqueue(next);
+                    }
+                }
+            }
+        }
+        return left;
+    }
+
+    /** A whole block, stairs or a slab, with more open air than ground where its row ends at the four sides. */
+    private boolean standsOut(Shape shape, int x, int y, int z) {
+        BlockState state = state(x, y, z);
+        if (state == null || !(state.getBlock() instanceof StairBlock) && !(state.getBlock() instanceof SlabBlock)
+                && !state.isCollisionShapeFullBlock(level, cursor.set(x, y, z))) return false;
+        int open = 0, ground = 0;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (int i = 1; i <= LEFT_RUN; i++) {
+                int at = x + side.getStepX() * i, to = z + side.getStepZ() * i;
+                if (shape.contains(at, y, to)) break;
+                if (isBuilt(at, y, to)) continue;
+                BlockState end = state(at, y, to);
+                if (end != null && NaturalBlocks.isSolidGround(end)) ground++;
+                else if (end != null) open++;
+                break;
+            }
+        }
+        return open > ground;
+    }
+
+    /** The plants that hang on or stand on what was placed; where the ground will be there is no room for any. */
+    private void addPlants(Shape shape) {
+        LongOpenHashSet plants = WallPlants.find(this::state, shape.blocks,
+                at -> isBuilt(BlockPos.getX(at), BlockPos.getY(at), BlockPos.getZ(at)),
+                at -> area.allows(BlockPos.getX(at), BlockPos.getY(at), BlockPos.getZ(at))
+                        && !area.belowFloorOutside(BlockPos.getX(at), BlockPos.getY(at), BlockPos.getZ(at)));
+        for (long at : plants) {
+            int x = BlockPos.getX(at), y = BlockPos.getY(at), z = BlockPos.getZ(at);
+            if (!shape.fits(x, y, z)) continue;
+            shape.plants.add(at);
+            shape.include(x, y, z);
+        }
     }
 
     /**

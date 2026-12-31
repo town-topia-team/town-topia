@@ -3,6 +3,8 @@ package com.alex.test.village.golem.waking;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.GolemStatuePayload;
 import com.alex.test.village.golem.GolemKind;
+import com.alex.test.village.golem.GolemMove;
+import com.alex.test.village.golem.VillageGolem;
 import com.alex.test.village.golem.GolemWaker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -16,6 +18,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -47,6 +50,21 @@ final class WakingShow {
         if (waking.waker() == GolemWaker.MAGE) mage(level, waking, clock);
         else druid(level, waking, clock);
         if (clock == WakingClock.SWAP) awake(level, waking);
+        if (clock > WakingClock.SWAP && waking.golem() instanceof IronGolem iron && VillageGolem.of(iron).move() == GolemMove.WAKE_ANCIENT) old(level, iron, clock - WakingClock.SWAP);
+    }
+
+    /** The one from the ground: earth trickles off it the whole time, and twice a thick lump of moss comes down ({@code GolemParts.FALLS}). */
+    private static void old(ServerLevel level, IronGolem golem, int woke) {
+        if (woke % 6 == 0) level.sendParticles(new BlockParticleOption(ParticleTypes.FALLING_DUST, Blocks.COARSE_DIRT.defaultBlockState()),
+                golem.getX(), golem.getY() + 1.6, golem.getZ(), 2, 0.5, 0.5, 0.35, 0);
+        if (woke == 14) sound(level, golem.position().add(0, 2, 0), SoundEvents.IRON_GOLEM_REPAIR, 0.5F, 0.5F);
+        boolean first = woke == 34;
+        if (!first && woke != 66) return;
+        Vec3 at = golem.position().add(0, first ? 2.4 : 1.7, 0);
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.MOSS_BLOCK.defaultBlockState()), at.x, at.y, at.z, 45, first ? 0.45 : 0.6, 0.25, 0.35, 0.05);
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.DIRT.defaultBlockState()), at.x, at.y, at.z, 14, 0.4, 0.3, 0.3, 0.05);
+        sound(level, at, SoundEvents.MOSS_BREAK, 1.2F, 0.6F);
+        sound(level, at, SoundEvents.ROOTED_DIRT_BREAK, 0.9F, 0.7F);
     }
 
     /** Broken off before the golem came: the light goes out. */

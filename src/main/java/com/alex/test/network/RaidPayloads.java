@@ -55,8 +55,8 @@ public final class RaidPayloads {
         VillageManager village = mayor.resolveManager();
         if (village == null) return;
         // Only meeting the Mayor lets raids come, not reading about the village in the book.
-        if (MayorBook.reaches(player, mayor, false)) village.raids().markMayorUsed();
-        if (MayorBook.reaches(player, mayor, false) && MayorBook.belongs(player, village)) village.raids().tollerVisits().givesBell(player);
+        if (MayorBook.atMayor(player, mayor)) village.raids().markMayorUsed();
+        if (MayorBook.atMayor(player, mayor) && MayorBook.belongs(player, village)) village.raids().tollerVisits().givesBell(player);
         PacketDistributor.sendToPlayer(player, new Info(mayorId,
                 (com.alex.test.Config.raidsEnabled() ? RaidFrequency.NORMAL : RaidFrequency.OFF).ordinal(), village.raids().statusLine(),
                 village.raids().fame(), village.raids().totalsLine(), village.raids().bestOmenWon(),

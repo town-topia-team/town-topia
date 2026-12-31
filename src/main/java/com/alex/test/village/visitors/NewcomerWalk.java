@@ -42,7 +42,7 @@ public final class NewcomerWalk {
                 if (flat <= LAST_STEP_SQR) who.getMoveControl().setWantedPosition(there.x, there.y, there.z, SPEED);
                 else if (stuck > 60) return true; // as near as the map gets
             }
-            case USE_VANILLA -> {
+            case OFF_THE_MAP -> {
                 if (who.getNavigation().isDone()) who.walksOutside(there, SPEED);
             }
             case NO_ROUTE -> who.getNavigation().stop();

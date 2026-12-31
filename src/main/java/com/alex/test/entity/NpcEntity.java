@@ -22,7 +22,6 @@ import com.alex.test.village.names.VillagerNameBook;
 import com.alex.test.village.names.VillagerNames;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.VillagerVillageLink;
-import com.alex.test.village.LegShape;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.stats.VillagerSkills;
@@ -65,10 +64,8 @@ import net.minecraft.world.entity.ai.control.JumpControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.pathfinder.PathFinder;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
-import net.minecraft.world.level.pathfinder.PathfindingContext;
-import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
@@ -599,6 +596,24 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Which of its four ways to brush the running work is, the same on the server and on every screen. */
     public int brushVariant() {
         return com.alex.test.animation.BrushShow.variant(workSequence(), getId());
+    }
+
+    /** Server: how many of each kind of move this Delver has made since it came in, so that the next one is another version ({@link com.alex.test.animation.DelverShow#variant}). */
+    private final int[] delverMoves = new int[com.alex.test.animation.DelverShow.Kind.values().length];
+
+    /** Which version of this kind of move comes next: never the last one again, whatever other work lay between. */
+    public int nextDelverMove(com.alex.test.animation.DelverShow.Kind kind) {
+        return com.alex.test.animation.DelverShow.variant(kind, delverMoves[kind.ordinal()]++, getId());
+    }
+
+    /** Starts brushing. The number of the move, which picks the version on every screen, is his own count of brushings: stone cut in between uses the shared number up. */
+    public void startBrushing(VillagerAnimationState state, float speed) {
+        if (level().isClientSide) return;
+        int next = ++delverMoves[com.alex.test.animation.DelverShow.Kind.BRUSH.ordinal()];
+        if (next == workSequence()) next = ++delverMoves[com.alex.test.animation.DelverShow.Kind.BRUSH.ordinal()];     // the same number would not start anew
+        this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, next);
+        setAnimation(state);
     }
 
     /** The Golem Sculptor's clips and the three of a waking statue (tools/sculptor), named as the state in lower case; a once clip holds its last frame. */
@@ -1201,7 +1216,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // would hold its last picture, the top of the hop, for the whole move. From its first picture.
             if (bedReadyRestart) {
                 bedReadyRestart = false;
-                if (clip != null && (gesture.isBedReady() || gesture.isBedOn())) state.getController().forceAnimationReset();
+                if (clip != null && (gesture.isBedReady() || gesture.isBedOn() || gesture.isBedsideMove())) state.getController().forceAnimationReset();
             }
             return gestureBlend.handle(state.getController(), clip, blendIn, tickCount,
                     canBlendOut(), () -> baseClip(state));
@@ -1514,6 +1529,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Miner skin index, 0 to {@link MinerSkinSequence#SKIN_COUNT} - 1; -1 for non-miners. */
     private static final EntityDataAccessor<Integer> MINER_SKIN =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+    /** Which of the thirteen newcomers (village/letters) moved in as this villager, by ordinal; -1 for everybody else. */
+    private static final EntityDataAccessor<Integer> CAME_AS =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
     /**
      * The {@link DirtLevel} stage, 0 to 4. The dirt number itself stays on the
      * server; only a stage change reaches clients.
@@ -1589,6 +1607,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
     /** Knocked down in a fight ({@link com.alex.test.village.villagers.cleric.behavior.KnockedDown}): the seconds left, -1 while it gets up, 0 on its feet. */
     private static final EntityDataAccessor<Integer> DOWN_SECONDS =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+    /** While it lies there: whose stamp a golden apple needs to get it up, so that the player's card does not promise too much. */
+    private static final EntityDataAccessor<Optional<UUID>> DOWN_VILLAGE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.OPTIONAL_UUID);
+
+    /** The iron golem that has it in its arms, by its number in this world; 0 for none. Drawn there (client {@code GolemBearer}). Not saved. */
+    private static final EntityDataAccessor<Integer> BORNE_BY =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
     /** Stable identity linking this puppet to its logical {@link com.alex.test.village.VillagerModel}. */
@@ -1994,7 +2019,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // A state arrives before this tick's own count goes up: the tick it is first drawn in is tick 0 of the move.
         bedReadySince = ready ? tickCount + 1 : Integer.MIN_VALUE;
         // Into the bed over its edge as well: cut short in the middle, the same clip would go on from there another night.
-        bedReadyRestart = ready || getAnimation().isBedOn();
+        // A piece of armor the same: cut short by the alarm, it may be the first thing to play here again.
+        bedReadyRestart = ready || getAnimation().isBedOn() || getAnimation().isBedsideMove();
+        armorMoveSince = tickCount + 1;
         bedReadyToBed = bedReadyToFoot = Float.NaN;
         bedReadyLooked = false;
     }
@@ -2032,6 +2059,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private boolean yawnCanShow() {
         return getAnimation() == VillagerAnimationState.IDLE && !isSleeping() && !isChairSeated() && !isInWaterOrBubble()
+                && !climbState.holds() // both hands are on a ladder
                 && registeredAnimation() == null // an add-on's own move is playing
                 && com.alex.test.animation.BedClips.yawn() != null;
     }
@@ -2404,6 +2432,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     seated ? null : com.alex.test.animation.BedClips.move(shown);
             case BED_ON_L, BED_ON_R, BED_ON_F, BED_ON_LOW_L, BED_ON_LOW_R ->
                     seated ? null : com.alex.test.animation.BedClips.move(shown, bedWay());
+            // A guard's armor off beside its bed, or on again.
+            case ARMOR_OFF_HEAD, ARMOR_OFF_CHEST, ARMOR_OFF_LEGS, ARMOR_OFF_FEET, ARMOR_ON_HEAD, ARMOR_ON_CHEST, ARMOR_ON_LEGS, ARMOR_ON_FEET ->
+                    seated ? null : com.alex.test.animation.BedClips.armor(shown, com.alex.test.village.brain.ArmorDressing.otherWay(
+                            getUUID(), level().getDayTime(), shown.armorPiece(), shown.takesArmorOff()));
+            // Its shield and sword leaned against the wall, or taken up.
+            case GEAR_DOWN_WALL, GEAR_DOWN_FAR, GEAR_DOWN_FLOOR, GEAR_UP_WALL, GEAR_UP_FAR, GEAR_UP_FLOOR ->
+                    seated ? null : com.alex.test.animation.BedClips.armor(shown, com.alex.test.village.brain.BedsideGear.otherWay(
+                            getUUID(), level().getDayTime(), shown.gearKind(), shown.putsGearDown()));
             // Looking at a building; a game without the clips just stands and looks, as before.
             case ADMIRE_NOD, ADMIRE_BACK -> seated || !usesBaseVillagerRig() ? null
                     : com.alex.test.animation.EverydayClips.once(shown == VillagerAnimationState.ADMIRE_NOD
@@ -2655,6 +2691,161 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     public com.alex.test.village.raid.toller.CurseRules.State curse() {
         return curse;
+    }
+
+    /**
+     * Which pieces of its armor are off for the night, one bit a piece (village/brain/ArmorDressing). Drawing only: the
+     * pieces stay in their slots and protect as ever. Not saved: whoever lies in its bed after a reload is told again.
+     */
+    private static final EntityDataAccessor<Byte> ARMOR_OFF = SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+
+    public int armorOff() {
+        return this.entityData.get(ARMOR_OFF);
+    }
+
+    /** Server: these pieces are off from now on, all others on. Without a sound. */
+    public void setArmorOff(int pieces) {
+        if (!level().isClientSide && pieces != armorOff()) this.entityData.set(ARMOR_OFF, (byte) pieces);
+    }
+
+    private static EquipmentSlot slotOf(com.alex.test.village.brain.ArmorDressing.Piece piece) {
+        return switch (piece) {
+            case HEAD -> EquipmentSlot.HEAD;
+            case CHEST -> EquipmentSlot.CHEST;
+            case LEGS -> EquipmentSlot.LEGS;
+            case FEET -> EquipmentSlot.FEET;
+        };
+    }
+
+    /** What it wears there, off or on. */
+    public ItemStack armorPiece(com.alex.test.village.brain.ArmorDressing.Piece piece) {
+        return getItemBySlot(slotOf(piece));
+    }
+
+    /** The slots with a piece of armor in them, as the bits of {@link #armorOff}. */
+    public int armorWorn() {
+        int worn = 0;
+        for (var piece : com.alex.test.village.brain.ArmorDressing.Piece.values()) {
+            if (getItemBySlot(slotOf(piece)).getItem() instanceof net.minecraft.world.item.ArmorItem) worn |= piece.bit();
+        }
+        return worn;
+    }
+
+    /** Server: one piece off or on, with that armor's own sound, softly: people sleep here. */
+    public void changeArmor(com.alex.test.village.brain.ArmorDressing.Piece piece, boolean takesOff) {
+        setArmorOff(takesOff ? armorOff() | piece.bit() : armorOff() & ~piece.bit());
+        armorSound(piece, 0.35F);
+    }
+
+    /** Server: whatever was off is on again at once (the alarm, a fight, out of its bed for good), shield, sword and tool in hand. */
+    public void armorBackOn() {
+        int hidden = armorOff() & armorWorn();
+        boolean armed = gearPlaced(com.alex.test.village.brain.BedsideGear.WEAPON) && hasSwordMoves();
+        setArmorOff(0);
+        clearBedside();
+        for (var piece : com.alex.test.village.brain.ArmorDressing.Piece.values()) {
+            if ((hidden & piece.bit()) == 0) continue;
+            armorSound(piece, 0.8F);
+            return;
+        }
+        if (armed) gearSound(0.6F);
+    }
+
+    // What it has put down beside its bed (village/brain/BedsideGear). Drawing only and not saved, as ARMOR_OFF.
+
+    /** The tile it stood on as it put its things down, and where they are from there ({@code BedsideGear.Spot.code} and what is there now); 0: nothing. */
+    private static final EntityDataAccessor<Optional<BlockPos>> BEDSIDE_TILE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
+    private static final EntityDataAccessor<Integer> BEDSIDE = SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+
+    @Nullable
+    public BlockPos bedsideTile() {
+        return this.entityData.get(BEDSIDE) == 0 ? null : this.entityData.get(BEDSIDE_TILE).orElse(null);
+    }
+
+    /** Null: none. */
+    @Nullable
+    public com.alex.test.village.brain.BedsideGear.Spot bedsideSpot() {
+        BlockPos tile = bedsideTile();
+        return tile == null ? null : com.alex.test.village.brain.BedsideGear.Spot.of(tile.getX(), tile.getZ(), this.entityData.get(BEDSIDE));
+    }
+
+    /** Whether its shield, or its sword or tool ({@code BedsideGear.SHIELD}, {@code WEAPON}), is beside its bed and not in its hand. */
+    public boolean gearPlaced(int thing) {
+        return (this.entityData.get(BEDSIDE) & thing) != 0;
+    }
+
+    /** Server: from now on its things have this place; {@code placed}: what is there already. */
+    public void setBedside(BlockPos tile, com.alex.test.village.brain.BedsideGear.Spot spot, int placed) {
+        if (level().isClientSide) return;
+        this.entityData.set(BEDSIDE_TILE, Optional.of(tile.immutable()));
+        this.entityData.set(BEDSIDE, spot.code() | placed);
+    }
+
+    public void clearBedside() {
+        if (level().isClientSide || this.entityData.get(BEDSIDE) == 0) return;
+        this.entityData.set(BEDSIDE, 0);
+        this.entityData.set(BEDSIDE_TILE, Optional.empty());
+    }
+
+    /** Server: these are there, without a sound. */
+    public void gearIsPlaced(int things) {
+        int now = this.entityData.get(BEDSIDE);
+        if (!level().isClientSide && now != 0 && (now & things) != things) this.entityData.set(BEDSIDE, now | things);
+    }
+
+    /** Server: one thing put down or taken up, softly: people sleep here. */
+    public void moveGear(int thing, boolean putsDown) {
+        int now = this.entityData.get(BEDSIDE);
+        if (level().isClientSide || now == 0 || thing == com.alex.test.village.brain.BedsideGear.SHIELD && !hasShieldAndSword()) return;
+        this.entityData.set(BEDSIDE, putsDown ? now | thing : now & ~thing);
+        if (thing == com.alex.test.village.brain.BedsideGear.SHIELD)
+            level().playSound(null, getX(), getY(), getZ(), net.minecraft.sounds.SoundEvents.WOOD_HIT, getSoundSource(), 0.3F,
+                    0.75F + getRandom().nextFloat() * 0.1F);
+        else gearSound(0.25F);
+    }
+
+    private void gearSound(float volume) {
+        level().playSound(null, getX(), getY(), getZ(), net.minecraft.sounds.SoundEvents.ARMOR_EQUIP_IRON.value(), getSoundSource(), volume,
+                1.1F + getRandom().nextFloat() * 0.1F);
+    }
+
+    /** A guard or captain with a sword; and one that has a shield beside it. */
+    public boolean carriesGuardSword() {
+        return hasSwordMoves();
+    }
+
+    public boolean hasShieldAndSword() {
+        return this.entityData.get(SHIELD_ON_ARM) && hasSwordMoves();
+    }
+
+    private void armorSound(com.alex.test.village.brain.ArmorDressing.Piece piece, float volume) {
+        if (getItemBySlot(slotOf(piece)).getItem() instanceof net.minecraft.world.item.ArmorItem armor) {
+            level().playSound(null, getX(), getY(), getZ(), armor.getEquipSound().value(), getSoundSource(), volume,
+                    0.95F + getRandom().nextFloat() * 0.1F);
+        }
+    }
+
+    /** What is drawn on its body in this slot: the piece in it, or nothing while that is off for the night. */
+    public ItemStack shownArmor(EquipmentSlot slot) {
+        int off = armorOff();
+        if (off != 0) {
+            for (var piece : com.alex.test.village.brain.ArmorDressing.Piece.values()) {
+                if ((off & piece.bit()) != 0 && slotOf(piece) == slot) return ItemStack.EMPTY;
+            }
+        }
+        return getItemBySlot(slot);
+    }
+
+    /** Client: the tick the move with a piece of armor began here. */
+    private int armorMoveSince;
+
+    /** Client: the piece of armor it has in its hand now, taking it off or putting it on; empty: none. */
+    public ItemStack armorInHand() {
+        VillagerAnimationState now = getAnimation();
+        var piece = now.armorPiece();
+        return piece != null && com.alex.test.village.brain.ArmorDressing.inHand(piece, now.takesArmorOff(), tickCount - armorMoveSince, armorOff())
+                ? getItemBySlot(slotOf(piece)) : ItemStack.EMPTY;
     }
 
     /** After every change of {@link #curse}: what players see of it. */
@@ -3291,6 +3482,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return walkBody;
     }
 
+    /** Client: his hold of a ladder (client/ClimbLayer). */
+    private final com.alex.test.animation.ClimbState climbState = new com.alex.test.animation.ClimbState();
+
+    public com.alex.test.animation.ClimbState climbState() {
+        return climbState;
+    }
+
     /**
      * Client: it landed this tick: how fast it came down (blocks a tick), 0 when it did not land; asked once a tick. Not how far: down a stair
      * a villager hardly ever touches the ground for long, and the whole flight would count as one fall. It never sinks faster than 0.23 there.
@@ -3511,7 +3709,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * Temporary movement assist for stairs.
      *
      * <p>The custom village graph stores every surface as an integer feet-Y node.
-     * On stair blocks that can make vanilla navigation decide to jump toward the
+     * On stair blocks that can make Minecraft's move control decide to jump toward the
      * next node even though the collision shape is already a smooth half-step.
      * MoveToCommand enables this assist only while the current/next waypoint is a
      * stair, so normal block climbing still behaves like vanilla.
@@ -3529,7 +3727,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** The ladder column currently selected by MoveToCommand, if any. */
     @Nullable private BlockPos ladderClimbTarget;
     /** Vanilla's cap on sliding down a ladder. */
-    private static final double LADDER_SLIDE_SPEED = -0.15;
+    private static final double LADDER_SLIDE_SPEED = com.alex.test.village.LadderSlide.LIMIT;
     private final CancellableJumpControl cancellableJumpControl;
 
     // -------------------------------------------------------------------------
@@ -3849,6 +4047,27 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return ladderClimbTarget != null;
     }
 
+    /**
+     * On a ladder with nothing steering it (its route is gone, it eats, it plans anew) a villager slides at
+     * {@link com.alex.test.village.LadderSlide#LIMIT} ({@link WalkFeel#ladderSlide}). The limit in
+     * {@link #onClimbable} alone does not hold: Minecraft has read the speed before it asks, and writes that one back.
+     */
+    @Override
+    public void travel(Vec3 travelVector) {
+        Vec3 motion = getDeltaMovement();
+        if (motion.y < com.alex.test.village.LadderSlide.LIMIT && WalkFeel.ladderSlide && !level().isClientSide
+                && ladderClimbTarget == null && !onGround() && !isInWaterOrBubble() && feetOnLadder()) {
+            setDeltaMovement(motion.x, com.alex.test.village.LadderSlide.held(motion.y), motion.z);
+        }
+        super.travel(travelVector);
+    }
+
+    /** Its feet are in a ladder's block, or in a hatch over one. */
+    private boolean feetOnLadder() {
+        BlockPos feet = blockPosition();
+        return level().getBlockState(feet).is(Blocks.LADDER) || com.alex.test.village.Hatches.isOverLadder(level(), feet);
+    }
+
     @Override
     public boolean onClimbable() {
         // Vanilla adds an upward push on ladder collision even after a planned
@@ -3887,89 +4106,35 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     // -------------------------------------------------------------------------
-    // Navigation — enable door opening so NPCs can pass through doors
+    // Navigation: Minecraft's own, which every mob must have, knows no way here
     // -------------------------------------------------------------------------
 
+    /**
+     * Villagers walk by the village's map ({@link VillagerModel}), never by this (12-30): it looks for no way at all.
+     * Only Minecraft's lead asks it, every tick, for somebody led on one: they go straight after whoever holds it.
+     */
     @Override
     protected PathNavigation createNavigation(Level level) {
-        GroundPathNavigation nav = new GroundPathNavigation(this, level) {
+        return new GroundPathNavigation(this, level) {
             @Override
-            protected PathFinder createPathFinder(int maxVisitedNodes) {
-                nodeEvaluator = new TrapdoorPlateAwareEvaluator();
-                nodeEvaluator.setCanPassDoors(true);
-                return new PathFinder(nodeEvaluator, maxVisitedNodes);
+            @Nullable
+            protected Path createPath(Set<BlockPos> targets, int regionOffset, boolean offsetUpward, int accuracy, float followRange) {
+                return null;
             }
 
-            /**
-             * Round 2 of the walking-feel plan. Every new path starts at the
-             * block the villager stands in, and Minecraft only counts that
-             * first point as reached within 0.45 of the block's middle (or when
-             * the second point is straight on). Walking along the edge of its
-             * block into a stretch that bends sideways, the villager turned
-             * back to its own block's middle first, then round again: a quick
-             * spin at a corner, after a door, whenever a stretch was planned
-             * again. Already in that block with a level step on, it walks for
-             * the second point straight away. See {@link LegShape#startSkippable}.
-             */
+            /** Minecraft asks this at every stroke in the water: with no it throws them right out of it (0.3 up instead of 0.04). */
             @Override
-            protected void followThePath() {
-                if (WalkFeel.legStart && path != null && LegShape.startSkippable(mob, path)) {
-                    path.advance();
-                }
-                super.followThePath();
+            public boolean canFloat() {
+                return true;
+            }
+
+            @Override
+            public boolean moveTo(double x, double y, double z, double speed) {
+                if (!isLeashed()) return false;
+                if (position().distanceToSqr(x, y, z) > 0.01) getMoveControl().setWantedPosition(x, y, z, speed);
+                return true;
             }
         };
-        nav.setCanOpenDoors(true);
-        nav.setCanPassDoors(true);
-        nav.setCanFloat(true);
-        return nav;
-    }
-
-    /**
-     * Vanilla lets a mob with a target plan drops as deep as its spare health
-     * allows: about 13 blocks for a guard at 20 health, more with more. When
-     * the old walker handed every leg to vanilla navigation, a defender running
-     * to help (it has a target) was routed straight off a tower instead of down
-     * its ladder; the walks still on vanilla (a guard's close chase, travellers
-     * off the village map) keep the cap. A villager never plans a drop deeper
-     * than one without a target would: 3 blocks.
-     */
-    @Override
-    public int getMaxFallDistance() {
-        return getComfortableFallDistance(0.0F);
-    }
-
-    /**
-     * Vanilla counts an open trapdoor's cell as walkable from every side, so
-     * it cut diagonally through the plate's end and the villager stood pressed
-     * against it. Such cells are closed to vanilla here. Village routes no
-     * longer use vanilla (the route follower knows which side the plate is on);
-     * this is for the walks still on it.
-     *
-     * <p>Vanilla also reads the open air above any trapdoor as a floor, at the
-     * top of its collision box, and an open trapdoor's box is full height. With
-     * the trapdoor's own cell blocked, vanilla planned a jump up onto it as onto
-     * a solid block: trapdoors set as railings beside a stair became a second
-     * staircase, and villagers hopped at plates they could never land on. So the
-     * cell above an open trapdoor is no place to stand either.
-     */
-    public static final class TrapdoorPlateAwareEvaluator extends WalkNodeEvaluator {
-        @Override
-        public PathType getPathType(PathfindingContext context, int x, int y, int z) {
-            if (isOpenTrapdoor(context.getBlockState(new BlockPos(x, y, z)))) {
-                return PathType.BLOCKED;
-            }
-            PathType type = super.getPathType(context, x, y, z);
-            if (type == PathType.DANGER_TRAPDOOR
-                    && isOpenTrapdoor(context.getBlockState(new BlockPos(x, y - 1, z)))) {
-                return PathType.BLOCKED;
-            }
-            return type;
-        }
-
-        private static boolean isOpenTrapdoor(BlockState state) {
-            return state.getBlock() instanceof TrapDoorBlock && state.getValue(TrapDoorBlock.OPEN);
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -4007,6 +4172,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                         || getAnimation().isLibraryMove() && !isPassenger() && (getAnimation() != VillagerAnimationState.LIB_CARRY || isStandingStill())
                         || getAnimation().isTalk() && !isPassenger()
                                 && com.alex.test.village.social.TalkManner.faces(entityData.get(TALK_STYLE))
+                        || getAnimation().isBedsideMove() && !isPassenger()
                         || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork() || getAnimation().isSculptMove() || isInCare(getAnimation()) && !isPassenger()
                         || (shortMove != null || shortTicks > 0 || turnsToGreet()) && !isPassenger()
                         // Crafting, cooking, forging, felling, drawing a map, a shot, a blow, a spell (isAimedWork).
@@ -4096,6 +4262,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public boolean isPushable() {
         if (downSeconds() != 0) return false;
         return false;
+    }
+
+    /** Nobody gives way, so a golem on its way to a game would never get past the ones who look on. */
+    @Override
+    protected void doPush(net.minecraft.world.entity.Entity other) {
+        // Somebody on the ground does not shove the golem that takes him up.
+        if (downSeconds() != 0 && other instanceof net.minecraft.world.entity.animal.IronGolem) return;
+        if (level().isClientSide || !com.alex.test.village.golem.day.GolemGame.goesThrough(other)) super.doPush(other);
     }
 
     // -------------------------------------------------------------------------
@@ -4197,6 +4371,18 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public int getBardSkin() { return this.entityData.get(BARD_SKIN); }
 
     public int getMinerSkin() { return this.entityData.get(MINER_SKIN); }
+
+    /** The newcomer who moved in as this villager; they keep the face the Village Board showed. Null for everybody else. */
+    @Nullable
+    public com.alex.test.village.letters.Newcomer cameAs() {
+        int id = this.entityData.get(CAME_AS);
+        return id >= 0 && id < com.alex.test.village.letters.Newcomer.values().length
+                ? com.alex.test.village.letters.Newcomer.values()[id] : null;
+    }
+
+    public void setCameAs(@Nullable com.alex.test.village.letters.Newcomer who) {
+        this.entityData.set(CAME_AS, who == null ? -1 : who.ordinal());
+    }
 
     /**
      * A villager made on this computer and never put in a world (the Mayor's Theme tab preview): wears its job's
@@ -4718,6 +4904,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(FARMER_SKIN, -1);
         builder.define(BARD_SKIN, -1);
         builder.define(MINER_SKIN, -1);
+        builder.define(CAME_AS, -1);
         builder.define(DIRT_STAGE, (byte) 0);
         builder.define(MOCAP_CLIP, 0);
         builder.define(BUBBLE, 0);
@@ -4740,6 +4927,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(WATCHES_TALK, false);
         builder.define(CALLED_BY_TOLLER, NOT_CALLED);
         builder.define(CURSE_STATE, CURSE_NONE);
+        builder.define(ARMOR_OFF, (byte) 0);
+        builder.define(BEDSIDE_TILE, Optional.empty());
+        builder.define(BEDSIDE, 0);
         builder.define(SHOWS_LOOK, false);
         builder.define(YAWN_AT, 0);
         builder.define(CHAIR_RISE, (byte) 0);
@@ -4748,6 +4938,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(GREETED, 0);
         builder.define(SEAT_WORK, (byte) 0);
         builder.define(DOWN_SECONDS, 0);
+        builder.define(DOWN_VILLAGE, Optional.empty());
+        builder.define(BORNE_BY, 0);
     }
 
     /** Server side: lying on the ground after a monster struck it down; null on its feet. Saved with it. */
@@ -4767,6 +4959,25 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     public void showDownSeconds(int seconds) {
         if (this.entityData.get(DOWN_SECONDS) != seconds) this.entityData.set(DOWN_SECONDS, seconds);
+    }
+
+    /** Null: whom the Toller struck down, who needs nothing the village made. */
+    public void showDownVillage(@Nullable UUID stamp) {
+        if (!this.entityData.get(DOWN_VILLAGE).equals(Optional.ofNullable(stamp))) this.entityData.set(DOWN_VILLAGE, Optional.ofNullable(stamp));
+    }
+
+    public void setBorneBy(int golem) {
+        if (this.entityData.get(BORNE_BY) != golem) this.entityData.set(BORNE_BY, golem);
+    }
+
+    /** Both sides: the iron golem it lies in the arms of, 0 for none. */
+    public int borneBy() { return this.entityData.get(BORNE_BY); }
+
+    /** Both sides: the stamp of its village's goods while it lies on the ground, null before it ever did. */
+    @Nullable
+    public com.alex.test.village.tokens.VillageTokenBinding downVillage() {
+        UUID stamp = this.entityData.get(DOWN_VILLAGE).orElse(null);
+        return stamp == null ? null : new com.alex.test.village.tokens.VillageTokenBinding(stamp, level().dimension().location().toString());
     }
 
     /** Both sides: the seconds shown above it, -1 while it gets up, 0 when it is on its feet. */
@@ -5724,10 +5935,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (getAnimation().propJob() != null) box = box.inflate(1, 0, 1);
         // A sleeper's box is a flat one at the pillow; sitting up, and a child bouncing, reach far out of it.
         if (getAnimation().isBedLyingMove()) box = box.inflate(1, 0, 1).expandTowards(0, 1.5, 0);
-        if (downSeconds() != 0) box = box.inflate(1.2, 0, 1.2).expandTowards(0, 1.5, 0);
+        if (downSeconds() != 0) box = box.inflate(1.2, 0, 1.2).expandTowards(0, borneBy() != 0 ? 2.5 : 1.5, 0);
+        // What it has put down beside its bed is drawn with it (client BedsideGearView), a tile away from where it stood at most.
+        BlockPos bedside = bedsideTile();
+        if (bedside != null && bedside.closerThan(blockPosition(), 40))
+            box = box.minmax(new net.minecraft.world.phys.AABB(bedside).inflate(1, 0.5, 1));
         BlockPos cell = getBuildCell();
         if (cell == null) cell = landedBuildCell();
-        return cell == null || !cell.closerThan(blockPosition(), 32) ? box
+        return cell == null || !cell.closerThan(blockPosition(), 40) ? box          // 32 up and 16 aside at most
                 : box.minmax(new net.minecraft.world.phys.AABB(cell));
     }
 
@@ -5827,7 +6042,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return state == VillagerAnimationState.AIM || state.isMageCast()
                 || state.isBuilderWork()
                 // The Sculptor's block and his hits, and the three of a waking statue: on the server's clock.
-                || state.isSculptMove()
+                || state.isSculptMove() && !state.isRelicProps()
                 // Two readers over one page stay in step, and the hours of the evening are the same for a sad one.
                 || state.isLibraryMove() || state == VillagerAnimationState.READ
                 // The Cleric's hands are on somebody.
@@ -6242,6 +6457,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 && getProfession() != com.alex.test.village.villagers.core.Profession.TEACHER
                 && getProfession() != com.alex.test.village.villagers.core.Profession.CARTOGRAPHER
                 && getProfession() != com.alex.test.village.villagers.core.Profession.ENCHANTER
+                && getProfession() != com.alex.test.village.villagers.core.Profession.RELIC_HUNTER
                 && getProfession() != com.alex.test.village.villagers.core.Profession.COOK) return;
         net.minecraft.core.Direction facing = net.minecraft.core.Direction.fromYRot(getYRot());
         net.minecraft.world.level.block.state.BlockState block = switch (clip) {
@@ -6256,7 +6472,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     net.minecraft.world.level.block.Blocks.ENCHANTING_TABLE.defaultBlockState();
             case HARVEST_CHOP -> net.minecraft.world.level.block.Blocks.MELON.defaultBlockState();
             case SMITH_NETHERITE -> net.minecraft.world.level.block.Blocks.SMITHING_TABLE.defaultBlockState();
-            case BUTCHER_GRIND, BUTCHER_CHECK_EDGE -> net.minecraft.world.level.block.Blocks.GRINDSTONE.defaultBlockState()
+            case BUTCHER_GRIND, BUTCHER_CHECK_EDGE, RELIC_GRIND_A, RELIC_GRIND_B, RELIC_GRIND_C, RELIC_GRIND_DONE -> net.minecraft.world.level.block.Blocks.GRINDSTONE.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.GrindstoneBlock.FACE,
                             net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
                     .setValue(net.minecraft.world.level.block.GrindstoneBlock.FACING, facing);
@@ -6267,8 +6483,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     net.minecraft.world.level.block.Blocks.FURNACE.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.FurnaceBlock.FACING, facing.getOpposite())
                     .setValue(net.minecraft.world.level.block.FurnaceBlock.LIT, true);
+            case RELIC_KILN_IN, RELIC_KILN_WAIT_A, RELIC_KILN_WAIT_B, RELIC_KILN_WAIT_C, RELIC_KILN_OUT, RELIC_KILN_IN_SIDE, RELIC_KILN_OUT_SIDE ->
+                    net.minecraft.world.level.block.Blocks.FURNACE.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.FurnaceBlock.FACING, clip == VillagerAnimationState.RELIC_KILN_IN_SIDE
+                            || clip == VillagerAnimationState.RELIC_KILN_OUT_SIDE ? facing.getClockWise() : facing.getOpposite())
+                    .setValue(net.minecraft.world.level.block.FurnaceBlock.LIT, true);
             case COOK_STEW_CHOP, COOK_STEW_STIR, COOK_DOUGH_KNEAD, COOK_DOUGH_ROLL, COOK_POLISH,
-                 COOK_CARVE, COOK_SHOW_PLATE ->
+                 COOK_CARVE, COOK_SHOW_PLATE, RELIC_POT_A, RELIC_POT_B, RELIC_CRAFT_A, RELIC_CRAFT_B ->
                     net.minecraft.world.level.block.Blocks.CRAFTING_TABLE.defaultBlockState();
             case COOK_SMOKE_WAVE -> net.minecraft.world.level.block.Blocks.SMOKER.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.SmokerBlock.FACING, facing.getOpposite())
@@ -6415,6 +6636,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             default -> new ItemStack(net.minecraft.world.item.Items.OAK_LOG);
         };
         return switch (clip) {
+            case RELIC_GRIND_A, RELIC_GRIND_B, RELIC_GRIND_C -> new ItemStack(net.minecraft.world.item.Items.COBBLESTONE);
+            case RELIC_GRIND_DONE -> new ItemStack(net.minecraft.world.item.Items.GRAVEL);
+            case RELIC_POT_A, RELIC_POT_B -> {
+                ItemStack pot = new ItemStack(net.minecraft.world.item.Items.DECORATED_POT);
+                pot.set(net.minecraft.core.component.DataComponents.POT_DECORATIONS, new net.minecraft.world.level.block.entity.PotDecorations(
+                        net.minecraft.world.item.Items.HEART_POTTERY_SHERD, net.minecraft.world.item.Items.PRIZE_POTTERY_SHERD,
+                        net.minecraft.world.item.Items.BRICK, net.minecraft.world.item.Items.MINER_POTTERY_SHERD));
+                yield pot;
+            }
+            case RELIC_CRAFT_A -> new ItemStack(net.minecraft.world.item.Items.LADDER);
+            case RELIC_FIND_SMALL_A -> new ItemStack(net.minecraft.world.item.Items.RAW_COPPER);
+            case RELIC_FIND_SMALL_B -> new ItemStack(net.minecraft.world.item.Items.BEETROOT_SEEDS);
+            case RELIC_FIND_SMALL_C -> new ItemStack(net.minecraft.world.item.Items.RAW_IRON);
+            case RELIC_FIND_RARE_A -> new ItemStack(net.minecraft.world.item.Items.HEART_POTTERY_SHERD);
+            case RELIC_FIND_RARE_B -> new ItemStack(net.minecraft.world.item.Items.EMERALD);
+            case RELIC_CRAFT_B -> new ItemStack(net.minecraft.world.item.Items.BRICKS);
             case COOK_FUEL_IN -> new ItemStack(net.minecraft.world.item.Items.COAL);
             case COOK_PEEL_IN, COOK_PAN_SHAKE, COOK_PAN_FLIP -> new ItemStack(net.minecraft.world.item.Items.BEEF);
             case COOK_PEEL_OUT -> new ItemStack(net.minecraft.world.item.Items.COOKED_BEEF);
@@ -6779,6 +7016,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 : clip.startsWith("smith_") ? "animations/smith.animation.json"
                 : clip.startsWith("miner_") ? MinerSwing.FILE
                 : clip.startsWith(com.alex.test.animation.BrushShow.PREFIX) ? com.alex.test.animation.BrushShow.FILE
+                : com.alex.test.animation.DelverShow.isClip(clip) ? com.alex.test.animation.DelverShow.FILE
                 : clip.startsWith(com.alex.test.animation.FarmMove.PREFIX) ? com.alex.test.animation.FarmMove.FILE
                 : clip.startsWith(com.alex.test.animation.BedClips.PREFIX) ? com.alex.test.animation.BedClips.FILE
                 : com.alex.test.animation.EverydayClips.isName(clip) ? com.alex.test.animation.EverydayClips.FILE
@@ -6981,17 +7219,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (level().isClientSide) return;
         shortTicks = com.alex.test.animation.ShortMove.BLEND + move.ticks;
         this.entityData.set(SHORT_MOVE, move.stamp(level().getGameTime()));
-    }
-
-    /** Server: no time for more than a look: the head goes after {@code who} for so many ticks. */
-    public void lookAfter(net.minecraft.world.entity.Entity who, int ticks) {
-        if (level().isClientSide || greeting != null) return;
-        // Its facing lags behind its body after a look at something, and the body would go there now.
-        if (idleFor() > 0 && !isChairSeated()) setYRot(yBodyRot);
-        greeting = com.alex.test.animation.Greeting.look(ticks);
-        greets = who;
-        greetsWith = null;
-        this.entityData.set(GREETED, who.getId() + 1);
     }
 
     /**
@@ -7417,6 +7644,16 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /**
+     * Held for a player's open screen ({@link WalkFeel#ladderHold}): on a ladder, off the ground, it hangs on at its
+     * height instead of sliding down. Asked every tick it is held; anything else moves it as before.
+     */
+    public void holdOnLadder() {
+        if (!WalkFeel.ladderHold || onGround() || isInWaterOrBubble() || !feetOnLadder()) return;
+        Vec3 movement = getDeltaMovement();
+        setDeltaMovement(movement.x, 0.0, movement.z);
+    }
+
+    /**
      * Sleeping puppets are driven entirely by the bed pose and GeckoLib
      * animation. Vanilla can leave a little movement from the final pathing tick;
      * zero it so they stay anchored to the bed until wake-up.
@@ -7557,6 +7794,19 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return !isOnTrip() && super.isPickable();
     }
 
+    /** Lying on the ground it can be clicked all along its body, by a player with something in the main hand to get it up with, or a healing potion to throw: a sword is not to catch on it. */
+    @Override
+    public float getPickRadius() {
+        // Also while he gets up (below 0): with the button still held the crosshair would lose him, and the next apple be eaten.
+        if (!level().isClientSide || downSeconds() == 0) return super.getPickRadius();
+        for (Player player : level().players()) {
+            if (player.isLocalPlayer() && com.alex.test.village.villagers.cleric.behavior.HelpUp.catchesClick(player.getMainHandItem(), this)) {
+                return com.alex.test.village.villagers.cleric.behavior.HelpUp.BODY_REACH;
+            }
+        }
+        return super.getPickRadius();
+    }
+
     @Override
     public void tick() {
         if (!level().isClientSide) bodyTickTime = level().getGameTime();
@@ -7618,6 +7868,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             tickShortMove();
             tickStanding();
             com.alex.test.client.WalkLayer.tick(this);
+            com.alex.test.client.ClimbLayer.tick(this);
             com.alex.test.client.TalkGaze.tick(this);
             com.alex.test.client.CalledLook.tick(this);
             if (seenWorkSequence != workSequence()) {
@@ -8028,9 +8279,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 return InteractionResult.SUCCESS;
             }
             // On the ground, fighting for its life: nothing to talk about.
+            // With a golden apple or a healing potion made in the village the player gets it up.
             if (knockedDown != null) {
-                if (player instanceof ServerPlayer helper) knockedDown.helpedBy(helper, hand);
-                return InteractionResult.SUCCESS;
+                if (player instanceof ServerPlayer helper) knockedDown.clicked(helper, hand);
+                return InteractionResult.CONSUME;
             }
             // A water bucket rinses a dirty villager instead of opening the menu;
             // with no dirt the click falls through to the menu as usual.
@@ -8303,6 +8555,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (getLumberjackSkin() >= 0) tag.putInt("LumberjackSkin", getLumberjackSkin());
         if (getFarmerSkin() >= 0) tag.putInt("FarmerSkin", getFarmerSkin());
         if (getBardSkin() >= 0) tag.putInt("BardSkin", getBardSkin());
+        // By name: the order of the newcomers may change.
+        if (cameAs() != null) tag.putString("CameAs", cameAs().name());
         if (getMinerSkin() >= 0) tag.putInt("MinerSkin3", getMinerSkin());
         if (dirt > 0f) tag.putFloat("Dirt", dirt);
         if (isOnTrip()) tag.putBoolean("OnTrip", true);
@@ -8358,6 +8612,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
         // Bards saved before skins were stored all wore the one old skin, so
         // there is no face to keep: setProfession below deals them the next one.
+        if (tag.contains("CameAs", Tag.TAG_STRING)) setCameAs(com.alex.test.village.letters.Newcomer.forJob(tag.getString("CameAs")));
         if (tag.contains("BardSkin", Tag.TAG_INT)) {
             int skin = tag.getInt("BardSkin");
             if (skin >= 0 && skin < BardSkinSequence.SKIN_COUNT) this.entityData.set(BARD_SKIN, skin);

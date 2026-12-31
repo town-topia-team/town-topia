@@ -24,10 +24,20 @@ public final class DiaryMoments {
         STORY, HEARD, TUCKED,
         /** Sat down beside a golem that was hurt. */
         GOLEM,
+        /** Lent the Golem Sculptor a hand with a golem; woke one with its magic; made snow for one. */
+        GOLEM_HELP, GOLEM_WOKE, SNOW,
+        /** On a golem day: pulled the rope against the iron golem; looked on. */
+        TUG, GOLEM_WATCHED,
+        /** On a golem day: a child in the snowball contest; a Bard that played beside a game. */
+        SNOWBALLS, GOLEM_MUSIC,
         /** Bowed its head: for somebody, or (no name) after a raid that cost much. */
         MOURN,
         /** Sat alone at the table, the day after somebody of its house died. */
-        ALONE
+        ALONE,
+        /** Was knocked down, and a Cleric or a player (the name) got it back on its feet. */
+        SAVED,
+        /** An iron golem carried it out of a fight, or to the Infirmary; a copper golem brought its lunch to where it works. */
+        CARRIED, GOLEM_LUNCH
     }
 
     /** How many stories there are to tell ({@code DiaryMomentWords.storyAbout}): both books name the same one. */

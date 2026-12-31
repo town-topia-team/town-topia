@@ -104,6 +104,12 @@ class RisenRulesTest {
     }
 
     @Test
+    void onAVillagesFirstVisitOnlyForThoseWithNothingToDo() {
+        int[] with = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3};
+        for (int defenders = 0; defenders < with.length; defenders++) assertEquals(with[defenders], RisenRules.onFirstVisit(defenders));
+    }
+
+    @Test
     void theMomentsLieInTheirClips() {
         assertTrue(RisenRules.BLOW_SET < RisenRules.HITS_AT && RisenRules.HITS_AT < RisenClip.CHOP.ticks() && RisenRules.HITS_AT < RisenClip.SWEEP.ticks());
         assertTrue(RisenRules.SHOT_SET < RisenRules.SHOT_AT && RisenRules.SHOT_AT < RisenClip.SHOOT.ticks());

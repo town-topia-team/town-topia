@@ -6,7 +6,6 @@ import com.alex.test.entity.merchant.StallVisit;
 import com.alex.test.entity.merchant.stall.StallFit;
 import com.alex.test.entity.merchant.stall.StallPlan;
 import com.alex.test.entity.visitor.VisitorEntity;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.MerchantStallBuilding;
 import com.alex.test.village.building.StallSpaceReader;
@@ -132,7 +131,6 @@ public final class MerchantStallRun {
             case ARRIVED, FAILED -> straightAt(v, to);
             case OUTSIDE -> {
                 if (v.getNavigation().isDone() || v.tickCount % 20 == 0) {
-                    VanillaNavCount.note(VanillaNavCount.Site.MERCHANT_OFF_MAP, v);
                     v.walksOutside(to, WALK_SPEED);
                 }
             }

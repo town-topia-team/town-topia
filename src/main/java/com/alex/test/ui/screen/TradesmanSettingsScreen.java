@@ -266,7 +266,7 @@ public final class TradesmanSettingsScreen extends AbstractContainerScreen<Gener
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {}
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        WorkRoomLook.stallWall(graphics, leftPos, topPos, imageWidth, imageHeight, HEAD_H);
+        WorkRoomLook.stallWall(graphics, leftPos, topPos, imageWidth, imageHeight, HEAD_H, true);
         graphics.renderFakeItem(new ItemStack(ModItems.TRADESMAN_TOKEN.get()), leftPos + PAD, topPos + 4);
         String name = Tr.s("screen.dynamicvillages.trade.title", "Tradesman Settings");
         graphics.drawString(font, trim(name, searchX() - leftPos - PAD - 27), leftPos + PAD + 21, topPos + 8, StorageUi.TEXT, false);
@@ -508,7 +508,7 @@ public final class TradesmanSettingsScreen extends AbstractContainerScreen<Gener
                         Tr.lines("screen.dynamicvillages.trade.why.off.desc", "None of it is sold until that is\nswitched on, in the Behaviour tab.\nClick to go there."));
             } else if (stockHolds(good)) {
                 hit(x, from, width, y - from, null, null, Tr.lines("screen.dynamicvillages.trade.stock.desc",
-                        "Held back for your orders and for\nthe cook and blacksmith. To see it: a\nstorage chest, Manage Chest, Stock."));
+                        "Held back for your orders, buildings\nthe Builder is to build, the cook and\nthe blacksmith. To see it: a storage\nchest, Manage Chest, Stock."));
             }
         }
         y = line(graphics, x, y, width, StorageUi.ACCENT, Tr.s("screen.dynamicvillages.trade.line.today", "Sells today"), good.today(),
@@ -538,7 +538,7 @@ public final class TradesmanSettingsScreen extends AbstractContainerScreen<Gener
         if (!row.allowed()) return Tr.s("screen.dynamicvillages.trade.why.keep_all", "All of it stays in storage.");
         if (good.food() && !foodSold()) return Tr.s("screen.dynamicvillages.trade.why.food_off", "Selling Spare Food is off.");
         if (row.count() <= 0) return Tr.s("screen.dynamicvillages.trade.bar.none", "None stored yet. This number applies once some comes in.");
-        if (stockHolds(good)) return Tr.s("screen.dynamicvillages.trade.why.stock", "The Stock tab holds %s of it back.", good.kept());
+        if (stockHolds(good)) return Tr.s("screen.dynamicvillages.trade.why.stock", "Storage and building orders hold %s of it back.", good.kept());
         if (row.count() > good.kept() && good.free() <= 0) {
             return Tr.s("screen.dynamicvillages.trade.why.lot", "Only %1$s over. It is sold %2$s at a time.", row.count() - good.kept(), lot(good.item()));
         }

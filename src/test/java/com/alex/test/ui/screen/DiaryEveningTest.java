@@ -38,6 +38,8 @@ class DiaryEveningTest {
         assertEquals(State.THERE, of("TAVERN\tMOOD\t-", "11100\tDO\tEVENING_TAVERN"));
         assertEquals(State.THERE, of("LIBRARY\tMOOD\t-", "11100\tDO\tLIBRARY"));
         assertEquals(State.THERE, of("BARD\tMOOD\t-"));
+        // Straight to bed: it played nothing.
+        assertEquals(State.MISSED, of("BARD\tMOOD\t-", "11100\tDO\tSLEEP\tBED"));
         assertEquals(State.GOING, of("VISIT\tMOOD\t-"));
     }
 

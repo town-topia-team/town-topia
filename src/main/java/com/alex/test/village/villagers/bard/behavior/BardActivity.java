@@ -862,6 +862,28 @@ public final class BardActivity extends WorkActivity {
         }
     }
 
+    // ---- beside a game of a golem day (GameMusicActivity), which does the walking and the turning --------------------
+
+    /** One track after another where it stands; false: its work is switched off. */
+    public boolean playOnTheSpot(Context ctx) {
+        ProfessionSettings settings = ProfessionSettings.of(ctx.npc(), BardSettingsSchema.SCHEMA);
+        if (!settings.getBool(BardSettingsSchema.WORK_ENABLED)) return false;
+        if (stopTimer > 0) tickStop(ctx, settings);
+        else if (restTimer > 0) restTimer--;
+        else {
+            chosen = null;
+            beginPerforming(ctx, settings, instrument(ctx, settings));
+        }
+        return true;
+    }
+
+    public boolean isMidTrack() { return stopTimer > 0; }
+
+    public void stopOnTheSpot(Context ctx) {
+        endStop(ctx);
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+    }
+
     /** A stop cut short (a fight, bedtime, work switched off): its recording stops with the pose. */
     private void endStop(Context ctx) {
         if (stopTimer > 0 && stopPiece.sound != null) BardTracks.stop(ctx.npc());

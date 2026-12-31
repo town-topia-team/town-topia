@@ -16,12 +16,13 @@ import net.minecraft.client.renderer.MultiBufferSource;
 final class DownCountdown {
 
     private static final double MAX_DIST_SQ = 48.0 * 48.0;
-    private static final float HEIGHT = 1.15f, SCALE = 0.045f;
+    /** Above the name of whoever is looked at, which ends 1.1 blocks over somebody lying there. */
+    private static final float HEIGHT = 1.4f, BORNE = 3.1f, SCALE = 0.045f;
     private static final int WHITE = 0xFFFFFF, YELLOW = 0xFFFF55, RED = 0xFF5555, EDGE = 0x202020;
 
     private DownCountdown() {}
 
-    static void render(NpcEntity entity, PoseStack poseStack, MultiBufferSource source) {
+    static void render(NpcEntity entity, PoseStack poseStack, MultiBufferSource source, float partialTick) {
         // The 3D picture in a room's window: no numbers in it, as no thought bubbles.
         if (ThoughtBubbleRenderer.off) return;
         // F1: a clean picture.
@@ -34,7 +35,8 @@ final class DownCountdown {
         String text = Integer.toString(seconds);
         Font font = mc.font;
         poseStack.pushPose();
-        poseStack.translate(0f, HEIGHT, 0f);
+        // Carried in a golem's arms: over the golem's head.
+        poseStack.translate(0f, entity.borneBy() != 0 ? BORNE : HEIGHT, 0f);
         poseStack.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
         poseStack.scale(SCALE, -SCALE, SCALE);
         font.drawInBatch8xOutline(net.minecraft.network.chat.Component.literal(text).getVisualOrderText(),

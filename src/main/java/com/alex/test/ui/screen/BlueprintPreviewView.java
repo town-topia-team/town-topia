@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -287,6 +288,17 @@ final class BlueprintPreviewView {
         resetCamera();
     }
 
+    /** The same building of other blocks: seen from where the last one was. */
+    void change(@Nullable Prepared prepared) {
+        double wasYaw = yaw, wasPitch = pitch, wasZoom = zoom, wasX = panX, wasY = panY;
+        show(prepared);
+        yaw = wasYaw;
+        pitch = wasPitch;
+        zoom = wasZoom;
+        panX = wasX;
+        panY = wasY;
+    }
+
     @Nullable Prepared shown() {
         return shown;
     }
@@ -484,7 +496,7 @@ final class BlueprintPreviewView {
     /** A status line while a cut is worked out, or null. */
     @Nullable
     String layerNote() {
-        return cutting != null ? "Drawing the layer..." : null;
+        return cutting != null ? BuilderWords.drawingLayer() : null;
     }
 
     /** The old picture stays until the new cut is worked out; the camera stays put. */
@@ -526,7 +538,7 @@ final class BlueprintPreviewView {
         StorageUi.button(graphics, font, x, layerUpY(), LAYER_W, LAYER_H, "",
                 StorageUi.inside(mouseX, mouseY, x, layerUpY(), LAYER_W, LAYER_H), upOn);
         arrow(graphics, x, layerUpY(), true, upOn);
-        String label = cut ? (cutTop + 1) + "/" + layers : "Top";
+        String label = cut ? (cutTop + 1) + "/" + layers : StorageUi.trim(font, BuilderWords.topLabel(), LAYER_W - 2);
         StorageUi.button(graphics, font, x, layerLabelY(), LAYER_W, LAYER_H, label,
                 StorageUi.inside(mouseX, mouseY, x, layerLabelY(), LAYER_W, LAYER_H), true);
         if (cut) {
@@ -568,14 +580,10 @@ final class BlueprintPreviewView {
     }
 
     List<Component> layersTooltip() {
-        List<Component> out = new ArrayList<>();
-        out.add(Component.literal("Layers"));
-        out.add(Component.literal(layerCut() && shown != null
-                ? "Showing layers 1 to " + (cutTop + 1) + " of " + shown.blueprint().sizeY() + "."
-                : "Cuts off the top so you can look inside.").withStyle(ChatFormatting.GRAY));
-        out.add(Component.literal("Arrows or Shift + scroll: one layer.").withStyle(ChatFormatting.GRAY));
-        out.add(Component.literal("Middle: see the whole building.").withStyle(ChatFormatting.GRAY));
-        return out;
+        List<Component> out = BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.layers", "Layers"), layerCut() && shown != null
+                ? Tr.s("screen.dynamicvillages.builder_desk.layers_showing", "Showing layers 1 to %s of %s.", cutTop + 1, shown.blueprint().sizeY())
+                : Tr.s("screen.dynamicvillages.builder_desk.layers_look", "Cuts off the top so you can look inside."));
+        return BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.layers_look_keys", "Arrows or Shift + scroll: one layer.\nMiddle: see the whole building."));
     }
 
     // =========================================================================
@@ -640,7 +648,7 @@ final class BlueprintPreviewView {
         for (Recording recording : recordings) {
             recording.vertices().replay(buffers.getBuffer(recording.type()), view, normal, NO_TINT);
         }
-        MultiBufferSource source = type -> new RoomSchematicView.ViewConsumer(buffers.getBuffer(type), 1f, 1f, 1f);
+        MultiBufferSource source = type -> new RoomSchematicView.ViewConsumer(buffers, type, 1f, 1f, 1f);
         Iterator<BlockEntity> it = standIns.iterator();
         while (it.hasNext()) {
             BlockEntity entity = it.next();

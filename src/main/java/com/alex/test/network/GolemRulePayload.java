@@ -13,8 +13,9 @@ import net.minecraft.resources.ResourceLocation;
  * Server to one player, the first time a golem of theirs stays blocks: the window that says what it needs.
  *
  * @param inWorkshop built on a workshop's floor: a statue now; anywhere else only blocks
+ * @param invite the Mayor does not sell a Golem Workshop there yet: it comes with Magda on the Village Board
  */
-public record GolemRulePayload(Component village, GolemRuleSteps steps, boolean inWorkshop) implements CustomPacketPayload {
+public record GolemRulePayload(Component village, GolemRuleSteps steps, boolean inWorkshop, boolean invite) implements CustomPacketPayload {
 
     public static final Type<GolemRulePayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "golem_rule"));
@@ -26,9 +27,10 @@ public record GolemRulePayload(Component village, GolemRuleSteps steps, boolean 
                 buf.writeBoolean(p.steps.caster());
                 buf.writeBoolean(p.steps.full());
                 buf.writeBoolean(p.inWorkshop);
+                buf.writeBoolean(p.invite);
             },
             buf -> new GolemRulePayload(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
-                    new GolemRuleSteps(buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean()), buf.readBoolean()));
+                    new GolemRuleSteps(buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean()), buf.readBoolean(), buf.readBoolean()));
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

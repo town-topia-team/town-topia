@@ -162,6 +162,14 @@ public final class WorkJournal {
         else npc.getBrainData().putString(TAG_TROUBLE, text);
     }
 
+    /** Whether a reason is about the work in its job; food, a bed and its mood stay the same in another one. */
+    public static boolean isAboutJob(WorkReason reason) {
+        return switch (kindOf(reason)) {
+            case WORK, WAIT -> true;
+            default -> false;
+        };
+    }
+
     private static DiaryTrouble.Kind kindOf(WorkReason reason) {
         return switch (reason) {
             // Only what the day's timeline says already.

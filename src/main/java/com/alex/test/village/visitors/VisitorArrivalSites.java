@@ -17,8 +17,7 @@ import java.util.List;
 /**
  * Where a visitor may walk in from.
  *
- * <p>A visitor has no {@code VillagerModel}, so it navigates with vanilla
- * ground pathing and nothing in the mod will rescue it if it lands somewhere it
+ * <p>Nothing in the mod will rescue a visitor that lands somewhere it
  * cannot walk out of. Dropping one on the nearest surface block is therefore
  * not good enough: a nomad spawned on a tree canopy, on a one-block island, in
  * a ravine, or across a river simply never reaches the Town Hall and expires

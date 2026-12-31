@@ -60,7 +60,7 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
     WarlordAnimator(RaidWarlord warlord) {
         super(warlord, NAME, LOOP_BLEND_TICKS, state -> ((WarlordAnimator) state.getController()).animate(state));
         for (String move : MOVES) triggerableAnim(move, RawAnimation.begin().thenPlay(move));
-        // Held in the air until the landing plays; WarlordUnstuck stops it if the leap is called off.
+        // Held in the air until the landing plays.
         triggerableAnim("leap", RawAnimation.begin().thenPlayAndHold("leap"));
         triggerableAnim("death", RawAnimation.begin().thenPlayAndHold("death"));
         setAnimationSpeedHandler(w -> w.isEnraged() && !w.isDeadOrDying() ? WarlordMath.ENRAGED_CLIP_SPEED : 1.0);

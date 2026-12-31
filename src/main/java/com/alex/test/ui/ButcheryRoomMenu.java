@@ -34,7 +34,7 @@ import java.util.UUID;
  * <p>The snapshot is sent when the screen opens and again when the server sees it change while
  * the screen is open (a room scan moved the work spots, a chopping block was broken).
  */
-public final class ButcheryRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class ButcheryRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     /**
      * Everything the screen shows. {@code killSpot} is where the butcher stands, {@code animalSpot}
@@ -109,10 +109,6 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
         rights.write(buffer);
     }
 
-    public static String titleFor(ButcheryBuilding butchery) {
-        return butchery.getDisplayName();
-    }
-
     // =========================================================================
     // Snapshot
     // =========================================================================
@@ -156,6 +152,7 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
         buffer.writeVarInt(checks.ranchesUsing());
         buffer.writeEnum(checks.path());
         buffer.writeCollection(checks.butchers(), (buf, butcher) -> {
+            buf.writeInt(butcher.entityId());
             buf.writeUtf(butcher.name());
             buf.writeVarInt(butcher.status().ordinal());
             buf.writeBoolean(butcher.workOn());
@@ -199,7 +196,7 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
                 buffer.readList(buf -> buf.readBlockPos()), buffer.readList(buf -> buf.readBlockPos()),
                 buffer.readEnum(ButcheryChecks.RanchLink.class), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readEnum(ButcheryChecks.Path.class),
-                buffer.readList(buf -> new ButcheryChecks.Butcher(buf.readUtf(),
+                buffer.readList(buf -> new ButcheryChecks.Butcher(buf.readInt(), buf.readUtf(),
                         com.alex.test.village.brain.WorkReason.byId(buf.readVarInt()), buf.readBoolean(),
                         buf.readVarInt(), buf.readList(FriendlyByteBuf::readUtf), buf.readVarInt(), buf.readVarInt(),
                         buf.readVarInt(), buf.readVarInt())),

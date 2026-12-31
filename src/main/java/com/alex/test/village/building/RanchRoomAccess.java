@@ -3,8 +3,8 @@ package com.alex.test.village.building;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.RanchRoomMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.villagers.builder.project.BuildingNames;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -50,7 +50,7 @@ public final class RanchRoomAccess {
     public static void open(ServerPlayer player, VillageManager village, RanchBuilding ranch, @Nullable MayorEntity mayor) {
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new RanchRoomMenu(id, inventory, village, ranch, mayor),
-                Component.literal(RanchRoomMenu.titleFor(ranch))),
+                BuildingNames.of(ranch)),
                 buffer -> new RanchRoomMenu(0, player.getInventory(), village, ranch, mayor)
                         .writeOpeningData(buffer));
     }

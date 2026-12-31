@@ -108,13 +108,17 @@ public final class VillagerDiaryPayloads {
         long today = DiaryBook.pageOf(npc, level.getDayTime());
         long day = request.day() < 0 || request.day() > today ? -1 : request.day();
         MinecraftServer server = level.getServer();
-        // The first page asked for (today, when the tab opens) brings the cover and its ribbons along.
-        boolean cover = request.day() < 0;
+        // The first page this screen gets (today, as it opens) brings the cover and its ribbons along. A page asked for on
+        // the screen before may come first and take that request's place: then the next one brings it.
+        boolean cover = request.day() < 0 || player.containerMenu instanceof VillagerMenu menu && !menu.isDiaryCoverSent();
         DiaryBook.readDay(npc.getNpcId(), day, today, cover, page -> server.execute(() -> {
             ASKS.done(player.getUUID(), turn);
             if (player.hasDisconnected() || !(player.containerMenu instanceof VillagerMenu open)
                     || open.getVillagerId() != request.villagerId()) return;
-            if (cover) PacketDistributor.sendToPlayer(player, coverOf(npc, request.villagerId(), page.found(), level));
+            if (cover) {
+                PacketDistributor.sendToPlayer(player, coverOf(npc, request.villagerId(), page.found(), level));
+                open.diaryCoverSent();
+            }
             PacketDistributor.sendToPlayer(player, new Page(request.villagerId(), page.day(), page.today(),
                     page.firstDay(), withoutTheDead(page.entries(), server)));
         }));

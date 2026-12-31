@@ -129,7 +129,7 @@ public final class FirstStepsPage {
             case BEDS -> Tr.s("guide.dynamicvillages.steps.beds.why",
                     "Everyone wants a home to sleep in at night.");
             case BOARD -> Tr.s("guide.dynamicvillages.steps.board.why",
-                    "People who want to live here hang their letters on it.");
+                    "People who want to live here hang their letters on it, and the Mayor then sells the building they need.");
             case FARMER -> Tr.s("guide.dynamicvillages.steps.farmer.why",
                     "Plants and harvests the fields of your village.");
             case COOK -> Tr.s("guide.dynamicvillages.steps.cook.why",
@@ -152,7 +152,7 @@ public final class FirstStepsPage {
             case STORAGE -> Tr.s("guide.dynamicvillages.steps.storage.how",
                     "Buy a Storage token from the Mayor. Hang it in an item frame next to the door of a room with chests.");
             case BEDS -> Tr.s("guide.dynamicvillages.steps.beds.how",
-                    "Buy a House token, put beds in a room and hang the token next to its door. Villagers pick a bed on their first night.");
+                    "Buy a House token, put beds in a room and hang the token next to its door. Villagers pick a bed on their first night. A Builder can build the house for you: buy a Builder token, hold it and right click a villager.");
             case BOARD -> Tr.s("guide.dynamicvillages.steps.board.how",
                     "It lies in the gift chest of a new village, or the Mayor gives you one on the Overview. Place it inside your village and right click it.");
             case FARMER -> Tr.s("guide.dynamicvillages.steps.farmer.how",
@@ -164,7 +164,7 @@ public final class FirstStepsPage {
             case TRADESMAN -> Tr.s("guide.dynamicvillages.steps.tradesman.how",
                     "Set up a Merchant Stall first, then give a villager a Tradesman token.");
             case LEARNING -> Tr.s("guide.dynamicvillages.steps.learning.how",
-                    "A Library needs bookshelves and an enchanting table. A School needs a lectern and a Teacher.");
+                    "A Library needs bookshelves and an enchanting table, a School a lectern and a Teacher. If the Mayor sells neither yet, invite Isolde (Library) or Edda (School) on the Village Board.");
             case TAVERN -> Tr.s("guide.dynamicvillages.steps.tavern.how",
                     "Build a room with a note block and some chairs, and hang a Tavern token next to its door.");
             case RAID -> Tr.s("guide.dynamicvillages.steps.raid.how",

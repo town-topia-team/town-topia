@@ -114,7 +114,7 @@ class BedMovesTest {
 
     @Test
     void everyNamedClipIsABedClipWithALength() {
-        assertEquals(60, BedMoves.clipTicks().size(), "one line for each move the game waits out");
+        assertEquals(88, BedMoves.clipTicks().size(), "one line for each move the game waits out");
         for (Map.Entry<String, Integer> move : BedMoves.clipTicks().entrySet()) {
             // BedClips.PREFIX; not named here, that class needs Minecraft.
             assertTrue(move.getKey().startsWith("bed_"), move.getKey());

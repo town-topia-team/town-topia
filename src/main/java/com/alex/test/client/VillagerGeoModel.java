@@ -74,6 +74,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             DynamicVillages.MODID, com.alex.test.animation.MinerSwing.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.FarmMove.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.BrushShow.FILE), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.DelverShow.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/tradesman_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/teacher_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.TalkClips.FILE), ResourceLocation.fromNamespaceAndPath(
@@ -243,7 +244,16 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         return skins[uuidVariant(entity, skins.length)].get();
     }
 
+    /** The look of a newcomer (village/letters), before and after they moved in, while they do their own job; -1 for everybody else. */
+    private static int newcomerLook(PathfinderMob entity) {
+        if (!(entity instanceof NpcEntity npc)) return -1;
+        var who = npc instanceof com.alex.test.entity.visitor.NomadEntity nomad ? nomad.newcomer() : npc.cameAs();
+        return who != null && npc.getProfession().name().equals(who.name()) ? who.look() : -1;
+    }
+
     private static int uuidVariant(PathfinderMob entity, int count) {
+        int own = newcomerLook(entity);
+        if (own >= 0) return own % count;
         return Math.floorMod(entity.getUUID().hashCode(), count);
     }
 
@@ -279,6 +289,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     private static int storedSkin(NpcEntity npc, int skin, int count) {
+        int own = newcomerLook(npc);
+        if (own >= 0) return own % count;
         return skin >= 0 && skin < count ? skin : Math.floorMod(npc.getUUID().hashCode(), count);
     }
 
@@ -771,6 +783,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static final Variable[] RANDOM_VARIABLES = new Variable[4];
     private static final DoubleSupplier[] RANDOM_READERS = {
             () -> RANDOM_NOW[0], () -> RANDOM_NOW[1], () -> RANDOM_NOW[2], () -> RANDOM_NOW[3]};
+    private static final UUID[] NEWCOMER_IDS = {new UUID(0L, 0L), new UUID(0L, 1L)};
     private static final DoubleSupplier NOSE_READER = () -> noseVariantsNow;
     private static Variable noseVariable;
 
@@ -779,7 +792,9 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     public void applyMolangQueries(AnimationState<T> animationState, double animTime) {
         super.applyMolangQueries(animationState, animTime);
         T entity = animationState.getAnimatable();
-        UUID id = entity.getUUID();
+        // A newcomer has one nose: the one their picture on the Village Board has (VillagerPreview.dress).
+        int own = newcomerLook(entity);
+        UUID id = own >= 0 ? NEWCOMER_IDS[own % NEWCOMER_IDS.length] : entity.getUUID();
         for (int i = 0; i < 4; i++)
             RANDOM_NOW[i] = appearanceRandom(id, i + 1);
         noseVariantsNow = hasNoseVariants(entity) ? 1 : 0;
@@ -880,6 +895,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             WalkLayer.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // A greeting: small steps while the body comes round, the chest turned on a chair, a hand up to the other's face.
             GreetLayer.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            // On a ladder: hands and feet on its rungs.
+            ClimbLayer.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // Two who talk, and whoever watches them, look at the one they listen to.
             TalkGaze.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // The Builder watches a far throw land, and catches the tool he threw.
@@ -887,6 +904,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             // Awake by a campfire on the sleepers' old sit-down (no camp clips in the game yet): the eyes stay open.
             CampEyes.apply(npc, getAnimationProcessor()::getBone);
         }
+        // Eyes shut under a lid coming down, whatever the clip: after everything that opens or shuts them.
+        Eyelids.apply(getAnimationProcessor().getBone(Eyelids.EYES));
         cuffToWrist(getAnimationProcessor().getBone("bone2"));
     }
 
@@ -1115,6 +1134,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         return out;
     }
 
+    /** An armor piece is drawn in this slot: a guard's is not while it is off for the night. */
+    private static boolean showsArmor(PathfinderMob entity, EquipmentSlot slot) {
+        return (entity instanceof NpcEntity npc ? npc.shownArmor(slot) : entity.getItemBySlot(slot)).getItem() instanceof ArmorItem;
+    }
+
     private static void hide(GeoBone bone, boolean hidden) {
         if (bone != null) bone.setHidden(hidden);
     }
@@ -1133,27 +1157,27 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             // Same pick as the skin, so each bard or miner wears the extras its skin paints.
             worn = rows.length == 1 ? rows[0] : rows[Math.floorMod(skinNumber(entity), rows.length)];
         }
-        boolean helmet = entity.getItemBySlot(EquipmentSlot.HEAD).getItem() instanceof ArmorItem;
+        boolean helmet = showsArmor(entity, EquipmentSlot.HEAD);
         GeoBone[] pieces = bones.pieces();
         for (int i = 0; i < pieces.length; i++)
             hide(pieces[i], worn == null || !worn[i] || (helmet && IS_HAT[i]));
         GeoBone[][] own = bones.ownPieces();
         for (int slot = 0; slot < own.length; slot++) {
             boolean covered = slot == 0 ? helmet
-                    : entity.getItemBySlot(ARMOUR_SLOTS[slot]).getItem() instanceof ArmorItem;
+                    : showsArmor(entity, ARMOUR_SLOTS[slot]);
             for (GeoBone piece : own[slot])
                 hide(piece, covered);
         }
         GeoBone[] skirts = bones.rusticSkirts();
         if (skirts.length > 0) {
-            boolean covered = entity.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem
+            boolean covered = showsArmor(entity, EquipmentSlot.LEGS)
                     && VillagerTheme.armorFor(getTextureResource(entity), isCaptain(entity)) != VillagerTheme.RUSTIC;
             for (GeoBone skirt : skirts) hide(skirt, covered);
         }
         GeoBone backShield = bones.overChest()[0], lantern = null;
         for (int i = 1; i < bones.overChest().length; i++) if (bones.overChest()[i] != null) lantern = bones.overChest()[i];
         if (backShield != null || lantern != null) {
-            boolean chest = entity.getItemBySlot(EquipmentSlot.CHEST).getItem() instanceof ArmorItem;
+            boolean chest = showsArmor(entity, EquipmentSlot.CHEST);
             if (backShield != null) backShield.setPosZ(chest ? SHIELD_OVER_PLATE : 0);
             // London's captain has no lantern on the breastplate: one in that guard's clothes keeps it.
             hide(lantern, chest && !isCaptain(entity)

@@ -27,6 +27,8 @@ public abstract class FireBlockClaimMixin {
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true, require = 0)
     private void towntopia$guardedTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random,
                                        CallbackInfo ci) {
+        // The snow golems of a village hear of it here (golems release G, 12-30).
+        com.alex.test.village.golem.VillageFires.burns(level, pos);
         if (!LandGuard.guards(level, pos, LandGuard.Kind.FIRE)) return;
         ci.cancel();
         LandGuard.tameFireTick((FireBlock) (Object) this, state, level, pos, random);

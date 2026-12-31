@@ -2,6 +2,7 @@ package com.alex.test.ui.screen;
 
 import com.alex.test.Tr;
 import com.alex.test.village.brain.DiaryRibbons;
+import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.world.item.Item;
 
 import javax.annotation.Nullable;
@@ -94,31 +95,53 @@ final class DiaryCoverWords {
         return Tr.s("screen.dynamicvillages.diary.cover.click", "Click to read that day.");
     }
 
+    /** For a narrow page: only the first name, then a shorter and shorter piece of it ({@link #what(String, int)}). */
+    static final int[] NAME_LENGTHS = {20, 8, 6, 4};
+
     /** One special thing of a day, a code of {@link DiaryRibbons}; null for one this version does not know. */
     @Nullable
     static String what(String code) {
+        return what(code, Integer.MAX_VALUE);
+    }
+
+    /** The same with first names of at most {@code longest} letters ("Barthol. died."). */
+    @Nullable
+    static String what(String code, int longest) {
         String[] part = code.split("\t");
+        // The one at 1 is a player's plain name, or a villager's saved as JSON; a haul has its item there.
         String name = part.length > 1 ? part[1] : null;
+        if (name != null && !java.util.Set.of("HAUL", "JOB", "PAGES").contains(part[0])) name = shorter(DiaryPage.nameOf(name), longest);
         return switch (part[0]) {
             case "BORN" -> Tr.s("screen.dynamicvillages.diary.ribbon.born", "I was born.");
             case "CAME" -> Tr.s("screen.dynamicvillages.diary.ribbon.came", "I came to this village.");
             case "FREED" -> name == null ? Tr.s("screen.dynamicvillages.diary.ribbon.freed", "Free at last!")
                     : Tr.s("screen.dynamicvillages.diary.ribbon.freed_by", "%s set me free.", name);
             case "DIED" -> name == null ? null
-                    : Tr.s("screen.dynamicvillages.diary.ribbon.died", "%s died.", DiaryPage.nameOf(name));
+                    : Tr.s("screen.dynamicvillages.diary.ribbon.died", "%s died.", name);
             case "TAKEN" -> name == null ? null
-                    : Tr.s("screen.dynamicvillages.diary.ribbon.taken", "%s was carried off.", DiaryPage.nameOf(name));
+                    : Tr.s("screen.dynamicvillages.diary.ribbon.taken", "%s was carried off.", name);
+            case "BACK" -> name == null ? null : Tr.s("screen.dynamicvillages.diary.ribbon.back", "%s is free again.", name);
+            case "SAVED" -> name == null ? null : Tr.s("screen.dynamicvillages.diary.ribbon.saved", "%s got me back up.", name);
+            case "JOB" -> {
+                Profession job = name == null ? Profession.NONE : Profession.byName(name);
+                yield job == Profession.NONE ? null : Tr.s("screen.dynamicvillages.diary.ribbon.job", "New job: %s.", job.shownName());
+            }
+            case "FRIEND" -> name == null ? null : Tr.s("screen.dynamicvillages.diary.ribbon.friend", "%s became a friend.", name);
+            case "PAGES" -> name == null ? null : Tr.s("screen.dynamicvillages.diary.ribbon.pages", "Page %s of this book.", name);
             case "CHILD" -> name == null ? Tr.s("screen.dynamicvillages.diary.ribbon.child", "My child was born.")
-                    : Tr.s("screen.dynamicvillages.diary.ribbon.child_name", "My child %s was born.", DiaryPage.nameOf(name));
+                    : Tr.s("screen.dynamicvillages.diary.ribbon.child_name", "My child %s was born.", name);
             case "GREW" -> name == null ? Tr.s("screen.dynamicvillages.diary.ribbon.grew", "I grew up.")
-                    : Tr.s("screen.dynamicvillages.diary.ribbon.grew_child", "My child %s grew up.", DiaryPage.nameOf(name));
+                    : Tr.s("screen.dynamicvillages.diary.ribbon.grew_child", "My child %s grew up.", name);
             case "BED" -> name == null ? Tr.s("screen.dynamicvillages.diary.ribbon.bed", "A bed at last.")
                     : Tr.s("screen.dynamicvillages.diary.ribbon.bed_from", "A bed, from %s.", name);
             case "MOVED" -> Tr.s("screen.dynamicvillages.diary.ribbon.moved", "I moved to another house.");
             case "HAUL" -> {
                 Item item = name == null ? null : DiaryPage.itemOf(name);
-                yield item == null || part.length < 3 ? null : Tr.s("screen.dynamicvillages.diary.ribbon.haul", "My best haul: %s.",
-                        DiaryNames.amount(item, DiaryPage.parseInt(part[2])));
+                yield item == null || part.length < 3 ? null
+                        // What it was comes first where the end may be cut off.
+                        : longest < Integer.MAX_VALUE ? Tr.s("screen.dynamicvillages.diary.ribbon.haul_short", "%s x%s, my best haul.",
+                                item.getDescription().getString(), part[2])
+                        : Tr.s("screen.dynamicvillages.diary.ribbon.haul", "My best haul: %s.", DiaryNames.amount(item, DiaryPage.parseInt(part[2])));
             }
             case "GIFT" -> {
                 Item item = part.length < 3 ? null : DiaryPage.itemOf(part[2]);
@@ -131,9 +154,16 @@ final class DiaryCoverWords {
             case "RAID_LOST" -> Tr.s("screen.dynamicvillages.diary.ribbon.raid_lost", "We lost to the raiders.");
             case "RAID_LEFT" -> Tr.s("screen.dynamicvillages.diary.ribbon.raid_left", "Raiders came, and left.");
             case "BIRTH" -> part.length < 3 ? null : Tr.s("screen.dynamicvillages.diary.ribbon.birth",
-                    "A child for %s and %s.", DiaryPage.nameOf(name), DiaryPage.nameOf(part[2]));
+                    "A child for %s and %s.", name, shorter(DiaryPage.nameOf(part[2]), longest));
             default -> null;
         };
+    }
+
+    private static String shorter(String name, int longest) {
+        if (longest == Integer.MAX_VALUE) return name;
+        int space = name.indexOf(' ');
+        String first = space >= 3 ? name.substring(0, space) : name;
+        return first.length() <= longest ? first : first.substring(0, longest - 1).trim() + ".";
     }
 
     /** The cloth a ribbon is made of. */
@@ -141,7 +171,11 @@ final class DiaryCoverWords {
         return switch (kind) {
             case BORN, CHILD, BIRTH -> 0xFFC97B8E;
             case CAME, GREW -> 0xFF5B7F3A;
-            case FREED -> 0xFF4A86A8;
+            case FREED, BACK -> 0xFF4A86A8;
+            case SAVED -> 0xFF4F9A8B;
+            case JOB -> 0xFF6B7A8F;
+            case FRIEND -> 0xFFA9B040;
+            case PAGES -> 0xFF8F8A80;
             case LOSS -> 0xFF45414A;
             case HOME -> 0xFFC06A28;
             case HAUL -> 0xFFD0A02C;

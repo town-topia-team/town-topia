@@ -5,12 +5,16 @@ import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.network.GolemWorkshopPayloads;
 import com.alex.test.network.GolemWorkshopPayloads.Entry;
 import com.alex.test.network.GolemWorkshopPayloads.State;
+import com.alex.test.ui.GolemWorkshopMenu;
 import com.alex.test.village.VillageDays;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.claims.ClaimLock;
+import com.alex.test.village.villagers.builder.project.BuildingNames;
+import com.alex.test.village.golem.AncientFinds;
 import com.alex.test.village.golem.GolemBook;
+import com.alex.test.village.golem.GolemCount;
 import com.alex.test.village.golem.GolemCarving;
 import com.alex.test.village.golem.GolemHelper;
 import com.alex.test.village.golem.GolemHelping;
@@ -33,11 +37,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.StringUtil;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.decoration.ItemFrame;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -49,9 +53,6 @@ import java.util.UUID;
 /** Opens the Golem Workshop's window, from its token or from the Mayor (12-28), and does what a player asks for in it. */
 public final class GolemWorkshopAccess {
 
-    /** Squared; the token, or the Mayor the window was opened through, has to stay about in reach. */
-    private static final double NEAR = 12 * 12;
-
     private GolemWorkshopAccess() {}
 
     /** False when the frame is not the token of a Golem Workshop. */
@@ -59,25 +60,15 @@ public final class GolemWorkshopAccess {
         if (player.distanceToSqr(frame) >= 64.0) return false;
         VillageManager village = villageOf(player.serverLevel(), frame.getUUID());
         if (village == null) return false;
-        PacketDistributor.sendToPlayer(player, look(player, village, frame.getUUID(), true, -1));
+        open(player, village, (GolemWorkshopBuilding) village.getBuilding(frame.getUUID()), null);
         return true;
     }
 
-    /** Opens it through the Mayor, wherever the workshop is. */
-    public static void open(ServerPlayer player, VillageManager village, GolemWorkshopBuilding workshop, MayorEntity mayor) {
-        // This window is no menu, so nothing else would close the Mayor's own on the server.
-        player.closeContainer();
-        PacketDistributor.sendToPlayer(player, look(player, village, workshop.getItemFrameId(), true, mayor.getId()));
-    }
-
-    /** Whether the player still stands where the window was opened: at the token, or at that village's Mayor. */
-    private static boolean isInReach(ServerPlayer player, VillageManager village, GolemWorkshopPayloads.Ask ask) {
-        if (ask.mayor() < 0) return village.getBuilding(ask.frame()).getItemFramePos().distToCenterSqr(player.position()) <= NEAR;
-        if (!(player.level().getEntity(ask.mayor()) instanceof MayorEntity mayor) || !mayor.isAlive()
-                || player.distanceToSqr(mayor) > NEAR || mayor.resolveManager() != village) return false;
-        // A menu would keep the Mayor standing here; the window asks every second, so that does it too.
-        if (ask.wish() == GolemWorkshopPayloads.Wish.LOOK) mayor.markUiOpened(player);
-        return true;
+    /** Opens it; {@code mayor} is the Mayor it was opened through, wherever the workshop is, or null. */
+    public static void open(ServerPlayer player, VillageManager village, GolemWorkshopBuilding workshop, @Nullable MayorEntity mayor) {
+        GolemWorkshopMenu.Snapshot snapshot = GolemWorkshopMenu.look(player, village, workshop);
+        player.openMenu(new SimpleMenuProvider((id, inventory, ignored) -> new GolemWorkshopMenu(id, inventory, village, workshop, snapshot, mayor), BuildingNames.of(workshop)),
+                buffer -> GolemWorkshopMenu.writeOpeningData(buffer, village, workshop, snapshot, mayor));
     }
 
     @Nullable
@@ -88,11 +79,13 @@ public final class GolemWorkshopAccess {
         return null;
     }
 
+    /** Only from the window itself: it knows whether the player still stands at the token or at the Mayor. */
     public static void answer(ServerPlayer player, GolemWorkshopPayloads.Ask ask) {
+        if (!(player.containerMenu instanceof GolemWorkshopMenu menu) || !menu.frameId().equals(ask.frame()) || !menu.stillValid(player)) return;
         ServerLevel level = player.serverLevel();
-        VillageManager village = villageOf(level, ask.frame());
-        if (village == null || !isInReach(player, village, ask)) return;
-        if (ask.wish() != GolemWorkshopPayloads.Wish.LOOK && ClaimLock.mayIn(player, village, ClaimLock.Act.MANAGE)) {
+        VillageManager village = menu.village();
+        if (village == null) return;
+        if (ClaimLock.mayIn(player, village, ClaimLock.Act.MANAGE)) {
             GolemBook book = GolemBook.get(level.getServer());
             AbstractGolem golem = level.getEntity(ask.golem()) instanceof AbstractGolem one && one.isAlive() && villageOf(one) == village ? one : null;
             if (ask.wish() == GolemWorkshopPayloads.Wish.CALL_HOME) {
@@ -127,21 +120,34 @@ public final class GolemWorkshopAccess {
                 GolemStatue statue = book.statue(ask.golem());
                 GolemRecord record = book.record(village.getVillageId(), ask.golem());
                 if (statue != null && statue.village().equals(village.getVillageId())) book.name(statue, name);
-                if (record != null) record.setName(name);
-                if (golem != null) golem.setCustomName(name.isEmpty() ? null : Component.literal(name));
+                // It may live in another village by now, or be in another dimension: still this village's golem.
+                AbstractGolem there = golem != null || record == null ? golem : inAnyLevel(level.getServer(), ask.golem());
+                if (record != null && there == null && record.state() == GolemRecord.State.ALIVE) record.renameLater(name);
+                else if (record != null) record.setName(name);
+                if (there != null) there.setCustomName(name.isEmpty() ? null : Component.literal(name));
             }
         }
-        PacketDistributor.sendToPlayer(player, look(player, village, ask.frame(), false, ask.mayor()));
+        menu.refresh(player);
     }
 
-    private static GolemWorkshopPayloads.Show look(ServerPlayer player, VillageManager village, UUID frame, boolean open, int mayor) {
+    @Nullable
+    private static AbstractGolem inAnyLevel(net.minecraft.server.MinecraftServer server, java.util.UUID id) {
+        for (ServerLevel level : server.getAllLevels()) if (level.getEntity(id) instanceof AbstractGolem golem && golem.isAlive()) return golem;
+        return null;
+    }
+
+    /** The village's golems as this player may see and change them. */
+    public static GolemWorkshopPayloads.Show golems(ServerPlayer player, VillageManager village) {
         ServerLevel level = player.serverLevel();
         GolemBook book = GolemBook.get(level.getServer());
         List<Entry> all = new ArrayList<>();
         Set<UUID> known = new HashSet<>();
         int living = 0, snow = 0, copper = 0;
         all.add(new Entry(GolemWorkshopPayloads.NEXT_GOLEM, State.NEXT, "", -1, 0, 0, 0, (byte) 0, (byte) book.nextHelper(village.getVillageId()).ordinal(), false, false,
-                0, -1, List.of(), "", "", 0, 0, 0, false, (byte) 0, 0, false, false, (byte) 0));
+                0, -1, List.of(), "", "", 0, 0, 0, false, (byte) 0, 0, false, false, (byte) 0, false, (byte) 0));
+        int pieces = book.ancientPieces(village.getVillageId());
+        if (pieces != 0 && pieces != AncientFinds.ALL) all.add(new Entry(GolemWorkshopPayloads.OLD_GOLEM, State.PIECES, "", -1, 0, 0, 0, (byte) 0, (byte) 0, false, false,
+                0, -1, List.of(), "", "", 0, 0, 0, false, (byte) 0, 0, false, false, (byte) 0, true, (byte) 0));
         for (GolemRecord record : book.records(village.getVillageId())) {
             known.add(record.golem());
             if (record.isAway()) {
@@ -152,7 +158,7 @@ public final class GolemWorkshopAccess {
             }
             if (record.state() == GolemRecord.State.ALIVE) {
                 switch (record.kind()) {
-                    case IRON -> living++;
+                    case IRON -> living += record.isAncient() ? 0 : 1;
                     case SNOW -> snow++;
                     case COPPER -> copper++;
                 }
@@ -161,7 +167,8 @@ public final class GolemWorkshopAccess {
         }
         for (IronGolem golem : level.getEntities(EntityType.IRON_GOLEM, IronGolem::isAlive)) {
             if (known.contains(golem.getUUID()) || VillageGolem.of(golem).village() != village || !village.contains(golem.blockPosition())) continue;
-            living++;
+            // One another village has made and still has a place for does not take one here (GolemCount).
+            if (!GolemCount.isAnothers(level, village, golem.getUUID())) living++;
             all.add(entry(level, village, null, golem));
         }
         for (GolemStatue statue : book.statues(village.getVillageId())) {
@@ -175,26 +182,20 @@ public final class GolemWorkshopAccess {
             GolemHelper helper = statue.helper() == GolemHelper.NONE && fallen != null ? fallen.helper() : statue.helper();
             all.add(new Entry(statue.id(), State.STATUE, name, -1, 0, 0, statue.shaped() * 100 / GolemCarving.WHOLE, (byte) GolemWaker.NONE.ordinal(), (byte) helper.ordinal(), statue.helps() > 0,
                     statue.isReady() && GolemHelping.waitsForHelper(village, statue),
-                    fallen == null ? 0 : fallen.seams(), -1, List.of(), "", "", 0, 0, 0, false, (byte) statue.kind().ordinal(), fallen == null ? 0 : fallen.upgrades(), false, false, (byte) 0));
+                    fallen == null ? 0 : fallen.seams(), -1, List.of(), "", "", 0, 0, 0, false, (byte) statue.kind().ordinal(), fallen == null ? 0 : fallen.upgrades(), false, false, (byte) 0, fallen != null && fallen.isAncient(), (byte) 0));
         }
         int jobs = 0;
         for (GolemHelper helper : GolemHelper.values()) if (GolemHelping.livesHere(village, helper)) jobs |= 1 << helper.ordinal();
-        String sculptor = "";
         int limit = 0;
         for (VillagerModel villager : village.getVillagers()) {
             if (villager.brain().profession() != Profession.SCULPTOR) continue;
             limit = Math.max(limit, SculptorBalance.golemLimit(villager.brain().sculptorSkillLevel()));
-            NpcEntity npc = villager.puppet();
-            if (sculptor.isEmpty() && npc != null && npc.givenName() != null) sculptor = npc.givenName();
         }
-        return new GolemWorkshopPayloads.Show(frame, open, mayor, sculptor, limit, living, snow, copper, ClaimLock.mayIn(player, village, ClaimLock.Act.MANAGE), MendPlace.hasMender(village), jobs, level(village), project(village, level), means(village, level), all);
+        return new GolemWorkshopPayloads.Show(limit, living, snow, copper, ClaimLock.mayIn(player, village, ClaimLock.Act.MANAGE), MendPlace.hasMender(village), jobs, level(village), pieces, project(village, level), means(village, level), all);
     }
 
     private static int level(VillageManager village) {
-        int best = 0;
-        for (VillagerModel villager : village.getVillagers())
-            if (villager.brain().profession() == Profession.SCULPTOR) best = Math.max(best, villager.brain().sculptorSkillLevel());
-        return best;
+        return GolemFitting.bestSculptor(village);
     }
 
     private static GolemWorkshopPayloads.Project project(VillageManager village, ServerLevel level) {
@@ -233,11 +234,12 @@ public final class GolemWorkshopAccess {
                 golem == null ? -1 : golem.getId(), golem == null ? 0 : golem.getHealth(), golem != null ? golem.getMaxHealth() : kind == GolemKind.SNOW ? (float) SculptorBalance.SNOW_HEALTH : kind == GolemKind.COPPER ? SculptorBalance.COPPER_HEALTH : (record.helper() == GolemHelper.BLACKSMITH ? 130 : 100)
                         + ((record.upgrades() & GolemUpgrade.COLOSSUS.bit()) != 0 ? (float) SculptorBalance.COLOSSUS_HEALTH : 0), 0,
                 (byte) (record != null ? record.waker() : own.waker()).ordinal(), (byte) (record != null ? record.helper() : own.helper()).ordinal(), false, false, record != null ? record.seams() : own.seams(),
-                record == null ? -1 : (int) Math.max(0, VillageDays.dayIndex(level.getDayTime()) - record.madeDay()),
+                record == null || record.isUnearthed() ? -1 : (int) Math.max(0, VillageDays.dayIndex(level.getDayTime()) - record.madeDay()),
                 record == null ? List.of() : record.madeBy(), friend, flower,
                 (record == null ? 0 : record.count(GolemRecord.Count.FLOWERS)) + (own == null ? 0 : own.flowersGiven()),
                 record == null ? 0 : record.count(GolemRecord.Count.FIGHTS), record == null ? 0 : record.count(GolemRecord.Count.MENDED),
                 golem != null && MendPlace.of(golem) != null && !(golem instanceof CopperGolemEntity here && here.isSeenToOnTheSpot()), (byte) kind.ordinal(), record != null ? record.upgrades() : 0, record != null && kind == GolemKind.IRON,
-                record != null && record.wasColossus(), golem instanceof CopperGolemEntity one ? (byte) (one.isFrozenStiff() ? one.isWaxed() ? 9 : 8 : one.age().ordinal() + (one.isWaxed() ? 4 : 0)) : 0);
+                record != null && record.wasColossus(), golem instanceof CopperGolemEntity one ? (byte) (one.isFrozenStiff() ? one.isWaxed() ? 9 : 8 : one.age().ordinal() + (one.isWaxed() ? 4 : 0)) : 0,
+                record != null && record.isAncient(), (byte) com.alex.test.village.golem.GolemDoing.of(golem).ordinal());
     }
 }

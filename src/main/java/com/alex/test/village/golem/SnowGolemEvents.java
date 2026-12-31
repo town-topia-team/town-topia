@@ -48,17 +48,19 @@ public final class SnowGolemEvents {
         golem.goalSelector.addGoal(0, new OpenDoorGoal(golem, true));
         golem.goalSelector.addGoal(0, new SnowGolemStillGoal(own, golem));
         golem.goalSelector.addGoal(0, new SmallGolemMendGoal(golem, own));
+        golem.goalSelector.addGoal(0, new SnowDouseGoal.Friend(golem, own));
         golem.goalSelector.addGoal(1, new SnowGolemFightGoal(golem, own));
+        golem.goalSelector.addGoal(1, new SnowDouseGoal.Fire(golem, own));
+        golem.goalSelector.addGoal(2, new SnowGameGoal(golem, own));
         golem.goalSelector.addGoal(2, new GolemReturnHomeGoal(golem, own.home()));
-        golem.goalSelector.addGoal(2, new GolemRaidGoal(golem, own::village, () -> own.mendPlace() != null));
+        golem.goalSelector.addGoal(2, new GolemRaidGoal(golem, own.home(), own::village, () -> own.mendPlace() != null));
         golem.goalSelector.addGoal(2, new SmallGolemOutdoorsGoal(golem, own));
         if (stroll != null) {
             golem.goalSelector.removeGoal(stroll.getGoal());
             golem.goalSelector.addGoal(3, new GolemHomeStrollGoal(golem, own.home(), stroll.getGoal()));
         }
-        GolemOtherFoeGoal other = new GolemOtherFoeGoal(golem);
-        golem.targetSelector.addGoal(0, other);
-        golem.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(golem, Mob.class, 10, true, false, one -> GolemFightGoal.isFoe(golem, null, one) && !other.leaves(one)));
+        golem.targetSelector.addGoal(0, new GolemOtherFoeGoal(golem, own.home()));
+        golem.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(golem, Mob.class, 10, true, false, one -> GolemFightGoal.isFoe(golem, null, one) && !own.home().leaves(one)));
         // Its look about comes after its walk, as before.
         if (golem.goalSelector.getAvailableGoals().stream().noneMatch(w -> w.getGoal() instanceof RandomLookAroundGoal))
             golem.goalSelector.addGoal(5, new RandomLookAroundGoal(golem));
@@ -83,10 +85,15 @@ public final class SnowGolemEvents {
 
     @SubscribeEvent
     public static void onTick(EntityTickEvent.Post event) {
+        if (event.getEntity().getType() == EntityType.SNOWBALL) {
+            if (event.getEntity() instanceof net.minecraft.world.entity.projectile.Snowball ball && ball.isAlive() && SnowDouse.isOne(ball)) SnowDouse.flies(ball);
+            return;
+        }
         if (event.getEntity().getType() == EntityType.SNOW_GOLEM && event.getEntity().level() instanceof ServerLevel level
                 && event.getEntity().isAlive() && VillageSnowGolem.isOurs(event.getEntity())) {
             VillageSnowGolem own = VillageSnowGolem.of((SnowGolem) event.getEntity());
             own.home().keepInside();
+            own.home().forgetTheDead();
             own.trail().tick(level);
         }
     }

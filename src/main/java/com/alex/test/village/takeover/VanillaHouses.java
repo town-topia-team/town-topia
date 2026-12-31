@@ -227,7 +227,7 @@ final class VanillaHouses {
      * pillar right beside the door at floor level, then the beam over the
      * opening in front of it.
      */
-    private static List<BlockPos> supportSpots(BlockPos door, Direction facing) {
+    static List<BlockPos> supportSpots(BlockPos door, Direction facing) {
         BlockPos sideA = door.relative(facing.getClockWise());
         BlockPos sideB = door.relative(facing.getCounterClockWise());
         BlockPos front = door.relative(facing);
@@ -264,7 +264,7 @@ final class VanillaHouses {
      * is open and has no roof; a wall or furniture first, or no sky within
      * {@link #SKY_LOOK} steps, counts as {@code Integer.MAX_VALUE}.
      */
-    private static int stepsToSky(ServerLevel level, BlockPos door, Direction dir) {
+    static int stepsToSky(ServerLevel level, BlockPos door, Direction dir) {
         for (int step = 1; step <= SKY_LOOK; step++) {
             BlockPos tile = door.relative(dir, step);
             if (!isOpen(level, tile)) return Integer.MAX_VALUE;

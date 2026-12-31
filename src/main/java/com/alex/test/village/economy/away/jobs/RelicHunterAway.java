@@ -356,6 +356,7 @@ public final class RelicHunterAway implements AwayJob {
                 brush.hurtAndBreak(1, level, null, item -> brushesBroken++);
             }
             grid.brush(at);
+            grid.noteDepth(depth);
             face = at.immutable();
             blocks++;
             finds += found;

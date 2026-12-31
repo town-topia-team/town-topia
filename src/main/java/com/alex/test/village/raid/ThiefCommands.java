@@ -17,7 +17,6 @@ import javax.annotation.Nullable;
 /**
  * {@code /vtest raid thief ...}:
  * <ul>
- * <li>{@code thief go}: the thief of this village's raid sets off now (starts a warband raid when none is on)</li>
  * <li>{@code thief}: a Raiding Thief 3 blocks in front of you, in no raid (works anywhere)</li>
  * <li>{@code thief <clip>}: one that only stands and plays that clip</li>
  * </ul>
@@ -28,8 +27,6 @@ final class ThiefCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> node() {
         LiteralArgumentBuilder<CommandSourceStack> thief = Commands.literal("thief").executes(ctx -> spawn(ctx, null));
-        thief.then(Commands.literal("go").executes(ctx -> RaidCommands.act(ctx,
-                (village, level) -> village.raids().thiefNow(level), "the thief sets off")));
         for (ThiefClip clip : ThiefClip.values()) {
             thief.then(Commands.literal(clip.id()).executes(ctx -> spawn(ctx, clip)));
         }

@@ -128,21 +128,7 @@ public final class DepositActivity extends ChestActivity {
                 if (allFit) inv.setSlot(i, ItemStack.EMPTY);
             }
             itemsDeposited += moved;
-            // Today's best, for showing off to visitors in the evening.
-            if (moved > 0) com.alex.test.village.visitors.MadeToday.record(ctx.npc(), item, moved, ctx.level());
-            // Round G: the Diary tab's "what went well" line.
-            if (moved > 0) WorkJournal.banked(ctx.npc(), ctx.level().getDayTime(), item, moved);
-            // A maker banking its work: the Stock tab counts orders as delivered.
-            if (moved > 0 && ctx.npc().getProfession() == StockReserves.producerOf(item)) {
-                StockReserves.get(ctx.level().getServer()).onDelivered(ctx.mgr(), ctx.level(), item, moved);
-            }
-            // A farmer banking planting items it fetched and never planted waits before fetching them again.
-            if (moved > 0 && ctx.npc().getProfession() == Profession.FARMER
-                    && ctx.mgr().farmers().onDeposited(ctx.model().npcId, item, ctx.level().getGameTime())) {
-                ctx.brain().diary().log(String.format(
-                        "%s deposit  put back %s fetched to plant, none planted: not fetched again for 5 min",
-                        VillagerDiary.ts(ctx.level()), item.getDescriptionId()));
-            }
+            if (moved > 0) banked(ctx, item, moved);
         }
 
         // At the chest anyway: crops kept as lunch go in where storage has real meals to take instead.
@@ -157,6 +143,25 @@ public final class DepositActivity extends ChestActivity {
                     VillagerDiary.ts(ctx.level()), itemsDeposited));
         }
         return itemsDeposited > 0 || itemsRestocked > 0;
+    }
+
+    /** What is written down when {@code moved} of the villager's own haul are in storage, brought by itself or by a copper golem. */
+    public static void banked(Context ctx, Item item, int moved) {
+        // Today's best, for showing off to visitors in the evening.
+        com.alex.test.village.visitors.MadeToday.record(ctx.npc(), item, moved, ctx.level());
+        // Round G: the Diary tab's "what went well" line.
+        WorkJournal.banked(ctx.npc(), ctx.level().getDayTime(), item, moved);
+        // A maker banking its work: the Stock tab counts orders as delivered.
+        if (ctx.npc().getProfession() == StockReserves.producerOf(item)) {
+            StockReserves.get(ctx.level().getServer()).onDelivered(ctx.mgr(), ctx.level(), item, moved);
+        }
+        // A farmer banking planting items it fetched and never planted waits before fetching them again.
+        if (ctx.npc().getProfession() == Profession.FARMER
+                && ctx.mgr().farmers().onDeposited(ctx.model().npcId, item, ctx.level().getGameTime())) {
+            ctx.brain().diary().log(String.format(
+                    "%s deposit  put back %s fetched to plant, none planted: not fetched again for 5 min",
+                    VillagerDiary.ts(ctx.level()), item.getDescriptionId()));
+        }
     }
 
     @Override
@@ -192,7 +197,7 @@ public final class DepositActivity extends ChestActivity {
     }
 
     /** Exact stack portions allowed to leave the villager's inventory. */
-    private static List<ItemStack> depositableStacks(Context ctx) {
+    public static List<ItemStack> depositableStacks(Context ctx) {
         InventoryManager inv = ctx.npc().getInventory();
         int[] kept = keptPerSlot(ctx);
         List<ItemStack> candidates = new ArrayList<>();

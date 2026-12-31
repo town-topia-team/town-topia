@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
 
@@ -69,6 +70,17 @@ public class FetchFromStorageActivity extends ChestActivity {
             ItemStack wanted, int amount, String activityName, BlockPos storageDoor) {
         return new FetchFromStorageActivity(null, wanted, amount, activityName,
                 Objects.requireNonNull(storageDoor, "storageDoor").immutable());
+    }
+
+    /**
+     * One more fetch in the storage room {@code done} has just taken from; null when nothing of {@code wanted} is to be had
+     * there, or his pack has no room for it.
+     */
+    @Nullable
+    public static FetchFromStorageActivity nextAt(Context ctx, FetchFromStorageActivity done, ItemStack wanted, int amount) {
+        if (done.storage == null || amount <= 0) return null;
+        FetchFromStorageActivity next = forItemAtStorage(wanted, amount, done.activityName, done.storage.getDoorPos());
+        return next.selectStorage(ctx) == null ? null : next;
     }
 
     /** Constructor for subclasses such as {@link FetchFoodActivity}. */

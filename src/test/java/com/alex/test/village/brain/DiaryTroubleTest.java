@@ -240,6 +240,26 @@ class DiaryTroubleTest {
     }
 
     @Test
+    void aSickBedIsNoBedOfItsOwn() {
+        Life life = new Life();
+        for (long day = 5; day < 8; day++) {
+            life.works(day, 0, BEDTIME);
+            life.sleeps(day, day == 6 ? Rest.SICK_BED : Rest.OUTSIDE);
+        }
+        life.works(8, 0, BEDTIME);
+        life.sleeps(8, Rest.IN_BED);
+        // The night in it counts as one more without a bed; only the bed of its own is worth a word.
+        assertEquals(List.of("5:14000 WHY NO_BED 1", "7:14000 WHY NO_BED 3", "8:14000 SORTED NO_BED 0"), life.lines);
+        // Whoever has a bed gets no line and no count from it.
+        Life other = new Life();
+        other.works(5, 0, BEDTIME);
+        other.sleeps(5, Rest.SICK_BED);
+        other.works(6, 0, BEDTIME);
+        other.sleeps(6, Rest.OUTSIDE);
+        assertEquals(List.of("6:14000 WHY NO_BED 1"), other.lines);
+    }
+
+    @Test
     void aBedAfterAllEndsTheSearch() {
         Life life = new Life();
         life.has(5, BEDTIME - 2_000, BEDTIME, "NO_BED", Kind.BED);

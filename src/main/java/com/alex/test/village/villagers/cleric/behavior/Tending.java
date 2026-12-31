@@ -218,6 +218,9 @@ public final class Tending implements ClericMove {
 
     NpcEntity patient() { return patient; }
 
+    /** May be left for somebody on the ground. Not while it hands over a bottle: off its belt and not drunk yet, it would be lost. */
+    boolean canWait() { return step != Step.GIVE; }
+
     @Override
     public boolean tick(Activity.Context ctx) {
         ServerLevel world = ctx.level();

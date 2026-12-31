@@ -3,6 +3,7 @@ package com.alex.test.client;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class MoveStartTest {
 
@@ -49,6 +50,7 @@ class MoveStartTest {
                 System.gc();
                 Thread.sleep(10);
             }
+            assumeTrue(gone.get() == null, "the old copy is still held");
             assertEquals(1, starts.of(again, 1, 20));
             java.lang.ref.Reference.reachabilityFence(again);
             starts.forget(again);

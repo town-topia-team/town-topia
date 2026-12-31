@@ -20,9 +20,11 @@ import javax.annotation.Nullable;
  * @param fitting  the upgrade being fitted now, by number, or -1
  * @param stage    how much of that one is on, 1 to 3
  * @param door     where its walk through a door began, or null when it is in none
+ * @param ancient  the old one a Delver dug up, with its moss on
+ * @param log      the wood of the trunk it carries; empty for none
  */
 public record GolemStatePayload(int entityId, String clip, int elapsed, int released, byte waker, byte helper, byte seams, String flower, int upgrades, byte fitting, byte stage,
-                                @Nullable Door door)
+                                @Nullable Door door, boolean ancient, String log)
         implements CustomPacketPayload {
 
     /** @param pace how many times as fast as the move file it goes */
@@ -50,10 +52,12 @@ public record GolemStatePayload(int entityId, String clip, int elapsed, int rele
                     buf.writeFloat(p.door.yaw);
                     buf.writeFloat(p.door.pace);
                 }
+                buf.writeBoolean(p.ancient);
+                buf.writeUtf(p.log, 256);
             },
             buf -> new GolemStatePayload(buf.readVarInt(), buf.readUtf(64), buf.readVarInt(), buf.readVarInt() - 1,
                     buf.readByte(), buf.readByte(), buf.readByte(), buf.readUtf(256), buf.readVarInt(), buf.readByte(), buf.readByte(),
-                    buf.readBoolean() ? new Door(buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat()) : null));
+                    buf.readBoolean() ? new Door(buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat()) : null, buf.readBoolean(), buf.readUtf(256)));
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

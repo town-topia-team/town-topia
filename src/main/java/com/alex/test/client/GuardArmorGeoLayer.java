@@ -281,7 +281,8 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         PoseStack.Pose kept = null;
         Look look = null;
         for (Part part : parts) {
-            ItemStack stack = entity.getItemBySlot(part.piece().slot);
+            // What is off for the night beside its bed is not drawn (village/brain/ArmorDressing).
+            ItemStack stack = entity.shownArmor(part.piece().slot);
             if (stack.isEmpty() || !(stack.getItem() instanceof ArmorItem armor)) continue;
             if (look == null) {
                 boolean captain = entity.getProfession() == Profession.CAPTAIN;

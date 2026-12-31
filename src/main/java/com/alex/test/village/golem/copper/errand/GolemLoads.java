@@ -2,6 +2,7 @@ package com.alex.test.village.golem.copper.errand;
 
 import com.alex.test.LegacyModId;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.building.Building;
@@ -34,6 +35,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 
@@ -62,7 +64,15 @@ public final class GolemLoads extends SavedData {
         public static Place chest(ServerLevel level, StorageBuilding room, BlockPos pos) {
             return new Place(level.dimension(), room.primaryContainerPos(level, pos).immutable(), null);
         }
-        public static Place villager(NpcEntity npc) { return new Place(npc.level().dimension(), BlockPos.ZERO, npc.getNpcId()); }
+        public static Place villager(NpcEntity npc) { return villager(npc, BlockPos.ZERO); }
+        /** ... with the chest where goods taken from him go when the golem cannot bring them on. */
+        public static Place villager(NpcEntity npc, BlockPos chest) { return new Place(npc.level().dimension(), chest.immutable(), npc.getNpcId()); }
+
+        /** A villager is the same one whatever chest goes with him. */
+        @Override public boolean equals(Object o) {
+            return o instanceof Place other && dimension.equals(other.dimension) && Objects.equals(villager, other.villager) && (villager != null || pos.equals(other.pos));
+        }
+        @Override public int hashCode() { return Objects.hash(dimension, villager, villager == null ? pos : null); }
     }
 
     private final LoadLog<Thing, Place> log = new LoadLog<>();
@@ -108,6 +118,18 @@ public final class GolemLoads extends SavedData {
         if (step == null) return 0;
         int got = room.takeExact(level, step.place().pos(), step.thing().many(step.count()), forVillager);
         return finish(golem, step, got);
+    }
+
+    /**
+     * The planned things out of a villager's pack; {@code gives} takes them out and answers how many there were. Written down at once: the field they
+     * came from is saved long before he is, so for a while nothing but this file knows of them.
+     */
+    public int receive(UUID golem, ToIntFunction<ItemStack> gives) {
+        LoadLog.Step<Thing, Place> step = planned(golem, LoadLog.Kind.TAKE);
+        if (step == null || step.place().villager() == null) return 0;
+        int got = finish(golem, step, gives.applyAsInt(step.thing().many(step.count())));
+        if (got > 0) writeNow();
+        return got;
     }
 
     /** What it carries into the chest; how many went in. {@code back}: where it came from, whatever the chest is meant for. */
@@ -163,7 +185,7 @@ public final class GolemLoads extends SavedData {
         // A deleted village's goods are nobody's in the next one: no room there takes them.
         rooms.removeIf(room -> !room.mayUse(level, load.thing().one()));
         for (StorageBuilding room : rooms)
-            if (room.getFunctionalBlocks().contains(load.origin().pos()) && !room.changesThings(load.origin().pos()) && hasRoom(level, load) && putAway(golem, level, room, load.origin().pos(), true)) return true;
+            if (room.getFunctionalBlocks().contains(load.origin().pos()) && !room.changesThings(load.origin().pos()) && hasRoom(level, load) && putAway(golem, village, level, room, load.origin().pos(), true)) return true;
         StorageBuilding main = village == null ? null : MainStorage.of(village, level);
         if (main != null && rooms.remove(main)) rooms.addFirst(main);
         for (StorageBuilding room : rooms)
@@ -172,7 +194,7 @@ public final class GolemLoads extends SavedData {
                 if (left == null) return true;
                 BlockPos chest = room.bestChestFor(level, left.thing().many(left.count()), pos -> true);
                 if (chest == null) break;
-                if (putAway(golem, level, room, chest, false)) return true;
+                if (putAway(golem, village, level, room, chest, false)) return true;
             }
         if (later || !rooms.isEmpty()) return false;
         // No storage left in the whole village.
@@ -197,9 +219,13 @@ public final class GolemLoads extends SavedData {
         return false;
     }
 
-    private boolean putAway(UUID golem, ServerLevel level, StorageBuilding room, BlockPos chest, boolean back) {
-        plan(golem, LoadLog.Kind.PUT, Place.chest(level, room, chest), carried(golem));
-        put(golem, level, room, back);
+    private boolean putAway(UUID golem, VillageManager village, ServerLevel level, StorageBuilding room, BlockPos chest, boolean back) {
+        ItemStack load = carried(golem);
+        Place from = origin(golem);
+        plan(golem, LoadLog.Kind.PUT, Place.chest(level, room, chest), load);
+        int in = put(golem, level, room, back);
+        // A worker's own goods, only brought in another way.
+        if (in > 0 && from != null && from.villager() != null) GolemCollect.banked(village, level, from.villager(), load.getItem(), in);
         return log.carried(golem) == null;
     }
 
@@ -288,10 +314,18 @@ public final class GolemLoads extends SavedData {
 
         @Override public int take(Place place, Thing thing, int count, UUID golem, long number) {
             int got = 0;
-            for (StorageInventory chest : halves(place)) for (int slot = 0; slot < chest.size() && got < count; slot++)
+            if (place.villager() != null) {
+                NpcEntity npc = villager(place);
+                if (npc != null) for (int slot = 0; slot < InventoryManager.SIZE && got < count; slot++) {
+                    ItemStack stack = npc.getInventory().getSlot(slot);
+                    if (!ItemStack.isSameItemSameComponents(stack, thing.one())) continue;
+                    int some = Math.min(count - got, stack.getCount());
+                    if (npc.getInventory().reduceSlot(slot, some)) got += some;
+                }
+            } else for (StorageInventory chest : halves(place)) for (int slot = 0; slot < chest.size() && got < count; slot++)
                 if (ItemStack.isSameItemSameComponents(chest.peek(slot), thing.one())) got += chest.take(slot, Math.min(count - got, chest.peek(slot).getCount())).getCount();
             leaveMark(place, golem, number, got);
-            LOGGER.info("[GolemLoads] The server had stopped without saving: {}x {} taken again at {}.", got, thing.one().getItem(), place.pos().toShortString());
+            LOGGER.info("[GolemLoads] The server had stopped without saving: {}x {} taken again at {}.", got, thing.one().getItem(), place);
             return got;
         }
 
@@ -311,8 +345,11 @@ public final class GolemLoads extends SavedData {
             return in;
         }
 
+        @Override public boolean isSomebody(Place place) { return place.villager() != null; }
+
         @Override public void stow(Thing thing, int count, Place origin) {
-            log.strand(thing, count, origin.villager() != null && back != null ? new Place(origin.dimension(), back.blockPosition(), null) : origin);
+            // Taken from him: to the chest it was meant for. Else to where he is.
+            log.strand(thing, count, origin.villager() != null && back != null && origin.pos().equals(BlockPos.ZERO) ? new Place(origin.dimension(), back.blockPosition(), null) : origin);
         }
     }
 
@@ -382,8 +419,17 @@ public final class GolemLoads extends SavedData {
     private static void readSteps(ListTag from, HolderLookup.Provider registries, java.util.function.BiConsumer<UUID, LoadLog.Step<Thing, Place>> to) {
         for (Tag each : from) {
             CompoundTag one = (CompoundTag) each;
-            ItemStack.parse(registries, one.getCompound("Thing")).ifPresent(stack -> to.accept(one.getUUID("Golem"), new LoadLog.Step<>(one.getLong("Number"),
-                    LoadLog.Kind.valueOf(one.getString("Kind")), readPlace(one.getCompound("Place")), new Thing(stack), one.getInt("Count"), one.getBoolean("Done"))));
+            orLeaveOut(one, () -> ItemStack.parse(registries, one.getCompound("Thing")).ifPresent(stack -> to.accept(one.getUUID("Golem"), new LoadLog.Step<>(one.getLong("Number"),
+                    LoadLog.Kind.valueOf(one.getString("Kind")), readPlace(one.getCompound("Place")), new Thing(stack), one.getInt("Count"), one.getBoolean("Done")))));
+        }
+    }
+
+    /** One broken line in the file must not cost all the others. */
+    private static void orLeaveOut(CompoundTag one, Runnable read) {
+        try {
+            read.run();
+        } catch (RuntimeException broken) {
+            LOGGER.warn("[GolemLoads] Left out a load that could not be read: {} ({})", one, broken.toString());
         }
     }
 
@@ -399,7 +445,11 @@ public final class GolemLoads extends SavedData {
         }
         for (LoadLog.Owed<Thing, Place> one : log.limbo) steps.add(write(one.golem(), one.step(), registries));
         ListTag owed = new ListTag();
-        for (LoadLog.Owed<Thing, Place> one : log.kept) owed.add(write(one.golem(), one.step(), registries));
+        for (LoadLog.Owed<Thing, Place> one : log.kept) {
+            CompoundTag line = write(one.golem(), one.step(), registries);
+            line.putInt("Held", one.held());
+            owed.add(line);
+        }
         tag.put("Owed", owed);
         tag.put("Loads", loads);
         tag.put("Steps", steps);
@@ -413,11 +463,17 @@ public final class GolemLoads extends SavedData {
         for (Tag each : tag.getList("Loads", Tag.TAG_COMPOUND)) {
             CompoundTag one = (CompoundTag) each;
             // A mod taken away takes its things with it.
-            ItemStack.parse(registries, one.getCompound("Thing")).ifPresent(stack ->
-                    out.log.had(one.getUUID("Golem"), new LoadLog.Load<>(new Thing(stack), one.getInt("Count"), readPlace(one.getCompound("Place")))));
+            orLeaveOut(one, () -> ItemStack.parse(registries, one.getCompound("Thing")).ifPresent(stack ->
+                    out.log.had(one.getUUID("Golem"), new LoadLog.Load<>(new Thing(stack), one.getInt("Count"), readPlace(one.getCompound("Place"))))));
         }
         readSteps(tag.getList("Steps", Tag.TAG_COMPOUND), registries, out.log::did);
-        readSteps(tag.getList("Owed", Tag.TAG_COMPOUND), registries, (golem, step) -> out.log.owes(new LoadLog.Owed<>(golem, step)));
+        for (Tag each : tag.getList("Owed", Tag.TAG_COMPOUND)) {
+            CompoundTag one = (CompoundTag) each;
+            ListTag line = new ListTag();
+            line.add(one);
+            // Without it: from a version before 12-31.
+            readSteps(line, registries, (golem, step) -> out.log.owes(one.contains("Held") ? new LoadLog.Owed<>(golem, step, one.getInt("Held")) : new LoadLog.Owed<>(golem, step)));
+        }
         return out;
     }
 }

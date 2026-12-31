@@ -1,10 +1,12 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.client.ConstructionSiteOutline;
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintPlacement;
+import com.alex.test.village.villagers.builder.blueprint.Foundation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -70,13 +72,29 @@ final class VillageModelView {
     /** Builds already ordered: amber, as their names in the world. */
     private static final int ORDER_FILL = 0x40F0A020, ORDER_LINE = 0xFFF0A020, ORDER_NAME = 0xFFF0B848;
     private static final int CLASH_FILL = 0x80E07A6E;
+    /** The blocks that go under it on a slope: stone grey. */
+    private static final int FOUNDATION_FILL = 0xB09A9A96;
     private static final int GHOST_LINE = 0xFF6BAF72, BAD_LINE = 0xFFE07A6E;
     private static final int LABEL_BACK = 0xA0000000;
     private static final int COPY_LINE = 0xFF6BAF72, COPY_SIDE = 0x606BAF72;
+    /** The place that is looked at ("Show on map" of an order): white, like no other box. */
+    private static final int LOOK_LINE = 0xFFFFFFFF;
+    /** It fills this much of the view, and no less land than so many blocks shows round a small one. */
+    private static final double LOOK_FILLS = 0.5;
+    private static final int LOOK_LEAST = 20;
 
-    /** What the last placement check found; {@code orderName}: a build already ordered there. */
-    record Check(boolean insideBorder, @Nullable String clashName, @Nullable String orderName, boolean insideWorld,
+    /** What the last placement check found; {@code clash}: the building there, {@code orderName}: a build already ordered there. */
+    record Check(boolean insideBorder, @Nullable BuilderDeskMenu.BuildingRow clash, @Nullable String orderName, boolean insideWorld,
                  boolean coversPath) {}
+
+    /** A place on the map: something ordered here, by its lowest corner, how big it is and what it is called. */
+    record Look(BlockPos min, int sizeX, int sizeY, int sizeZ, String name) {
+        /** The middle of this lies in it, seen from above. */
+        boolean holds(BlockPos at, int wide, int deep) {
+            int twiceX = 2 * at.getX() + wide, twiceZ = 2 * at.getZ() + deep;
+            return twiceX > 2 * min.getX() && twiceX < 2 * (min.getX() + sizeX) && twiceZ > 2 * min.getZ() && twiceZ < 2 * (min.getZ() + sizeZ);
+        }
+    }
 
     private final int[] border;
     private final List<BuilderDeskMenu.BuildingRow> buildings;
@@ -112,8 +130,16 @@ final class VillageModelView {
     @Nullable private Blueprint source;
     @Nullable private String blueprintName;
     private boolean placed, freshSource;
+    /** The spot was chosen: a click, an arrow key, a file let go there, a plan that came back. Until then the building follows the mouse. */
+    private boolean picked;
+    /** How far the player moved it up (or down) from where the ground puts it: stays when it is moved on. */
+    private int lift;
+    /** The view a desk before this one was left with, until the land is read. */
+    @Nullable private Camera wantCamera;
     /** An exact spot to put the ghost at once its shape is ready (see {@link #setPlacement}). */
     @Nullable private BlockPos wantOrigin;
+    /** The middle of that spot, for another building picked meanwhile. */
+    @Nullable private BlockPos wantMiddle;
     /** A column (x, z) to centre the ghost on once its shape is ready: a file dropped on the map. */
     @Nullable private int[] wantColumn;
     private int ghostX, ghostZ, baseY;
@@ -124,6 +150,11 @@ final class VillageModelView {
     /** The turned blueprint and spot {@link #ground} was last counted for. */
     @Nullable private BlueprintGhost.Shape groundShape;
     @Nullable private BlockPos groundAt;
+
+    /** What is looked at, outlined until the next click on the land; {@code goThere}: the view is still to go there. */
+    @Nullable private Look lookedAt;
+    private boolean goThere, lookDirty;
+    @Nullable private VertexBuffer lookLines;
 
     // Copying: clicks pick a column instead of placing; the copy's box and its tinted side.
     private boolean pickMode;
@@ -160,12 +191,33 @@ final class VillageModelView {
     // The ghost
     // =========================================================================
 
+    /** How the map was turned, zoomed and moved (in blocks, so it fits any window), and the Layers. */
+    record Camera(double yaw, double pitch, double zoom, double alongX, double alongY, int cut, boolean cave) {}
+
+    /** The view as it is now, for {@link #setCamera} on the next map of this village; null when there was none yet. */
+    @Nullable
+    Camera camera() {
+        if (!blocksChecked) return wantCamera;
+        updateView();
+        return new Camera(yaw, pitch, zoom, panX / viewScale, panY / viewScale, cut, caveOpened);
+    }
+
+    void setCamera(@Nullable Camera camera) {
+        wantCamera = camera;
+    }
+
     /** The picked blueprint (null: none). Keeps the ghost's spot when another file is picked. */
     void setBlueprint(@Nullable Blueprint blueprint, @Nullable BlueprintPreviewView.Prepared prepared) {
         if (blueprint == source) return;
         source = blueprint;
         blueprintName = blueprint == null ? null : blueprint.name();
         freshSource = true;
+        lift = 0;
+        // Not put there yet (the land is still being read): another building goes to the middle of that spot, not to its corner.
+        if (wantOrigin != null) {
+            wantColumn = wantMiddle == null ? null : new int[] {wantMiddle.getX(), wantMiddle.getZ()};
+            wantOrigin = null;
+        }
         ghost.setSource(blueprint, prepared);
         if (blueprint == null) {
             placement = null;
@@ -174,15 +226,30 @@ final class VillageModelView {
         }
     }
 
-    /** Picks up a finished Turn or Mirror and puts the first ghost down once the land is read. */
+    /** Also while the desk shows another side of the building, so the spot is looked at there too and Build works. */
     void tick() {
         ClientLevel world = Minecraft.getInstance().level;
-        if (world != null) ground.step(world);
+        if (world != null && !terrain.ready()) {
+            terrain.step(world);
+            if (terrain.ready()) viewDirty = true;
+        }
+        moveGhost();
+        if (!terrain.ready()) return;
+        if (sites != ConstructionSiteOutline.sites()) buildOrders();
+        if (placementDirty) rebuildPlacement();
+    }
+
+    /** Picks up a finished Turn or Mirror, and puts the ghost where it is wanted once the land is read. */
+    private void moveGhost() {
+        ClientLevel world = Minecraft.getInstance().level;
+        // Counted to the end: what goes under it is drawn now.
+        if (world != null && ground.step(world)) placementDirty = true;
         boolean changed = ghost.poll();
         if (wantColumn != null) {
             if (ghost.shape() == null || ghost.busy() || !terrain.ready()) return;
             placeAt(wantColumn[0], wantColumn[1]);
             wantColumn = null;
+            picked = true;
             freshSource = false;
             return;
         }
@@ -193,18 +260,12 @@ final class VillageModelView {
             ghostZ = wantOrigin.getZ() + shape.sizeZ() / 2;
             baseY = wantOrigin.getY();
             wantOrigin = null;
-            placed = true;
+            placed = picked = true;
             freshSource = false;
             placementDirty = true;
             return;
         }
-        if (!placed) {
-            if (terrain.ready() && ghost.shape() != null) {
-                placeAt(defaultColumnX(), defaultColumnZ());
-                freshSource = false;
-            }
-            return;
-        }
+        if (!placed) return;
         if (changed && ghost.shape() != null) {
             // A Turn keeps centre and height; a new blueprint gets a fresh height for its footprint.
             if (freshSource) {
@@ -226,8 +287,70 @@ final class VillageModelView {
 
     void raise(int dy) {
         if (!placed) return;
+        lift += dy;
         baseY += dy;
         placementDirty = true;
+    }
+
+    /** How far the player moved it up from where the ground puts it; below 0: down. */
+    int lift() {
+        return lift;
+    }
+
+    /** The player chose where it stands. */
+    boolean picked() {
+        return picked;
+    }
+
+    /** Until a spot is picked, the building stands on the land under the mouse, and nowhere while the mouse is off it. */
+    void hover(double mouseX, double mouseY) {
+        if (picked || pickMode || dragButton >= 0 || wantColumn != null || wantOrigin != null || ghost.shape() == null
+                || ghost.busy()) return;
+        int[] column = columnAt(mouseX, mouseY);
+        if (column == null) {
+            if (placed) placementDirty = true;
+            placed = false;
+            return;
+        }
+        if (placed && !freshSource && column[0] == ghostX && column[1] == ghostZ) return;
+        placeAt(column[0], column[1]);
+        freshSource = false;
+    }
+
+    /** The column the picked spot is around, for another building to take over; null when no spot is picked. */
+    @Nullable
+    BlockPos middle() {
+        if (wantColumn != null) return new BlockPos(wantColumn[0], 0, wantColumn[1]);
+        if (wantOrigin != null) return wantMiddle;
+        return picked ? new BlockPos(ghostX, 0, ghostZ) : null;
+    }
+
+    /** The column a building with its lowest corner at {@code origin} stands around. */
+    static BlockPos middle(BlockPos origin, Blueprint straight, Rotation rotation) {
+        int sizeX = sideways(rotation) ? straight.sizeZ() : straight.sizeX(), sizeZ = sideways(rotation) ? straight.sizeX() : straight.sizeZ();
+        return new BlockPos(origin.getX() + sizeX / 2, 0, origin.getZ() + sizeZ / 2);
+    }
+
+    /**
+     * An arrow key: one block to the {@code right} (-1: left) or {@code away} (-1: nearer) as the map is turned now;
+     * {@code far}: by the building's own length, so the next one stands right beside it.
+     */
+    void nudge(int right, int away, boolean far) {
+        BlueprintGhost.Shape shape = ghost.shape();
+        if (!placed || shape == null || ghost.busy() || !terrain.ready() || wantOrigin != null || wantColumn != null) return;
+        int[] way = way(yaw, right, away);
+        int x = ghostX + way[0] * (far ? shape.sizeX() : 1), z = ghostZ + way[1] * (far ? shape.sizeZ() : 1);
+        if (!terrain.inArea(x, z)) return;
+        placeAt(x, z);
+        picked = true;
+        freshSource = false;
+    }
+
+    /** The step in x and z that goes most to the right or away on a map turned by {@code yaw}: every arrow its own. */
+    static int[] way(double yaw, int right, int away) {
+        double quarter = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);
+        int cos = (int) Math.round(Math.cos(quarter)), sin = (int) Math.round(Math.sin(quarter));
+        return new int[] {right * cos + away * sin, right * sin - away * cos};
     }
 
     boolean ready() {
@@ -314,7 +437,7 @@ final class VillageModelView {
 
     /** "Top", or the highest height shown. */
     String layerLabel() {
-        return cut == NO_CUT ? "Top" : "Y" + cut;
+        return cut == NO_CUT ? BuilderWords.topLabel() : "Y" + cut;
     }
 
     /** The highest Y level shown while the top is cut off. */
@@ -329,12 +452,17 @@ final class VillageModelView {
     /** A status line about the Layers, or null. */
     @Nullable
     String layerNote() {
-        if (cut != appliedCut) return "Drawing the layer...";
+        if (cut != appliedCut) return BuilderWords.drawingLayer();
         if (blocks != null && blocks.shown() && !blocks.ready()) {
-            return String.format(java.util.Locale.ROOT, "Drawing the layer... %d%%", (int) (blocks.progress() * 100));
+            return Tr.s("screen.dynamicvillages.builder_desk.drawing_layer_percent", "Drawing the layer... %s%%", (int) (blocks.progress() * 100));
         }
-        if (pendingTerrain != null) return "Drawing the layer...";
+        if (pendingTerrain != null) return BuilderWords.drawingLayer();
         return null;
+    }
+
+    /** The map's outermost pieces are left out: the rest took all the memory it may have. */
+    boolean cutShort() {
+        return blocks != null && blocks.ready() && blocks.cutShort();
     }
 
     /** Map pieces left blank because the client does not hold their chunks (0 when none). */
@@ -360,9 +488,10 @@ final class VillageModelView {
         return ground;
     }
 
-    /** Where the ghost is now, for the details strip and (round 4) the Build button. */
+    /** Where the player put the building, for the Build button; null until a spot is picked, and while it is still being moved or turned. */
     @Nullable BlueprintPlacement placement() {
-        return placement;
+        return picked && !placementDirty && !freshSource && !ghost.busy() && wantOrigin == null && wantColumn == null
+                ? placement : null;
     }
 
     /** The direction the blueprint's north side faces after Turn and Mirror. */
@@ -379,25 +508,28 @@ final class VillageModelView {
     }
 
     /**
-     * Puts the ghost at an exact spot (its lowest corner), turned and mirrored as given, once
-     * the turned shape and the land are ready: the spot a Builder's plan confirmed in the
-     * world. {@code origin} null keeps the turn and places it as usual.
+     * Turns the ghost and puts it, once the turned shape and the land are ready, at the exact spot kept (one a
+     * Builder's plan confirmed in the world, or where it stood before) or, for another building than the one that
+     * stood there, around the same column. With neither the spot is still to be picked.
      */
-    void setPlacement(@Nullable BlockPos origin, Rotation rotation, Mirror mirror) {
-        ghost.setTransform(rotation, mirror);
-        wantOrigin = origin;
-        wantColumn = null;
+    void setPlacement(DeskMemory.Kept kept) {
+        ghost.setTransform(kept.rotation(), kept.mirror());
+        lift = kept.lift();
+        wantOrigin = kept.origin();
+        wantMiddle = kept.middle();
+        wantColumn = kept.origin() != null || kept.middle() == null ? null
+                : new int[] {kept.middle().getX(), kept.middle().getZ()};
     }
 
     /**
      * The spot for a later {@link #setPlacement}, with the turn and flip the ghost has now: its lowest corner, or
-     * where that is to go once the land is read. Null while it stands nowhere.
+     * where that is to go once the land is read. Null while no spot is picked.
      */
     @Nullable
     BlockPos spot() {
         if (wantOrigin != null) return wantOrigin;
         BlueprintGhost.Shape shape = ghost.shape();
-        if (!placed || shape == null || freshSource || wantColumn != null) return null;
+        if (!picked || shape == null || freshSource || wantColumn != null) return null;
         // A turn still being worked out keeps the centre; its sides are the old shape's, swapped.
         boolean swapped = sideways(shape.rotation()) != sideways(ghost.rotation());
         int sizeX = swapped ? shape.sizeZ() : shape.sizeX(), sizeZ = swapped ? shape.sizeX() : shape.sizeZ();
@@ -502,29 +634,13 @@ final class VillageModelView {
         copyFaces = copyLines = null;
     }
 
-    private int defaultColumnX() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null && insideBorder(minecraft.player.getBlockX(), minecraft.player.getBlockZ())) {
-            return minecraft.player.getBlockX();
-        }
-        return (border[0] + border[2]) / 2;
-    }
-
-    private int defaultColumnZ() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null && insideBorder(minecraft.player.getBlockX(), minecraft.player.getBlockZ())) {
-            return minecraft.player.getBlockZ();
-        }
-        return (border[1] + border[3]) / 2;
-    }
-
     private boolean insideBorder(int x, int z) {
         return x >= border[0] && x <= border[2] && z >= border[1] && z <= border[3];
     }
 
     /**
      * Centres the footprint on this column, standing on the middle height of the land under it
-     * (a copied building with its floor level with that land).
+     * (a copied building with its floor level with that land), as far up or down as the player had it.
      */
     private void placeAt(int x, int z) {
         BlueprintGhost.Shape shape = ghost.shape();
@@ -547,7 +663,7 @@ final class VillageModelView {
             baseY = tops[n / 2];
         }
         // A copied building: its floor takes the top ground block's place, the door at walking height.
-        baseY -= shape.floorSink();
+        baseY += lift - shape.floorSink();
         placed = true;
         placementDirty = true;
     }
@@ -567,7 +683,7 @@ final class VillageModelView {
             check = null;
             placement = null;
             groundShape = null;
-            ground.start(null, BlockPos.ZERO);
+            ground.start(null, BlockPos.ZERO, buildings);
             closePlacementBuffers();
             return;
         }
@@ -575,7 +691,7 @@ final class VillageModelView {
         if (shape != groundShape || !origin.equals(groundAt)) {
             groundShape = shape;
             groundAt = origin;
-            ground.start(shape.blueprint(), origin);
+            ground.start(shape.blueprint(), origin, buildings);
         }
         BuildOrderPayloads.SiteRow order = ConstructionSiteOutline.overlapping(origin, shape.sizeX(), shape.sizeY(), shape.sizeZ());
         ClientLevel world = Minecraft.getInstance().level;
@@ -589,8 +705,8 @@ final class VillageModelView {
             if (row.shellMax().getX() >= ox && row.shellMin().getX() < ox + sx
                     && row.shellMax().getZ() >= oz && row.shellMin().getZ() < oz + sz) near.add(row);
         }
-        boolean inside = true, path = false;
-        String clash = null;
+        boolean inside = true, path = false, valid;
+        BuilderDeskMenu.BuildingRow clash = null;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
             BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             float cx = (float) terrain.centerX(), cy = (float) terrain.centerY(), cz = (float) terrain.centerZ();
@@ -611,7 +727,7 @@ final class VillageModelView {
                                         || wz < row.shellMin().getZ() || wz > row.shellMax().getZ()) continue;
                                 int lo = Math.max(y0, row.shellMin().getY()), hi = Math.min(y1, row.shellMax().getY());
                                 if (lo > hi) continue;
-                                if (clash == null) clash = row.name();
+                                if (clash == null) clash = row;
                                 redLo = Math.min(redLo, lo);
                                 redHi = Math.max(redHi, hi);
                             }
@@ -634,9 +750,11 @@ final class VillageModelView {
             for (BuildOrderPayloads.SiteRow site : shownSites) {
                 overlapBox(faces, origin, sx, shape.sizeY(), sz, site, cx, cy, cz, CLASH_FILL);
             }
+            valid = inside && clash == null && order == null && inWorld;
+            Foundation under = ground.foundation();
+            if (valid && under != null) foundation(faces, under, ox - cx, oy - cy, oz - cz);
             placeFaces = upload(placeFaces, faces, VertexBuffer.Usage.DYNAMIC);
         }
-        boolean valid = inside && clash == null && order == null && inWorld;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
             BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
                     DefaultVertexFormat.POSITION_COLOR);
@@ -646,10 +764,10 @@ final class VillageModelView {
             placeLines = upload(placeLines, lines, VertexBuffer.Usage.DYNAMIC);
         }
         check = new Check(inside, clash, order == null ? null : order.name(), inWorld, path);
-        String reason = !inside ? "Part of it is outside the village border"
-                : clash != null ? "It clashes with " + clash
-                : order != null ? "It overlaps an order: " + order.name()
-                : inWorld ? null : "It sticks out of the world: too high or too low";
+        String reason = !inside ? BuilderWords.outside()
+                : clash != null ? BuilderWords.clash(clash)
+                : order != null ? BuilderWords.overlap(order.name())
+                : inWorld ? null : BuilderWords.outOfWorld();
         placement = new BlueprintPlacement(blueprintName, origin, shape.rotation(), shape.mirror(), valid, reason);
     }
 
@@ -768,6 +886,36 @@ final class VillageModelView {
         quad(out, x1, z0, x1, z1, y0, y1, end);
     }
 
+    /** What goes under a building whose lowest corner is drawn at {@code x, y, z}: only the sides that show, a hair outside the blocks. */
+    static void foundation(VertexConsumer out, Foundation under, float x, float y, float z) {
+        int side = VillageTerrainMesh.shade(FOUNDATION_FILL, 0.8), end = VillageTerrainMesh.shade(FOUNDATION_FILL, 0.65);
+        for (int cz = 0; cz < under.sizeZ(); cz++) {
+            for (int cx = 0; cx < under.sizeX(); cx++) {
+                int low = under.bottom(cx, cz), high = under.top(cx, cz);
+                if (low >= high) continue;
+                for (Direction way : Direction.Plane.HORIZONTAL) {
+                    int nx = cx + way.getStepX(), nz = cz + way.getStepZ();
+                    boolean outside = nx < 0 || nz < 0 || nx >= under.sizeX() || nz >= under.sizeZ();
+                    // The column beside it hides the rows it has too.
+                    int nextLow = outside ? high : Math.min(high, Math.max(low, under.bottom(nx, nz)));
+                    int nextHigh = outside ? high : Math.max(nextLow, Math.min(high, under.top(nx, nz)));
+                    if (low < nextLow) side(out, x + cx, y, z + cz, low, nextLow, way, way.getAxis() == Direction.Axis.Z ? side : end);
+                    if (nextHigh < high) side(out, x + cx, y, z + cz, nextHigh, high, way, way.getAxis() == Direction.Axis.Z ? side : end);
+                }
+            }
+        }
+    }
+
+    private static void side(VertexConsumer out, float x, float y, float z, int low, int high, Direction way, int color) {
+        float past = 0.01F;
+        switch (way) {
+            case NORTH -> quad(out, x, z - past, x + 1, z - past, y + low, y + high, color);
+            case SOUTH -> quad(out, x, z + 1 + past, x + 1, z + 1 + past, y + low, y + high, color);
+            case WEST -> quad(out, x - past, z, x - past, z + 1, y + low, y + high, color);
+            default -> quad(out, x + 1 + past, z, x + 1 + past, z + 1, y + low, y + high, color);
+        }
+    }
+
     private static void quad(VertexConsumer out, float ax, float az, float bx, float bz, float y0, float y1,
                              int color) {
         out.addVertex(ax, y0, az).setColor(color);
@@ -827,6 +975,72 @@ final class VillageModelView {
         viewDirty = true;
     }
 
+    /** The view goes to this place as soon as the land is read, turned as it is, and the place is outlined. */
+    void lookAt(Look place) {
+        lookedAt = place;
+        goThere = lookDirty = true;
+    }
+
+    /** The place in the middle of the view, and near enough to know it. */
+    private void moveThere() {
+        goThere = false;
+        Look place = lookedAt;
+        if (place == null) return;
+        // Hidden by the Layers altogether: they go back to the top.
+        if (cut != NO_CUT && place.min().getY() > cut) setCut(NO_CUT);
+        viewDirty = true;
+        updateView();
+        double wide = Math.hypot(place.sizeX(), place.sizeZ()), tall = wide * sinPitch + place.sizeY() * cosPitch;
+        zoom = Mth.clamp(LOOK_FILLS * Math.min((viewRight - viewLeft) / Math.max(LOOK_LEAST, wide),
+                (viewBottom - viewTop) / Math.max(LOOK_LEAST, tall)) / fitScale(), MIN_ZOOM, MAX_ZOOM);
+        viewScale = fitScale() * zoom;
+        double[] pan = panTo(place.min().getX() + place.sizeX() / 2.0 - terrain.centerX(), place.min().getY() + place.sizeY() / 2.0 - terrain.centerY(),
+                place.min().getZ() + place.sizeZ() / 2.0 - terrain.centerZ(), yaw, pitch);
+        panX = pan[0] * viewScale;
+        panY = pan[1] * viewScale;
+        viewDirty = true;
+    }
+
+    /** How far to move the land, in blocks, so that this point of it (from its middle) comes to the view's middle. */
+    static double[] panTo(double x, double y, double z, double yaw, double pitch) {
+        double cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+        return new double[] {-(x * cy + z * sy), -(-x * sy * sp - y * cp + z * cy * sp)};
+    }
+
+    private void rebuildLook() {
+        lookDirty = false;
+        closeLook();
+        Look place = lookedAt;
+        if (place == null) return;
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
+            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+            // A little bigger than an ordered building's own box, so both don't flicker through each other.
+            float x = (float) (place.min().getX() - terrain.centerX()) - 0.1F, y = (float) (place.min().getY() - terrain.centerY()) - 0.1F,
+                    z = (float) (place.min().getZ() - terrain.centerZ()) - 0.1F;
+            outline(lines, x, y, z, x + place.sizeX() + 0.2F, y + place.sizeY() + 0.2F, z + place.sizeZ() + 0.2F, LOOK_LINE);
+            lookLines = upload(lookLines, lines, VertexBuffer.Usage.DYNAMIC);
+        }
+    }
+
+    private void closeLook() {
+        if (lookLines != null) lookLines.close();
+        lookLines = null;
+    }
+
+    /** The land is read: the view as it was left. */
+    private void look(Camera camera) {
+        yaw = camera.yaw();
+        pitch = camera.pitch();
+        zoom = camera.zoom();
+        viewDirty = true;
+        updateView();
+        panX = camera.alongX() * viewScale;
+        panY = camera.alongY() * viewScale;
+        viewDirty = true;
+        cut = camera.cut() < surfaceTop ? camera.cut() : NO_CUT;
+        caveOpened = camera.cave() && cut != NO_CUT;
+    }
+
     /** Left drag turns (a still left click places); right or middle drag pans. */
     boolean beginDrag(double mouseX, double mouseY, int button) {
         if (button > 2 || !terrain.ready() || !contains(mouseX, mouseY)) return false;
@@ -856,13 +1070,20 @@ final class VillageModelView {
         dragButton = -1;
         if (button == 0 && dragged < CLICK_SLOP && Math.abs(mouseX - pressX) + Math.abs(mouseY - pressY) < CLICK_SLOP) {
             int[] column = pick(mouseX, mouseY);
+            if (lookedAt != null) {
+                lookedAt = null;
+                lookDirty = true;
+            }
             if (column != null && pickMode) {
                 pendingPick = new int[] {column[0], terrain.topAt(column[0], column[1]) - 1, column[1]};
-            } else if (column != null && wantColumn != null) {
-                // A dropped file still being read goes where this click was.
-                wantColumn = column;
-            } else if (column != null) {
+            } else if (column != null && (wantColumn != null || source != null && (ghost.shape() == null || ghost.busy()))) {
+                // A dropped file still being read, or a building still being turned, goes where this click was.
+                placeOnColumn(column[0], column[1]);
+            } else if (column != null && ghost.shape() != null) {
                 placeAt(column[0], column[1]);
+                wantOrigin = null;
+                picked = true;
+                freshSource = false;
             }
         }
         return true;
@@ -880,10 +1101,10 @@ final class VillageModelView {
         double px = turnPivot[0], py = turnPivot[1], pz = turnPivot[2];
         yaw += dYaw;
         pitch = Mth.clamp(pitch + dPitch, MIN_PITCH, MAX_PITCH);
-        double cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
         // Pan so that point lands on the view's centre again (the same projection as renderLabels).
-        panX = -(px * cy + pz * sy) * viewScale;
-        panY = -(-px * sy * sp - py * cp + pz * cy * sp) * viewScale;
+        double[] pan = panTo(px, py, pz, yaw, pitch);
+        panX = pan[0] * viewScale;
+        panY = pan[1] * viewScale;
         viewDirty = true;
     }
 
@@ -1000,13 +1221,20 @@ final class VillageModelView {
         if (!blocksChecked) {
             blocksChecked = true;
             surfaceTop = terrain.maxHeight() + 1;
-            int cave = caveCut();
-            if (cave != NO_CUT) {
-                cut = cave;
-                caveOpened = true;
+            if (wantCamera != null) {
+                look(wantCamera);
+            } else {
+                int cave = caveCut();
+                if (cave != NO_CUT) {
+                    cut = cave;
+                    caveOpened = true;
+                }
             }
+            // Before the blocks are drawn: it may take the cut away.
+            if (goThere) moveThere();
             if (VillageBlockMesh.fits(terrain)) blocks = new VillageBlockMesh(terrain, buildings, cut);
         }
+        if (goThere) moveThere();
         if (cut != appliedCut && System.currentTimeMillis() - cutChangedAt >= CUT_DELAY_MS) applyCut();
         if (pendingTerrain != null) {
             pendingTerrain.step(world);
@@ -1023,6 +1251,7 @@ final class VillageModelView {
         ghost.prepareGpu(minecraft, world);
         if (placementDirty) rebuildPlacement();
         if (copyDirty) rebuildCopyBox();
+        if (lookDirty) rebuildLook();
         updateView();
 
         // The frame above must be drawn before the model, which goes straight to the GPU.
@@ -1085,6 +1314,7 @@ final class VillageModelView {
         }
         if (appliedCut == NO_CUT) drawBuffer(shellLines, modelView, projection);
         drawBuffer(orderLines, modelView, projection);
+        drawBuffer(lookLines, modelView, projection);
         drawBuffer(copyFaces, modelView, projection);
         drawBuffer(copyLines, modelView, projection);
         RenderSystem.depthMask(true);
@@ -1100,11 +1330,17 @@ final class VillageModelView {
         updateView();
         for (BuilderDeskMenu.BuildingRow row : buildings) {
             BlockPos min = row.shellMin(), max = row.shellMax();
-            label(graphics, font, row.name(), min, max.getX() - min.getX() + 1, max.getY() - min.getY() + 1,
-                    max.getZ() - min.getZ() + 1, StorageUi.TEXT);
+            int sizeX = max.getX() - min.getX() + 1, sizeZ = max.getZ() - min.getZ() + 1;
+            // The name of what is looked at takes the place of the names in it.
+            if (lookedAt != null && lookedAt.holds(min, sizeX, sizeZ)) continue;
+            label(graphics, font, row.name(), min, sizeX, max.getY() - min.getY() + 1, sizeZ, StorageUi.TEXT);
         }
         for (BuildOrderPayloads.SiteRow site : shownSites) {
+            if (lookedAt != null && lookedAt.holds(site.origin(), site.sizeX(), site.sizeZ())) continue;
             label(graphics, font, site.name(), site.origin(), site.sizeX(), site.sizeY(), site.sizeZ(), ORDER_NAME);
+        }
+        if (lookedAt != null) {
+            label(graphics, font, lookedAt.name(), lookedAt.min(), lookedAt.sizeX(), lookedAt.sizeY(), lookedAt.sizeZ(), LOOK_LINE);
         }
     }
 
@@ -1138,7 +1374,9 @@ final class VillageModelView {
         sites = null;
         closePlacementBuffers();
         closeCopyBuffers();
+        closeLook();
         // A later render (the view shown again) uploads the copy box anew.
         copyDirty = copyMin != null;
+        lookDirty = lookedAt != null;
     }
 }

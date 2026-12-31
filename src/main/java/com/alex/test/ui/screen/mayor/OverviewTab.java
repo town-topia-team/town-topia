@@ -250,11 +250,25 @@ final class OverviewTab extends MayorPart {
 
     /** The village's first Village Board, free. */
     private boolean boardOffered() {
-        return belongsHere() && menu.boardWaiting();
+        return boardOffered(menu);
     }
 
-    private boolean belongsHere() {
-        if (menu.byBook()) return false;
+    /** Also asked by the shop, whose waiting tokens come with the people on that board. */
+    static boolean boardOffered(com.alex.test.ui.MayorStatsMenu menu) {
+        return belongsHere(menu) && menu.boardWaiting();
+    }
+
+    static void takeBoard(com.alex.test.ui.MayorStatsMenu menu) {
+        PacketDistributor.sendToServer(new MayorBookPayloads.Take(menu.mayorId(), true));
+        // Without room for it the Mayor keeps it and says so: the button stays.
+        var player = net.minecraft.client.Minecraft.getInstance().player;
+        if (player != null && player.getInventory().getFreeSlot() >= 0) menu.markBoardAsked();
+    }
+
+    private boolean belongsHere() { return belongsHere(menu); }
+
+    private static boolean belongsHere(com.alex.test.ui.MayorStatsMenu menu) {
+        if (menu.remote()) return false;
         ClaimRank rank = MayorStatsScreen.myRank(menu);
         return rank == ClaimRank.OWNER || rank == ClaimRank.OFFICER || rank == ClaimRank.FRIEND;
     }
@@ -276,10 +290,7 @@ final class OverviewTab extends MayorPart {
                 Tr.s("screen.dynamicvillages.mayor.overview.take_board", "Take the Village Board"),
                 Tr.s("screen.dynamicvillages.mayor.overview.take_board.about", "Letters from newcomers"),
                 Tr.s("screen.dynamicvillages.mayor.overview.tip.take_board",
-                        "Free, once for each village.\nPeople who want to live here\nhang their letters on it.\nMore can be crafted."), () -> {
-                    PacketDistributor.sendToServer(new MayorBookPayloads.Take(menu.mayorId(), true));
-                    menu.markBoardAsked();
-                });
+                        "Free, once for each village.\nPeople who want to live here\nhang their letters on it.\nMore can be crafted."), () -> takeBoard(menu));
     }
 
     private void gift(GuiGraphics graphics, Box box, int mouseX, int mouseY, boolean glows, ItemStack icon, String label,

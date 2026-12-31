@@ -1,9 +1,11 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.client.ConstructionSiteOutline;
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
+import com.alex.test.village.villagers.builder.blueprint.Foundation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -12,7 +14,6 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ClipContext;
@@ -22,7 +23,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-
 import org.joml.Matrix4f;
 
 import javax.annotation.Nullable;
@@ -42,7 +42,8 @@ import java.util.List;
  * <p>Checks, like the desk: every column inside the village border, no registered
  * building and no ordered one in the way (red, and the spot can't be confirmed). Ordered
  * buildings near it show as amber boxes. Blocks the Builder has to clear away are found a
- * slice per tick ({@link GroundScan}) and shown as red boxes; they don't stop a confirm.
+ * slice per tick ({@link GroundScan}) and shown as red boxes; they don't stop a confirm. What goes
+ * under it on a slope is found there too and shown in grey.
  */
 final class PlanWorldGhost {
     /** How far away the loose ghost follows the look, in blocks. */
@@ -57,7 +58,7 @@ final class PlanWorldGhost {
     private static final int GOOD_LINE = 0xFF7FE08A, BAD_LINE = 0xFFFF6A5E, ORDER_LINE = 0xFFF0A020;
 
 
-    private final BuilderPlanClient.Carried carried;
+    private BuilderPlanClient.Carried carried;
     private final BlueprintGhost ghost = new BlueprintGhost();
 
     // Where it stands: the footprint's middle column and the height of its lowest layer.
@@ -69,10 +70,12 @@ final class PlanWorldGhost {
     @Nullable private BlockPos wantOrigin;
     @Nullable private BlockPos origin;
     private boolean dirty;
+    /** "Place another" in the question; stays ticked for the plan's next house. */
+    boolean another;
 
     // What the checks found.
     private boolean inside = true, inWorld = true;
-    @Nullable private String clashName;
+    @Nullable private BuilderDeskMenu.BuildingRow clash;
     /** An ordered building whose box meets this one's, and the list of orders that was looked at. */
     @Nullable private BuildOrderPayloads.SiteRow order;
     private List<BuildOrderPayloads.SiteRow> sites = List.of();
@@ -111,6 +114,12 @@ final class PlanWorldGhost {
         return carried;
     }
 
+    /** The village got a building or lost one, or its border moved: the spot is looked at again. */
+    void villageChanged(BuilderPlanClient.Carried now) {
+        carried = now;
+        dirty = true;
+    }
+
     String name() {
         return carried.blueprint().name();
     }
@@ -136,16 +145,16 @@ final class PlanWorldGhost {
     }
 
     boolean valid() {
-        return placed() && inside && clashName == null && order == null && inWorld;
+        return placed() && inside && clash == null && order == null && inWorld;
     }
 
     /** Why it can't go here, or null when it can. */
     @Nullable String reason() {
-        if (!placed()) return "Look at the ground where it should go";
-        if (!inside) return "Part of it is outside the village border";
-        if (clashName != null) return "It clashes with " + clashName;
-        if (order != null) return "It overlaps an order: " + order.name();
-        if (!inWorld) return "It sticks out of the world: too high or too low";
+        if (!placed()) return Tr.s("screen.dynamicvillages.builder_desk.look_where", "Look at the ground where it should go");
+        if (!inside) return BuilderWords.outside();
+        if (clash != null) return BuilderWords.clash(clash);
+        if (order != null) return BuilderWords.overlap(order.name());
+        if (!inWorld) return BuilderWords.outOfWorld();
         return null;
     }
 
@@ -174,6 +183,14 @@ final class PlanWorldGhost {
         if (!placed()) return;
         pinned = !pinned;
         if (!pinned) lift = 0;
+    }
+
+    /** The house is ordered here and one more is to be placed: it follows the look again, turned as it is. */
+    void next(BuilderPlanClient.Carried now) {
+        carried = now;
+        pinned = false;
+        lift = 0;
+        dirty = true;
     }
 
     void turn(boolean back) {
@@ -239,7 +256,7 @@ final class PlanWorldGhost {
         if (dirty && origin != null) {
             dirty = false;
             recheck = true;
-            ground.start(shape.blueprint(), origin);
+            ground.start(shape.blueprint(), origin, carried.buildings());
         }
         if (origin != null && (recheck || sites != ConstructionSiteOutline.sites())) {
             // It moved, or an order came or went.
@@ -288,7 +305,7 @@ final class PlanWorldGhost {
                     && row.shellMax().getZ() >= oz && row.shellMin().getZ() < oz + sz) near.add(row);
         }
         inside = true;
-        clashName = null;
+        clash = null;
         redColumns.clear();
         for (int z = 0; z < sz; z++) {
             for (int x = 0; x < sx; x++) {
@@ -306,7 +323,7 @@ final class PlanWorldGhost {
                             || wz < row.shellMin().getZ() || wz > row.shellMax().getZ()) continue;
                     int lo = Math.max(y0, row.shellMin().getY()), hi = Math.min(y1, row.shellMax().getY());
                     if (lo > hi) continue;
-                    if (clashName == null) clashName = row.name();
+                    if (clash == null) clash = row;
                     if (redColumns.size() < MAX_RED) redColumns.add(new int[] {x, lo - oy, z, hi - oy});
                 }
             }
@@ -358,6 +375,7 @@ final class PlanWorldGhost {
         if (shape.prepared().capped()) {
             // Too big even here: column boxes (and no layers).
             blocksBaked = true;
+            layer = -1;
             boxes = BlueprintGhost.buildBoxes(shape, BlueprintGhost.BOX_COLOR, 0);
             return;
         }
@@ -384,6 +402,8 @@ final class PlanWorldGhost {
                 VillageModelView.box(out, b[0] - 0.02F, b[1] - 0.02F, b[2] - 0.02F, b[0] + 1.02F, b[1] + 1.02F,
                         b[2] + 1.02F, RED_BLOCK);
             }
+            Foundation under = ground.foundation();
+            if (valid() && under != null) VillageModelView.foundation(out, under, 0, 0, 0);
             red = VillageModelView.upload(red, out, VertexBuffer.Usage.DYNAMIC);
         }
     }
@@ -424,10 +444,13 @@ final class PlanWorldGhost {
         return out.toIntArray();
     }
 
-    /** L: one layer at a time (starting at the bottom), or the whole blueprint again. */
-    void toggleLayers() {
+    /** One layer at a time (starting at the bottom), or the whole blueprint again. False when it is too big for that. */
+    boolean toggleLayers() {
+        BlueprintGhost.Shape shape = ghost.shape();
+        if (layer < 0 && shape != null && shape.prepared().capped()) return false;
         layer = layer < 0 ? 0 : -1;
         dropBlocks();
+        return true;
     }
 
     /** Sneak + scroll in layer view: the next layer up or down. */

@@ -49,16 +49,16 @@ public final class BuilderSettingsSchema {
                     new SettingsSchema.Section("Behaviour", List.of(
                             SettingsSchema.Row.masterToggle(
                                     WORK_ENABLED, "Working", true)
-                                    .describedAs("ON: walks around the village and checks\nthat each building still counts.\n"
-                                            + "OFF: stops checking."),
+                                    .describedAs("ON: builds your orders. In between it walks\nround and checks the village's buildings.\n"
+                                            + "OFF: does neither. Your orders wait."),
                             SettingsSchema.Row.behaviorToggle(
                                     BUILD_ENABLED, "Building Orders", true)
                                     .describedAs("ON: builds what you order on the desk,\nusing blocks from the village storage.\n"
                                             + "OFF: orders wait. It only checks buildings."),
                             SettingsSchema.Row.behaviorToggle(
                                     MAKE_MISSING, "Make Missing Blocks", true)
-                                    .describedAs("ON: crafts or cuts blocks the order\nis missing, from what is in storage.\n"
-                                            + "OFF: waits for the blocks."))),
+                                    .describedAs("ON: crafts, cuts or smelts blocks the order\nis missing, from what is in storage.\n"
+                                            + "The last 32 logs, 16 coal and 16 iron stay there.\nOFF: waits for the blocks."))),
                     new SettingsSchema.Section("Buildings", List.of(
                             SettingsSchema.Row.allowList(
                                     ALLOWED_BUILDING_TYPES, "Building types to inspect", buildingTypes())

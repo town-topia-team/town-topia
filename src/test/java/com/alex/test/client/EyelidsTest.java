@@ -42,6 +42,31 @@ class EyelidsTest {
         assertEquals(List.of(), eyes);
     }
 
+    /** The eyes are squashed about their middle; moved by {@link Eyelids#drop} their lower edge must not stir while they close. */
+    @Test
+    void aClosingEyeKeepsItsLowerEdge() {
+        float before = Float.MAX_VALUE;
+        for (int i = 100; i >= 0; i--) {
+            float height = i / 100f, middle = Eyelids.drop(height);
+            assertEquals(-0.5f, middle - height / 2, 1e-6f, "the lower edge at height " + height);
+            float upper = middle + height / 2;
+            assertTrue(upper < before, "the lid comes down at height " + height);
+            before = upper;
+        }
+    }
+
+    /** Open and wide open eyes stay where they are, at rest to the last digit: a bone at rest is drawn the fast way. */
+    @Test
+    void openAndWideEyesAreNotMoved() {
+        for (float height : new float[]{1f, 1.05f, 1.2f, 1.35f}) assertEquals(0f, Eyelids.drop(height), 0f, "height " + height);
+    }
+
+    /** A blend that overshoots must not turn the eyes upside down under the lower edge. */
+    @Test
+    void anEyeIsNeverMoreThanShut() {
+        assertEquals(Eyelids.drop(0f), Eyelids.drop(-0.1f), 0f);
+    }
+
     private static boolean eye(BufferedImage img, int iris, int white, int skin) {
         int i = img.getRGB(iris, ROW), w = img.getRGB(white, ROW), s = img.getRGB(skin, ROW);
         return far(i, s) > 60 && far(w, s) > 60 && (w >> 8 & 255) > (s >> 8 & 255);

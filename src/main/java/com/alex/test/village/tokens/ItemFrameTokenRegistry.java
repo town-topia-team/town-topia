@@ -107,6 +107,36 @@ public final class ItemFrameTokenRegistry {
         return tokenType(stack) != null;
     }
 
+    /** The token item of a kind of building; null for the Map Room while there are no Cartographers. */
+    @Nullable
+    public static Item item(TokenType type) {
+        return switch (type) {
+            case TOWN_HALL -> ModItems.TOWN_HALL.get();
+            case TWO_BED_HOUSE -> ModItems.TWO_BED_HOUSE.get();
+            case FOUR_BED_HOUSE -> ModItems.FOUR_BED_HOUSE.get();
+            case SIX_BED_HOUSE -> ModItems.SIX_BED_HOUSE.get();
+            case STORAGE -> ModItems.STORAGE_ROOM.get();
+            case GUARD_POST -> ModItems.GUARD_POST.get();
+            case KITCHEN -> ModItems.KITCHEN.get();
+            case BUTCHERY -> ModItems.BUTCHERY.get();
+            case FORGE -> ModItems.FORGE.get();
+            case MINE -> ModItems.MINE.get();
+            case RANCH -> ModItems.RANCH.get();
+            case TAVERN -> ModItems.TAVERN.get();
+            case LIBRARY -> ModItems.LIBRARY.get();
+            case SCHOOL -> ModItems.SCHOOL.get();
+            case STALL -> ModItems.STALL.get();
+            case BARRACKS -> ModItems.BARRACKS.get();
+            case ARCHERY_RANGE -> ModItems.ARCHERY_RANGE.get();
+            case WATCHTOWER -> ModItems.WATCHTOWER.get();
+            case MAGE_TOWER -> ModItems.MAGE_TOWER.get();
+            case DIG_SITE -> ModItems.DIG_SITE.get();
+            case MAP_ROOM -> CartographerSwitch.ON ? ModItems.MAP_ROOM.get() : null;
+            case INFIRMARY -> ModItems.INFIRMARY.get();
+            case GOLEM_WORKSHOP -> ModItems.GOLEM_WORKSHOP.get();
+        };
+    }
+
     /** Door-based room buildings handled by VillageManager's room scan. */
     public static boolean isBuildingToken(ItemStack stack) {
         TokenType type = tokenType(stack);

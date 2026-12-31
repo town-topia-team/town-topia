@@ -196,7 +196,7 @@ public final class StorageLimits extends SavedData {
         com.alex.test.village.log.VillageLog.record(village, level, com.alex.test.village.log.VillageLog.Kind.BUILDING,
                 Tr.c("log.dynamicvillages.storage.storage_full", "Storage is nearly full (%s%%)", used * 100 / slots),
                 Tr.c("log.dynamicvillages.storage.storage_full.detail",
-                        "Set limits on the storage Overview and place a Discard Bin in a storage room to clear out the extras."),
+                        "Set limits on the Items tab of a storage room and place a Discard Bin in a storage room to clear out the extras."),
                 rooms.getFirst().getDoorPos());
     }
 

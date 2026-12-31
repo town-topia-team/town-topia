@@ -4,9 +4,7 @@ import com.alex.test.animation.HurryGait;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillagerModel;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.MoveActivity;
 import net.minecraft.core.BlockPos;
@@ -42,11 +40,11 @@ import java.util.function.Predicate;
  * range time. A session cut short (range time over, a chat, an alarm) leaves
  * its arrows on the list, and whatever the archer does next picks them up.
  *
- * <p>The run to an arrow is a village-map walk ({@link WalkFeel#arrowMap}):
+ * <p>The run to an arrow is a village-map walk:
  * round by the streets, through gates and doors. An arrow with no map tile by
  * it, or none the walk can reach, is left at once. The last step from the map
  * tile to the arrow, under 1.8 blocks with room for the body, is steered
- * straight. With the switch off it is Minecraft's own path, as before.
+ * straight.
  */
 final class ArrowRecovery {
 
@@ -79,7 +77,7 @@ final class ArrowRecovery {
     private final List<Fired> fired = new ArrayList<>();
     @Nullable private Fired current;
     private int walkTicks;
-    /** The village-map walk to {@link #current}; null on Minecraft's path or on the last step. */
+    /** The village-map walk to {@link #current}; null on the last step. */
     @Nullable private MoveActivity move;
     @Nullable private VillagerModel moveModel;
     @Nullable private BlockPos moveTile;
@@ -140,30 +138,15 @@ final class ArrowRecovery {
     }
 
     /**
-     * Running to an arrow at a guard's pace (ArcherActivity.runSpeed). It used
-     * to be vanilla navigation's 1.0, vanilla's "normal" -- but a villager's
-     * walk is 0.5 here, and ground speed goes with the square of it, so the
-     * archer covered about 11 blocks a second on walking legs, four times a walk.
-     */
-    private static void runTo(Activity.Context ctx, double x, double y, double z) {
-        VanillaNavCount.note(VanillaNavCount.Site.ARROWS, ctx.npc());
-        ctx.npc().getNavigation().moveTo(x, y, z, ArcherActivity.runSpeed(ctx));
-    }
-
-    /**
      * Sets off for {@code arrow}: a map walk to the map tile beside it (at most
      * one block off, on a floor no higher than the arrow and within reach of
-     * it), or Minecraft's path with {@link WalkFeel#arrowMap} off.
+     * it).
      * False when the map has no such tile: the arrow is out of reach.
      */
     private boolean startWalk(Activity.Context ctx, AbstractArrow arrow, Fired f) {
         stopWalk();
         NavGraph graph = ctx.mgr().getGraph();
-        if (WalkFeel.arrowMap && (graph == null || graph.isEmpty())) return false;
-        if (!WalkFeel.arrowMap) {
-            runTo(ctx, arrow.getX(), arrow.getY(), arrow.getZ());
-            return true;
-        }
+        if (graph == null || graph.isEmpty()) return false;
         double ay = arrow.getY();
         double up = reachUp(f);
         NavNode tile = graph.nearestRoutable(arrow.blockPosition(), 1, (int) Math.ceil(up) + 1,
@@ -279,8 +262,6 @@ final class ArrowRecovery {
             }
             if (lastStep) {
                 npc.getMoveControl().setWantedPosition(at.x, npc.getY(), at.z, ArcherActivity.runSpeed(ctx));
-            } else if (move == null && npc.getNavigation().isDone()) {
-                runTo(ctx, at.x, at.y, at.z);
             }
             npc.hurry(HurryGait.RUN);
             return Activity.Status.RUNNING;

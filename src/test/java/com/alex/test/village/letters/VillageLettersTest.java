@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -213,18 +214,20 @@ class VillageLettersTest {
     }
 
     @Test
-    void threeDifferentTokensCanBePinned() {
+    void threeDifferentPostersHang() {
         VillageLetters village = new VillageLetters();
-        assertTrue(village.pin("COOK") && village.pin("GUARD"));
-        assertFalse(village.pin("COOK"), "one per job");
-        assertTrue(village.pin("MINER"));
-        assertFalse(village.pin("FARMER"), "only three");
+        assertTrue(village.pin("COOK") && village.hangPoster("GUARD"));
+        assertFalse(village.pin("COOK") || village.hangPoster("COOK") || village.pin("GUARD") || village.hangPoster("GUARD"), "one per job");
+        assertTrue(village.hangPoster("MINER"));
+        assertFalse(village.hangPoster("FARMER") || village.pin("FARMER"), "only three");
+        assertEquals(List.of("COOK", "GUARD", "MINER"), village.wanted());
+        assertTrue(village.isPaid("COOK") && !village.isPaid("GUARD"));
         village.signed.add(java.util.UUID.randomUUID());
-        assertTrue(village.unpin("COOK") && village.unpin("GUARD"));
+        assertTrue(village.takePosterDown("COOK") && village.takePosterDown("GUARD"));
         assertEquals(1, village.signed.size());
-        assertTrue(village.unpin("MINER"));
+        assertTrue(village.takePosterDown("MINER"));
         assertTrue(village.signed.isEmpty(), "nothing hangs there: nobody's name does either");
-        assertFalse(village.unpin("MINER"));
+        assertFalse(village.takePosterDown("MINER"));
     }
 
     @Test
@@ -260,5 +263,195 @@ class VillageLettersTest {
             village.met(hint, 1);
         }
         assertNull(village.nextToMeet(everything(), List.of()));
+    }
+
+    @Test
+    void aJobIsNewToAPlayerOnce() {
+        VillageLetters letters = new VillageLetters();
+        UUID one = UUID.randomUUID(), two = UUID.randomUUID();
+        letters.open(Newcomer.BARD, VillageLetters.Why.HAD);
+        assertEquals(Set.of(), letters.freshFor(one));
+        letters.open(Newcomer.DRUID, VillageLetters.Why.HAD);
+        assertEquals(Set.of(), letters.freshFor(one), "an old village whose people were not all there yet");
+        letters.open(Newcomer.MAGE, VillageLetters.Why.HAD);
+        letters.everybodyKnown();
+        assertEquals(Set.of(), letters.freshFor(one), "the last of them turned up between two looks");
+        letters = new VillageLetters();
+        letters.open(Newcomer.BARD, VillageLetters.Why.HAD);
+        letters.everybodyKnown();
+        assertFalse(letters.hasLooked(one));
+        assertEquals(Set.of(), letters.freshFor(one), "the first look tells nothing");
+        assertTrue(letters.hasLooked(one));
+        letters.open(Newcomer.MAGE, VillageLetters.Why.PAID);
+        assertEquals(Set.of(Newcomer.MAGE), letters.freshFor(one));
+        assertEquals(Set.of(Newcomer.MAGE), letters.freshFor(one), "until the window has shown it");
+        assertFalse(letters.sawOpen(one, Newcomer.CLERIC), "not open");
+        assertFalse(letters.sawOpen(two, Newcomer.MAGE), "never looked");
+        assertTrue(letters.sawOpen(one, Newcomer.MAGE));
+        assertEquals(Set.of(), letters.freshFor(one));
+        assertEquals(Set.of(), letters.freshFor(two));
+    }
+
+    @Test
+    void aBannerPerPathOnce() {
+        VillageLetters letters = new VillageLetters();
+        letters.open(Newcomer.RANCHER, VillageLetters.Why.MET);
+        letters.open(Newcomer.BUTCHER, VillageLetters.Why.PAID);
+        assertFalse(letters.takeBanner(BoardPath.LAND));
+        assertFalse(letters.hasBanner(BoardPath.LAND));
+        letters.open(Newcomer.DRUID, VillageLetters.Why.HAD);
+        assertTrue(letters.takeBanner(BoardPath.LAND));
+        assertTrue(letters.hasBanner(BoardPath.LAND));
+        assertFalse(letters.takeBanner(BoardPath.LAND), "one for the village");
+        assertFalse(letters.takeBanner(BoardPath.CRAFT));
+    }
+
+    // --- buildings that come with people ----------------------------------------------------------------------------
+
+    @Test
+    void elevenBuildingsComeWithSomebody() {
+        Set<String> brought = new HashSet<>();
+        for (Newcomer who : Newcomer.values()) {
+            if (who.brings() == null) continue;
+            assertTrue(brought.add(who.brings()), who.brings() + " comes with two people");
+            assertSame(who, Newcomer.bringing(who.brings()));
+            // The first thing they ask for, so the wish and the shop name the same building.
+            assertEquals(who.brings(), who.wishes().getFirst().what());
+        }
+        assertEquals(11, brought.size());
+        assertNull(Newcomer.BARD.brings(), "the Tavern is on sale from the start");
+        assertNull(Newcomer.DRUID.brings());
+        for (String always : List.of("TAVERN", "KITCHEN", "MINE", "STORAGE", "TWO_BED_HOUSE", "GUARD_POST")) assertNull(Newcomer.bringing(always));
+        assertEquals("Osric", Newcomer.BLACKSMITH.callName());
+        assertEquals("Edda", Newcomer.TEACHER.callName());
+        assertEquals("Aldous", Newcomer.CLERIC.callName());
+        assertEquals("Rook", Newcomer.CAPTAIN.callName());
+    }
+
+    @Test
+    void aNewVillageSellsNoneOfThemUntilSomebodyWrites() {
+        VillageLetters letters = new VillageLetters();
+        for (Newcomer who : Newcomer.values()) assertEquals(who.brings() == null, letters.sells(who), who.name());
+        Newcomer writer = letters.morning(1, EMPTY, Set.of());
+        assertTrue(letters.sells(writer));
+        assertTrue(letters.hang(Newcomer.MAGE));
+        assertTrue(letters.sells(Newcomer.MAGE));
+        assertFalse(letters.sells(Newcomer.SCULPTOR));
+    }
+
+    @Test
+    void anInvitationTakenBackKeepsTheBuildingOnSale() {
+        VillageLetters letters = new VillageLetters();
+        assertTrue(letters.invite(Newcomer.ENCHANTER, EMPTY, false));
+        assertTrue(letters.cancel(Newcomer.ENCHANTER));
+        assertTrue(letters.sells(Newcomer.ENCHANTER));
+        letters.invite(Newcomer.CAPTAIN, EMPTY, false);
+        letters.lostOnTheWay(Newcomer.CAPTAIN, 3);
+        assertTrue(letters.sells(Newcomer.CAPTAIN), "and so does somebody who died on the way");
+    }
+
+    @Test
+    void payingForTheJobSellsTheBuildingToo() {
+        VillageLetters letters = new VillageLetters();
+        letters.open(Newcomer.BLACKSMITH, VillageLetters.Why.PAID);
+        assertTrue(letters.sells(Newcomer.BLACKSMITH));
+        for (Newcomer who : Newcomer.values()) letters.open(who, VillageLetters.Why.PAID);
+        assertTrue(letters.sellsEverything());
+    }
+
+    @Test
+    void aBuildingIsNewToAPlayerOnce() {
+        UUID anna = new UUID(0, 1), ben = new UUID(0, 2);
+        VillageLetters letters = new VillageLetters();
+        assertFalse(letters.sawOnSale(anna, Set.of(Newcomer.BLACKSMITH)), "nothing there yet");
+        letters.hang(Newcomer.BLACKSMITH);
+        assertEquals(Set.of(Newcomer.BLACKSMITH), letters.newOnSale(anna));
+        assertTrue(letters.sawOnSale(anna, Set.of(Newcomer.BLACKSMITH)));
+        assertFalse(letters.sawOnSale(anna, Set.of(Newcomer.BLACKSMITH)));
+        assertEquals(Set.of(), letters.newOnSale(anna));
+        assertEquals(Set.of(Newcomer.BLACKSMITH), letters.newOnSale(ben), "Ben has not looked");
+        letters.invite(Newcomer.CLERIC, EMPTY, false);
+        assertEquals(Set.of(Newcomer.CLERIC), letters.newOnSale(anna));
+        // Her shop page is older than the invitation: it only showed the Forge.
+        assertFalse(letters.sawOnSale(anna, Set.of(Newcomer.BLACKSMITH)));
+        assertEquals(Set.of(Newcomer.CLERIC), letters.newOnSale(anna));
+        // Meeting Osric later does not make his Forge new again.
+        letters.met(Newcomer.BLACKSMITH, 5);
+        assertEquals(Set.of(Newcomer.CLERIC), letters.newOnSale(anna));
+    }
+
+    @Test
+    void whatAnOldVillageHadIsOnSaleAndNoNews() {
+        UUID anna = new UUID(0, 1);
+        VillageLetters letters = new VillageLetters();
+        // As a save from before reads: straight into the lists, nothing on sale yet.
+        letters.letters.add(Newcomer.ARCHER);
+        letters.invited.put(Newcomer.TEACHER, new VillageLetters.Invitation());
+        letters.open.put(Newcomer.BLACKSMITH, VillageLetters.Why.MET);
+        letters.open.put(Newcomer.MAGE, VillageLetters.Why.PAID);
+        letters.open.put(Newcomer.DRUID, VillageLetters.Why.HAD);
+        letters.bringFromBefore();
+        // A Ranch stands there, and nobody ever worked in it.
+        assertTrue(letters.bring(Newcomer.RANCHER, false));
+        assertFalse(letters.bring(Newcomer.DRUID, false), "brings none");
+        for (Newcomer who : Newcomer.values()) {
+            boolean had = Set.of(Newcomer.ARCHER, Newcomer.TEACHER, Newcomer.BLACKSMITH, Newcomer.MAGE, Newcomer.RANCHER).contains(who);
+            assertEquals(had || who.brings() == null, letters.sells(who), who.name());
+        }
+        assertEquals(Set.of(), letters.newOnSale(anna));
+        // Somebody who already does the job turns up later (not loaded before): on sale, still no news.
+        letters.open(Newcomer.CLERIC, VillageLetters.Why.HAD);
+        assertTrue(letters.sells(Newcomer.CLERIC));
+        assertEquals(Set.of(), letters.newOnSale(anna));
+        letters.invite(Newcomer.SCULPTOR, EMPTY, false);
+        assertEquals(Set.of(Newcomer.SCULPTOR), letters.newOnSale(anna));
+    }
+
+    /**
+     * 4000 made-up villages whose players only follow the letters and build only what is on sale: everybody comes in the
+     * end, whatever the village starts with and however slowly it is built.
+     */
+    @Test
+    void nobodyIsEverStuckWithoutTheNextBuilding() {
+        Random random = new Random(29);
+        for (int village = 0; village < 4000; village++) {
+            VillageLetters letters = new VillageLetters();
+            Set<String> buildings = new HashSet<>();
+            for (Newcomer who : Newcomer.values()) {
+                if (who.brings() != null && random.nextInt(6) == 0) {
+                    buildings.add(who.brings());
+                    letters.bring(who, false);
+                }
+            }
+            boolean raidsOff = random.nextInt(4) == 0, birthsOff = random.nextInt(4) == 0;
+            int villagers = 2, pace = 1 + random.nextInt(3), raids = 0, day = 0;
+            Set<Newcomer> known = random.nextInt(3) == 0 ? Set.of(Newcomer.values()[random.nextInt(13)]) : Set.of();
+            while (letters.metCount() < 13) {
+                assertTrue(++day < 200, "village " + village + " is stuck with " + letters.open.keySet());
+                villagers += day % pace == 0 ? 1 : 0;
+                if (!raidsOff && random.nextInt(8) == 0) raids++;
+                VillageFacts facts = new VillageFacts(Set.copyOf(buildings), Map.of("MINER", 1, "COOK", 1, "GUARD", 3, "FARMER", 2),
+                        villagers, villagers > 6 ? 1 : 0, 2, 12, raids, raidsOff, birthsOff, true);
+                Newcomer writer = letters.morning(day, facts, known);
+                if (writer != null) assertTrue(letters.sells(writer), writer + " asks for a building nobody can buy");
+                for (Newcomer who : letters.letters()) letters.invite(who, facts, known.contains(who));
+                // One building a day at most, and only one the Mayor sells.
+                if (day % pace == 0) {
+                    for (Newcomer who : letters.letters()) {
+                        if (who.brings() != null && !buildings.contains(who.brings())) {
+                            assertTrue(letters.sells(who));
+                            buildings.add(who.brings());
+                            break;
+                        }
+                    }
+                    buildings.add("TAVERN");
+                }
+                for (Newcomer who : letters.invitations().keySet()) {
+                    letters.look(who, facts, known.contains(who));
+                    if (letters.ready(who)) letters.met(who, day);
+                }
+            }
+            assertTrue(letters.sellsEverything());
+        }
     }
 }

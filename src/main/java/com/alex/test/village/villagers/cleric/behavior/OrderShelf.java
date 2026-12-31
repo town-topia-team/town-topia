@@ -4,6 +4,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.InfirmaryBuilding;
+import com.alex.test.village.building.SophisticatedCompat;
 import com.alex.test.village.building.StorageContainers;
 import com.alex.test.village.building.StorageInventory;
 import com.alex.test.village.NavGraph;
@@ -12,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -58,7 +60,13 @@ record OrderShelf(BlockPos chest, BlockPos tile, boolean high) {
 
     static boolean hasRoom(ServerLevel level, BlockPos chest) {
         StorageInventory inside = level.isLoaded(chest) ? StorageContainers.inventory(level, chest) : null;
-        return inside != null && inside.emptySlots() >= PotionOrderRules.BATCH;
+        // A chest of another mod may take only what it is locked to, or do away with what is put in.
+        return inside != null && inside.emptySlots() >= PotionOrderRules.BATCH && takes(inside, new ItemStack(Items.POTION))
+                && !SophisticatedCompat.transformsItems(level.getBlockEntity(chest));
+    }
+
+    private static boolean takes(StorageInventory inside, ItemStack bottle) {
+        return inside.insert(bottle.copy(), true).isEmpty();
     }
 
     /** Puts all of them in, or, with no room left for them, none. */
@@ -66,6 +74,7 @@ record OrderShelf(BlockPos chest, BlockPos tile, boolean high) {
         if (!hasRoom(level, chest)) return false;
         StorageInventory inside = StorageContainers.inventory(level, chest);
         if (inside == null) return false;
+        for (ItemStack bottle : bottles) if (!takes(inside, bottle)) return false;
         for (ItemStack bottle : bottles) {
             ItemStack rest = inside.insert(bottle, false);
             if (!rest.isEmpty()) net.minecraft.world.level.block.Block.popResource(level, tile, rest);

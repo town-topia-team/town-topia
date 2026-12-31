@@ -146,7 +146,9 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     /** The tab shown: false the profile (portrait, needs, skills, pack), true the Diary. */
     private static final int TAB_PROFILE = 0, TAB_DIARY = 1, TAB_LOGS = 2;
     private int tab = TAB_PROFILE;
-    private DiaryPage diaryPage;
+    /** The tab that was open last (diary polish round 5): the next villager's window opens on it, until the game is closed. */
+    private static int lastTab = TAB_PROFILE;
+    private DiaryBookView diary;
     /** The Logs tab (operators only: the server said so in the opening data, and checks every request). */
     @Nullable private LogsPage logsPage;
     /** The "no" sound for a stuck villager was played (once per opening). */
@@ -160,6 +162,10 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 : menu.hasInventoryView() ? INVENTORY_HEIGHT : READ_ONLY_HEIGHT;
         titleLabelY = -1000;
         inventoryLabelY = -1000;
+        if (!menu.isProfessionReplacement() && (lastTab != TAB_LOGS || menu.logsAllowed())) {
+            tab = lastTab;
+            menu.setSlotsShown(tab == TAB_PROFILE);
+        }
     }
 
     @Override
@@ -173,9 +179,12 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         topPos = tab == TAB_DIARY
                 ? Math.clamp((height - imageHeight) / 2, TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight - DIARY_BOTTOM_ROOM))
                 : Math.clamp(baseTop(), TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight));
-        if (diaryPage == null) diaryPage = new DiaryPage(font, menu.getDiary(), menu.getGoodDays(), menu.getProfession(), menu.getVillagerId(),
+        if (diary == null) diary = new DiaryBookView(font, menu.getDiary(), menu.getGoodDays(), menu.getProfession(), menu.getVillagerId(),
                 menu.getLeanings(), menu.getDiaryNumber());
-        if (logsPage == null && menu.logsAllowed()) logsPage = new LogsPage(font, menu.getVillagerId());
+        if (logsPage == null && menu.logsAllowed()) {
+            logsPage = new LogsPage(font, menu.getVillagerId());
+            if (tab == TAB_LOGS) logsPage.request();
+        }
         // Village claims round 7c: settings the ranks keep from this player show greyed, with whose they are.
         boolean claimLocked = !menu.settingsLockedBy().isEmpty();
         boolean settingsShown = menu.canAccessSettings() || claimLocked;
@@ -255,7 +264,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             int panelHeight = imageHeight - PROFILE_Y - 2;
             drawPanel(graphics, x, top, imageWidth, panelHeight, COL_PANEL);
             if (tab == TAB_DIARY) {
-                diaryPage.render(graphics, x, top, imageWidth, panelHeight, menu.getWorkReason(), menu.getWorkItem(), menu.getWorkNote(), mouseX, mouseY);
+                diary.render(graphics, x, top, imageWidth, panelHeight, menu.getWorkReason(), menu.getWorkItem(), menu.getWorkNote(), mouseX, mouseY);
             } else if (logsPage != null) {
                 // The search box sits in the free strip right of the tabs, level with their bottom half.
                 int searchLeft = x + tabShift() + tabX(tabCount()) + 4;
@@ -389,7 +398,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 showTab(hit);
                 return true;
             }
-            if (tab == TAB_DIARY && diaryPage != null && diaryPage.mouseClicked(mouseX, mouseY)) return true;
+            if (tab == TAB_DIARY && diary != null && diary.mouseClicked(mouseX, mouseY)) return true;
             if (tab == TAB_LOGS && logsPage != null && logsPage.mouseClicked(mouseX, mouseY)) return true;
         }
         if (progression != null) {
@@ -446,8 +455,8 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (tab != TAB_PROFILE && progression == null) {
-            if (tab == TAB_DIARY) diaryPage.mouseScrolled(scrollY, imageHeight - PROFILE_Y - 2);
-            else if (logsPage != null) logsPage.mouseScrolled(scrollY);
+            if (tab == TAB_LOGS && logsPage != null) logsPage.mouseScrolled(scrollY);
+            else if (diary != null) diary.mouseScrolled(scrollY);
             return true;
         }
         if (progression != null) {
@@ -466,6 +475,9 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             return true;
         }
         if (tab == TAB_LOGS && logsPage != null && logsPage.keyPressed(keyCode)) return true;
+        // The key that closes the window stays the one that closes it, whichever key that is.
+        boolean closes = minecraft != null && minecraft.options.keyInventory.matches(keyCode, scanCode);
+        if (tab == TAB_DIARY && diary != null && progression == null && !closes && diary.keyPressed(keyCode)) return true;
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -858,8 +870,10 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     }
 
     private void showTab(int shown) {
+        if (shown == TAB_DIARY && diary != null) diary.opened();
         if (shown == tab) return;
         tab = shown;
+        lastTab = shown;
         menu.setSlotsShown(shown == TAB_PROFILE);
         if (shown != TAB_PROFILE) progression = null;
         if (shown == TAB_LOGS && logsPage != null) logsPage.request();
@@ -957,7 +971,9 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                     Tr.c("screen.dynamicvillages.villager.tab.logs.only_ops", "Only operators see this tab.")
                             .withStyle(ChatFormatting.GRAY))
                     : List.of(Tr.c("screen.dynamicvillages.diary.button", "Diary"),
-                    Tr.c("screen.dynamicvillages.villager.tab.diary.tip", "What held it up today and yesterday.")
+                    Tr.c("screen.dynamicvillages.villager.tab.diary.about", "Its days, in its own words.")
+                            .withStyle(ChatFormatting.GRAY),
+                    Tr.c("screen.dynamicvillages.villager.tab.diary.asks", "If it needs something, it says so here.")
                             .withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
             return;
         }
@@ -1084,7 +1100,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             boolean shown = progression != null && progression.profession() == skill.profession();
             List<Component> lines = new java.util.ArrayList<>();
             lines.add(Component.translatable(key,
-                    Component.translatable(skill.profession().translationKey()),
+                    Component.translatableWithFallback(skill.profession().translationKey(), skill.profession().displayName()),
                     skill.level()));
             if (skill.profession() == menu.getFavouriteJob()) lines.addAll(favouriteLines(skill.profession()));
             lines.add((shown

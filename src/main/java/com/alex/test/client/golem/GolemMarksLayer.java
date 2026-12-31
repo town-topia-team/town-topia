@@ -22,12 +22,13 @@ import java.util.List;
 /**
  * What its waker's magic left on a golem: moss of a Druid, purple lines a Mage cut. And what the one left who lent a hand with it:
  * an Enchanter's runes, a Cleric's heart, a Bard's ribbon (a Blacksmith's plates: {@link GolemPlatesLayer}). Only the marks are in our pictures, the
- * skin under them stays the game's (or the resource pack's). A golem nobody woke has none. Made by {@code tools/golem/GolemLooks}.
+ * skin under them stays the game's (or the resource pack's). A golem nobody woke has none. The old one from the ground has chipped
+ * edges and moss in its joints under all of that. Made by {@code tools/golem/GolemLooks}.
  */
 final class GolemMarksLayer extends GeoRenderLayer<VillageGolemAnimatable> {
 
     private static final ResourceLocation DRUID = marks("druid"), MAGE = marks("mage"),
-            ENCHANTER = marks("enchanter"), CLERIC = marks("cleric"), BARD = marks("bard");
+            ENCHANTER = marks("enchanter"), CLERIC = marks("cleric"), BARD = marks("bard"), ANCIENT = marks("ancient");
 
     /** The signs of the rune fists, as far as they are cut: lit from within, their own dots only. */
     private static final ResourceLocation[] RUNES = {null, null, marks("runes_2"), marks("runes_3")};
@@ -48,13 +49,14 @@ final class GolemMarksLayer extends GeoRenderLayer<VillageGolemAnimatable> {
         return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/golem/golem_" + whose + ".png");
     }
 
-    /** The marks on this golem, the waker's under the helper's. */
+    /** The marks on this golem: its age, over that the waker's, then the helper's. */
     static List<ResourceLocation> of(IronGolem golem) {
         GolemStatePayload state = GolemStates.of(golem);
         if (state == null) return List.of();
         ResourceLocation waker = state.waker() == GolemWaker.DRUID.ordinal() ? DRUID : state.waker() == GolemWaker.MAGE.ordinal() ? MAGE : null;
         ResourceLocation helper = state.helper() == GolemHelper.ENCHANTER.ordinal() ? ENCHANTER : state.helper() == GolemHelper.CLERIC.ordinal() ? CLERIC
                 : state.helper() == GolemHelper.BARD.ordinal() ? BARD : null;
+        if (state.ancient()) return java.util.stream.Stream.of(ANCIENT, waker, helper).filter(java.util.Objects::nonNull).toList();
         if (waker == null) return helper == null ? List.of() : List.of(helper);
         return helper == null ? List.of(waker) : List.of(waker, helper);
     }

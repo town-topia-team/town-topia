@@ -5,6 +5,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
+import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +36,13 @@ public final class ArcheryLanes {
     public static boolean isFree(ServerLevel level, BlockPos target, UUID archer) {
         Claim claim = CLAIMS.get(new Key(level.dimension(), target));
         return claim == null || claim.archer().equals(archer) || lapsed(claim, level.getGameTime());
+    }
+
+    /** Who holds the target now, or null. Only looks (the range's window asks): a lapsed claim is left as it is. */
+    @Nullable
+    public static UUID holder(ServerLevel level, BlockPos target) {
+        Claim claim = CLAIMS.get(new Key(level.dimension(), target));
+        return claim == null || lapsed(claim, level.getGameTime()) ? null : claim.archer();
     }
 
     /** Takes the target for this archer, standing at {@code stand}; false when another archer holds it. */

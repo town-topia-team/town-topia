@@ -13,8 +13,6 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.pathfinder.Node;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -103,9 +101,6 @@ public final class BlackBox {
         public String fNext = "";
         public String fStep = "";
         public int fBlocked;
-        public long navNext = NONE;
-        public int navIndex, navCount;
-        public long navEnd = NONE;
         public boolean hasWanted;
         public double wantX, wantY, wantZ, wantSpeed;
         public boolean moved;
@@ -140,9 +135,6 @@ public final class BlackBox {
             fNext = "";
             fStep = "";
             fBlocked = 0;
-            navNext = NONE;
-            navIndex = navCount = 0;
-            navEnd = NONE;
             hasWanted = false;
             wantX = wantY = wantZ = wantSpeed = 0.0;
             moved = false;
@@ -173,7 +165,6 @@ public final class BlackBox {
             c.follow = follow;
             c.fProgress = fProgress; c.fRemaining = fRemaining; c.fOffLine = fOffLine;
             c.fToRiser = fToRiser; c.fNoGain = fNoGain; c.fNext = fNext; c.fBlocked = fBlocked; c.fStep = fStep;
-            c.navNext = navNext; c.navIndex = navIndex; c.navCount = navCount; c.navEnd = navEnd;
             c.hasWanted = hasWanted;
             c.wantX = wantX; c.wantY = wantY; c.wantZ = wantZ; c.wantSpeed = wantSpeed;
             c.moved = moved;
@@ -236,10 +227,6 @@ public final class BlackBox {
             }
             s.append('\n').append("steering: ").append(steerText());
             if (has(WALKING) && !lastSteer.isEmpty()) s.append('\n').append("last choice: ").append(lastSteer);
-            if (navNext != NONE) {
-                s.append('\n').append(String.format(Locale.ROOT, "Minecraft next %s (%d/%d), ends %s",
-                        fmt(navNext), navIndex + 1, navCount, fmt(navEnd)));
-            }
             if (hasWanted) {
                 s.append('\n').append(String.format(Locale.ROOT, "move control to %.2f %.2f %.2f, speed %.2f",
                         wantX, wantY, wantZ, wantSpeed));
@@ -284,7 +271,6 @@ public final class BlackBox {
             } else if (has(WALKING)) {
                 s.append(String.format(Locale.ROOT, "  still %d under %d nocl %d", still, under, noCloser));
             }
-            if (navNext != NONE) s.append("  mc ").append(fmt(navNext));
             if (events != null && !events.isEmpty()) {
                 s.append("\n        > ").append(String.join("\n        > ", events));
             }
@@ -437,15 +423,6 @@ public final class BlackBox {
             }
         } else if (model.isAwaitingPath()) {
             f.flags |= AWAITING_PATH;
-        }
-        Path path = npc.getNavigation().getPath();
-        if (path != null && !path.isDone()) {
-            Node next = path.getNextNode();
-            f.navNext = BlockPos.asLong(next.x, next.y, next.z);
-            f.navIndex = path.getNextNodeIndex();
-            f.navCount = path.getNodeCount();
-            Node last = path.getEndNode();
-            if (last != null) f.navEnd = BlockPos.asLong(last.x, last.y, last.z);
         }
         MoveControl control = npc.getMoveControl();
         f.hasWanted = control.hasWanted();

@@ -65,7 +65,14 @@ public final class GolemClips extends SimpleJsonResourceReloadListener {
         return new GolemClip(name, GsonHelper.getAsDouble(o, "length"), GsonHelper.getAsBoolean(o, "loop", false),
                 hold.size() == 2 ? hold.get(0).getAsDouble() : 0, hold.size() == 2 ? hold.get(1).getAsDouble() : 0,
                 GsonHelper.getAsBoolean(o, "legs", true), GsonHelper.getAsDouble(o, "look", 0),
-                flower.size() == 2 ? new double[]{flower.get(0).getAsDouble(), flower.get(1).getAsDouble()} : null, turns, shifts);
+                flower.size() == 2 ? new double[]{flower.get(0).getAsDouble(), flower.get(1).getAsDouble()} : null, turns, shifts, load(o));
+    }
+
+    @Nullable
+    private static GolemClip.Load load(JsonObject o) {
+        if (!o.has("load")) return null;
+        JsonObject load = GsonHelper.getAsJsonObject(o, "load");
+        return new GolemClip.Load(track(GsonHelper.getAsJsonArray(load, "turn"), Math.PI / 180), track(GsonHelper.getAsJsonArray(load, "shift"), 1));
     }
 
     /** Keys as [time, x, y, z], in time order. */

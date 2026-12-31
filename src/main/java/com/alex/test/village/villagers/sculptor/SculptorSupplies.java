@@ -62,6 +62,24 @@ public final class SculptorSupplies {
         return Math.min(there, item == Items.IRON_BLOCK ? free / INGOTS_PER_BLOCK : free);
     }
 
+    /** The most of it that one Sculptor of the village has in his pack: after a day broken off he keeps it for the next. */
+    public static int carriedByOne(VillageManager village, Item item) {
+        int most = 0;
+        for (VillagerModel model : village.getVillagers())
+            if (model.brain().profession() == Profession.SCULPTOR && model.puppet() != null) most = Math.max(most, carried(model.puppet(), item));
+        return most;
+    }
+
+    /** What is left to put on a shape of this kind that stands there half: the blocks below the head, and the head. */
+    public static WorkReason missingForRest(GolemKind kind, int blocks, boolean head, VillageManager village, ServerLevel level, NpcEntity npc) {
+        if (kind == GolemKind.SNOW) {
+            if (snowToUse(village, level, npc) < blocks) return noSnow(village, level);
+        } else if (kind == GolemKind.COPPER) {
+            if (copperToUse(village, level, npc) < blocks * INGOTS_PER_BLOCK) return WorkReason.NEEDS_COPPER;
+        } else if (ironToUse(village, level, npc) < blocks * INGOTS_PER_BLOCK) return WorkReason.NEEDS_IRON;
+        return head && !hasHead(village, level, npc) ? WorkReason.NEEDS_PUMPKIN : WorkReason.NONE;
+    }
+
     /** What the next golem of this kind still needs, most important first, or NONE when all of it is there. */
     public static WorkReason missingForGolem(GolemKind kind, VillageManager village, ServerLevel level, NpcEntity npc) {
         if (kind == GolemKind.SNOW) {

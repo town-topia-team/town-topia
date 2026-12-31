@@ -2412,7 +2412,7 @@ final class VillageBuildings {
         com.alex.test.village.letters.Newcomer who = com.alex.test.village.letters.Newcomer.forJob(job.name());
         if (who == null || jobOpen(job)) return;
         TokenFeedback.announce(sl, frame.blockPosition(), com.alex.test.Tr.c("chat.dynamicvillages.building.job_waits",
-                "Nobody works here yet, and no %s is known here. Invite %s on the Village Board, or ask the Mayor.",
+                "Nobody works here yet, and no %s is known here. Invite %s on the Village Board.",
                 com.alex.test.village.letters.OpenJobs.jobName(who), who.fullName())
                 .withStyle(net.minecraft.ChatFormatting.GOLD));
     }
@@ -2708,7 +2708,7 @@ final class VillageBuildings {
      * @return the door-base {@link BlockPos} (lower half), or {@code null} if none found
      */
     @Nullable
-    private static BlockPos findDoorNear(Level level, BlockPos supportBlock) {
+    static BlockPos findDoorNear(Level level, BlockPos supportBlock) {
         // 1   3 blocks below the support block
         // dy=1     frame at door-top level (common)
         // dy=2     frame one block above door top (most common "above a door" placement)

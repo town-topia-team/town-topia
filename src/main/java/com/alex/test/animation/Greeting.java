@@ -57,13 +57,6 @@ public final class Greeting {
         return new Greeting(moveTicks, linger, false, false, false, quick);
     }
 
-    /** Only the head goes after them for so long; nothing else waits or moves. */
-    public static Greeting look(int ticks) {
-        Greeting look = new Greeting(0, ticks, false, false, false, false);
-        look.phase = Phase.LINGER;
-        return look;
-    }
-
     /** The move has begun and lasts so long: each one has its own pace. */
     public void lasts(int moveTicks) {
         this.moveTicks = moveTicks;

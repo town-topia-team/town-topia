@@ -38,6 +38,12 @@ public final class GolemSeat {
 
     private GolemSeat() {}
 
+    /** The server stopped. */
+    static void forgetAll() {
+        COMING.clear();
+        SITTING.clear();
+    }
+
     /** The nearest golem of the village with a free seat that can take somebody up now. */
     @Nullable
     public static IronGolem free(ServerLevel level, VillageManager village, NpcEntity npc, double far) {

@@ -62,6 +62,63 @@ public final class GolemStatues {
         return GolemStatue.missing(level, same ? here.kind() : kind, base, same ? here.front() : front);
     }
 
+    /** What a new statue would find where it goes: how many of its blocks under the head are still to be set, whether the head is, and a block that is none of its own. */
+    public record Ground(int blocks, boolean head, boolean begun, boolean inTheWay) {}
+
+    public static Ground groundFor(ServerLevel level, GolemKind kind, BlockPos base, Direction front) {
+        int blocks = 0;
+        boolean head = false, begun = false, inTheWay = false;
+        for (GolemPart part : kind.parts) {
+            BlockPos pos = base.offset(part.x(front.getStepX(), front.getStepZ()), part.up, part.z(front.getStepX(), front.getStepZ()));
+            if (GolemStatue.fits(level, kind, pos, part)) {
+                begun = true;
+                continue;
+            }
+            if (part.isHead()) head = true;
+            else blocks++;
+            inTheWay |= !level.getBlockState(pos).canBeReplaced();
+        }
+        return new Ground(blocks, head, begun, inTheWay);
+    }
+
+    /**
+     * Blocks of a statue the village has forgotten (one of them was broken) are a statue again when the Sculptor goes on with them. Without the entry
+     * nothing he carves is kept, and he would carve its legs for ever.
+     *
+     * @return the statue there, known before or taken up now; null when its legs are gone or it cannot be one
+     */
+    @Nullable
+    public static GolemStatue takeUp(ServerLevel level, VillageManager village, GolemKind kind, BlockPos base, Direction front, @Nullable UUID maker, @Nullable UUID core) {
+        GolemBook book = GolemBook.get(level.getServer());
+        GolemStatue known = book.statueAt(level, base);
+        if (known != null) return known.base().equals(base) ? known : null;
+        if (core != null && book.isBeingMade(core)) return null;
+        GolemStatue statue = begun(level, book, new GolemStatue(UUID.randomUUID(), village.getVillageId(), level.dimension(), base.immutable(), front, maker, false, 0, kind).from(core),
+                helperFor(book, village, kind, core));
+        if (!statue.isLoaded(level) || book.isTaken(statue)) return null;
+        GolemPart missing = statue.missing(level);
+        if (missing != null && kind.index(missing) == 0) return null;
+        book.put(missing == null ? statue.asFinished() : statue);
+        if (core == null) usedChoice(book, statue);
+        GolemRecord fallen = core == null ? null : book.record(village.getVillageId(), core);
+        if (fallen != null) fallen.piecesGoTo(statue.id());
+        return book.statueAt(level, base);
+    }
+
+    /**
+     * A statue still being made on which a player has put blocks the other way round: it looks the way its blocks stand from now on.
+     *
+     * @return the statue as it is now; the same one when the new way takes blocks of another statue
+     */
+    public static GolemStatue turn(ServerLevel level, GolemStatue statue, Direction front) {
+        GolemBook book = GolemBook.get(level.getServer());
+        GolemStatue turned = statue.turnedTo(front);
+        if (statue.finished() || front == statue.front() || !turned.isLoaded(level) || book.isTaken(turned)) return statue;
+        if (turned.missing(level) == null) turned = turned.asFinished();
+        book.put(turned);
+        return turned;
+    }
+
     /**
      * Puts down the next block of the statue with its legs at {@code base}, and remembers the statue from its first
      * block on. Blocks that stand there already count, so it goes on where it was left off. Makes no sound and takes no
@@ -83,14 +140,14 @@ public final class GolemStatues {
         if (known == null && core != null && book.isBeingMade(core)) return Built.CHANGED;
         // The choice for the next golem is for a new one: one that fell comes back as what it was.
         GolemStatue statue = known != null ? known
-                : new GolemStatue(UUID.randomUUID(), village.getVillageId(), level.dimension(), base.immutable(), front, maker, false, 0, kind).from(core)
-                        .askedFor(core == null && kind == GolemKind.IRON ? book.nextHelper(village.getVillageId()) : GolemHelper.NONE);
+                : begun(level, book, new GolemStatue(UUID.randomUUID(), village.getVillageId(), level.dimension(), base.immutable(), front, maker, false, 0, kind).from(core),
+                        helperFor(book, village, kind, core));
         if (!statue.isLoaded(level) || known == null && book.isTaken(statue)) return Built.BLOCKED;
 
         GolemPart part = statue.missing(level);
         if (part == null) {
             if (!statue.finished() || known == null) book.put(statue.asFinished());
-            if (known == null && core == null && kind == GolemKind.IRON) book.setNextHelper(village.getVillageId(), GolemHelper.NONE);
+            if (known == null && core == null) usedChoice(book, statue);
             return Built.WHOLE_BEFORE;
         }
         if (part != wanted) return Built.CHANGED;
@@ -110,7 +167,10 @@ public final class GolemStatues {
             return Built.BLOCKED;
         }
         village.noteBlockChanged(pos);
-        if (known == null && core == null && kind == GolemKind.IRON) book.setNextHelper(village.getVillageId(), GolemHelper.NONE);
+        if (known == null && core == null) usedChoice(book, statue);
+        // Begun again over a body that still stood, without its legs: the pieces that are left belong to this one.
+        GolemRecord again = known == null && core != null ? book.record(village.getVillageId(), core) : null;
+        if (again != null) again.piecesGoTo(statue.id());
         if (free) {
             fallen.usePiece(statue.id(), part);
             book.piece(statue, part);
@@ -119,6 +179,29 @@ public final class GolemStatues {
         if (statue.missing(level) != null) return Built.PLACED;
         book.put(statue.asFinished());
         return Built.FINISHED;
+    }
+
+    /**
+     * A new statue, or one that goes on from the blocks of one that broke: that one's name and helper are its own again. A helper chosen since
+     * then counts, unless somebody has lent a hand with it already.
+     */
+    static GolemStatue begun(ServerLevel level, GolemBook book, GolemStatue fresh, GolemHelper chosen) {
+        GolemStatue rest = book.restOf(level, fresh);
+        if (rest == null) return fresh.askedFor(chosen);
+        GolemStatue again = fresh.goesOnFrom(rest);
+        return chosen == GolemHelper.NONE ? again : again.askedFor(chosen);
+    }
+
+    /** The choice for the next golem went into this one; one that already had its helper leaves it for the next. */
+    static void usedChoice(GolemBook book, GolemStatue statue) {
+        if (statue.kind() == GolemKind.IRON && statue.helps() == 0) book.setNextHelper(statue.village(), GolemHelper.NONE);
+    }
+
+    /** Who is asked to lend a hand with a new statue: for the old golem from the ground the Blacksmith, if there is one. */
+    private static GolemHelper helperFor(GolemBook book, VillageManager village, GolemKind kind, @Nullable UUID core) {
+        if (core == null) return kind == GolemKind.IRON ? book.nextHelper(village.getVillageId()) : GolemHelper.NONE;
+        GolemRecord fallen = book.record(village.getVillageId(), core);
+        return fallen != null && fallen.isUnearthed() && GolemHelping.livesHere(village, GolemHelper.BLACKSMITH) ? GolemHelper.BLACKSMITH : GolemHelper.NONE;
     }
 
     /** Every block is there: it is a whole statue, whoever set the last one. */
@@ -147,12 +230,12 @@ public final class GolemStatues {
         // Put together again without a new helper it stays what it was.
         GolemHelper was = fallen == null ? GolemHelper.NONE : fallen.helper();
         GolemHelper helper = now.takesAfter() != GolemHelper.NONE ? now.takesAfter() : was;
-        AbstractGolem golem = golemOf(level, now, waker, helper, name, fallen, fallen == null ? 0 : fallen.seams() + 1);
+        AbstractGolem golem = golemOf(level, now, waker, helper, name, fallen, fallen == null ? 0 : fallen.seamsNext());
         if (golem == null) return null;
         GolemWaker before = fallen == null ? waker : fallen.waker();
         // Before it joins, so whoever greets it on the way in finds its record.
         if (fallen != null) {
-            fallen.rise(waker);
+            fallen.rise(waker, madeBy, VillageDays.dayIndex(level.getDayTime()));
             if (!name.equals(fallen.name())) fallen.setName(name);
             fallen.setHelper(helper);
         } else {
@@ -225,7 +308,8 @@ public final class GolemStatues {
         if (!name.isBlank()) golem.setCustomName(Component.literal(name));
         if (fallen != null) golem.setUUID(fallen.golem());
         if (golem instanceof IronGolem iron) {
-            if (fallen != null) VillageGolem.of(iron).remember(level, fallen.friend(), fallen.flower());
+            if (fallen != null) VillageGolem.of(iron).remember(level, fallen.friend(), fallen.friendInVillage(), fallen.flower());
+            VillageGolem.of(iron).setAncient(fallen != null && fallen.isAncient());
             VillageGolem.of(iron).setMaking(waker, helper, seams);
         } else if (golem instanceof SnowGolem snow) {
             VillageSnowGolem.of(snow).setMaking(waker, seams);

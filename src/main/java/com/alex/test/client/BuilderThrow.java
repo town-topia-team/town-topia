@@ -28,7 +28,7 @@ final class BuilderThrow {
     /** When the clips let go, and when their block is in its cell (tools/builder, Heave and Toss), in clip ticks. */
     private static final float RELEASE = 9.5f, LAND = 18f;
     /** The tool stays in the block this long; if the block never breaks he has it back after WAITS all the same. */
-    private static final float STICKS = 1.5f, WAITS = 16f;
+    private static final float STICKS = 1.5f, WAITS = 22f;
     /** Where the raised right fist catches it, and how far up the arm goes for that (radians). */
     private static final Vector3f CATCH = new Vector3f(6f / 16, 20.5f / 16, -8.5f / 16);
     private static final float ARM_UP = 1.4f;
@@ -117,11 +117,17 @@ final class BuilderThrow {
         else arc(from, cell, now.out(), out);
     }
 
-    /** Like a real throw: upward it slows down, level it goes over a low arc that stays under most ceilings. */
+    /**
+     * Like a real throw: upward it slows down, level it goes over a low arc that stays under most ceilings. Further than a
+     * common throw, up to the top of a tower, it rises beside the wall, goes higher than its cell and comes down into it (the
+     * tool the same way back): on the low arc it would go through the wall.
+     */
     private static void arc(Vector3f a, Vector3f b, float t, Vector3f out) {
-        float side = (float) Math.hypot(b.x - a.x, b.z - a.z);
-        float high = 0.2f * Math.abs(b.y - a.y) + 0.06f * side + 0.25f;
-        a.lerp(b, t, out);
+        float side = (float) Math.hypot(b.x - a.x, b.z - a.z), rise = Math.abs(b.y - a.y);
+        float tower = smooth((rise - 16.8f) / 1.2f);
+        float high = (0.2f + 0.35f * tower) * rise + 0.06f * side + 0.25f;
+        float late = b.y > a.y ? t * t * t : 1f - (1f - t) * (1f - t) * (1f - t), over = Mth.lerp(tower, t, late);
+        out.set(Mth.lerp(over, a.x, b.x), Mth.lerp(t, a.y, b.y), Mth.lerp(over, a.z, b.z));
         out.y += high * 4f * t * (1f - t);
     }
 

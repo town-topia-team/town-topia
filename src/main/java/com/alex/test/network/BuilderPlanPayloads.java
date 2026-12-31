@@ -1,5 +1,6 @@
 package com.alex.test.network;
 
+import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.ui.BuilderDeskMenu;
@@ -20,6 +21,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+import java.util.List;
 
 /**
  * Messages of the Builder's plan item: {@link TakePlan} from the desk, {@link PlanAction}
@@ -109,7 +112,27 @@ public final class BuilderPlanPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /** To the holder of a plan for placing: the village's border, its buildings and how many orders wait, when they changed since they were last sent. */
+    public record PlanVillage(int[] border, List<BuilderDeskMenu.BuildingRow> buildings, int orders) implements CustomPacketPayload {
+        public static final Type<PlanVillage> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "builder_plan_village"));
+        public static final StreamCodec<FriendlyByteBuf, PlanVillage> CODEC = new StreamCodec<>() {
+            @Override public PlanVillage decode(FriendlyByteBuf buffer) {
+                int[] border = {buffer.readInt(), buffer.readInt(), buffer.readInt(), buffer.readInt()};
+                return new PlanVillage(border, BuilderDeskMenu.readRows(buffer), buffer.readVarInt());
+            }
+            @Override public void encode(FriendlyByteBuf buffer, PlanVillage payload) {
+                for (int i = 0; i < 4; i++) buffer.writeInt(payload.border()[i]);
+                BuilderDeskMenu.writeRows(buffer, payload.buildings());
+                buffer.writeVarInt(payload.orders());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public static void register(PayloadRegistrar registrar) {
+        registrar.playToClient(PlanVillage.TYPE, PlanVillage.CODEC, (payload, ctx) -> ctx.enqueueWork(
+                () -> com.alex.test.ui.screen.BuilderPlanClient.village(payload.border(), payload.buildings(), payload.orders())));
         registrar.playToServer(TakePlan.TYPE, TakePlan.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player) take(player, payload);
         }));
@@ -123,7 +146,7 @@ public final class BuilderPlanPayloads {
             NpcEntity villager = builderOf(player, plan);
             if (villager == null) {
                 // An answer to this very request: without one the plan would say "Updating..." for good.
-                BuilderDeskPayloads.sendFailure(player, payload.requestId(), "Go closer to the Builder to copy.");
+                BuilderDeskPayloads.sendFailure(player, payload.requestId(), Tr.c("chat.dynamicvillages.builder.copy_closer", "Go closer to the Builder to copy."));
                 return;
             }
             BuilderDeskPayloads.copyAndSend(player, villager, payload.requestId(), null, payload.pick(), payload.grow(),
@@ -140,7 +163,7 @@ public final class BuilderPlanPayloads {
         boolean mayNot = villager == null || !villager.isAlive() || villager.getProfession() != Profession.BUILDER
                 || !NpcUiMenu.villagerStillThere(player, villager) || !villager.canPlayerAccessSettings(player)
                 || desk.snapshot().border() == null;
-        String refused = mayNot ? "The Builder can't give you a plan now. Open its desk again."
+        Component refused = mayNot ? Tr.c("chat.dynamicvillages.builder.plan_not_now", "The Builder can't give you a plan now. Open its desk again.")
                 : BuilderPlans.give(player, villager, payload.blueprintName(), payload.copy());
         if (refused != null) {
             // The desk is still open and hides what is said over the hotbar.
@@ -161,15 +184,15 @@ public final class BuilderPlanPayloads {
         if (payload.action() == CONFIRM && villager != null && outsideBorder(villager, payload)) {
             // The client checks every column before it lets the player confirm; this only
             // catches a client that did not. The full check comes with ordering a build.
-            player.displayClientMessage(Component.literal("That spot is outside the village border."), true);
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.builder.plan_outside", "That spot is outside the village border. The village's owner can make that bigger: /village size"), true);
             return;
         }
-        BuilderPlans.end(player, payload.action() == CANCEL ? "Builder's plan put away." : null);
+        BuilderPlans.end(player, payload.action() == CANCEL ? Tr.c("chat.dynamicvillages.builder.plan_away", "Builder's plan put away.") : null);
         if (payload.action() == CANCEL) return;
         if (villager == null || !villager.canPlayerAccessSettings(player)) {
-            player.displayClientMessage(Component.literal(payload.action() == CONFIRM
-                    ? "Spot kept. Open the Builder's desk to see it there."
-                    : "The Builder is too far away to open the desk."), true);
+            player.displayClientMessage(payload.action() == CONFIRM
+                    ? Tr.c("chat.dynamicvillages.builder.plan_kept", "Spot kept. Open the Builder's desk to see it there.")
+                    : Tr.c("chat.dynamicvillages.builder.plan_too_far", "The Builder is too far away to open the desk."), true);
             return;
         }
         BuilderDeskPayloads.openDesk(player, villager);

@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.Tr;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
@@ -40,7 +41,7 @@ public final class BlueprintFixer {
     /** Refuses files from before 1.13; their numeric block ids are a different world. */
     public static void checkSupported(int dataVersion) throws BlueprintException {
         if (dataVersion < FIRST_SUPPORTED_VERSION) {
-            throw new BlueprintException("This file is from before Minecraft 1.13, so it can't be read.");
+            throw new BlueprintException(BlueprintException.tooOld());
         }
     }
 
@@ -82,12 +83,12 @@ public final class BlueprintFixer {
         try {
             fixed = DataFixTypes.STRUCTURE.updateToCurrentVersion(DataFixers.getDataFixer(), structure, raw.dataVersion);
         } catch (RuntimeException e) {
-            throw new BlueprintException("This blueprint could not be updated to this Minecraft version.", e);
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.not_updated", "This blueprint could not be updated to this Minecraft version."), e);
         }
 
         ListTag fixedPalette = fixed.getList("palette", Tag.TAG_COMPOUND);
         if (fixedPalette.size() != raw.palette.size()) {
-            throw new BlueprintException("This blueprint could not be updated to this Minecraft version.");
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.not_updated", "This blueprint could not be updated to this Minecraft version."));
         }
         List<CompoundTag> newPalette = new ArrayList<>(fixedPalette.size());
         for (int i = 0; i < fixedPalette.size(); i++) {

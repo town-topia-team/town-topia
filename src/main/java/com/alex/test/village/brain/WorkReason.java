@@ -143,6 +143,8 @@ public enum WorkReason {
     NEEDS_PUMPKIN(Tone.WAITING, Items.CARVED_PUMPKIN),
     /** A golem made in this hall could not get out of it by the door. */
     GOLEM_NO_WAY_OUT(Tone.WAITING, Items.OAK_DOOR),
+    /** Another block stands where the next golem's legs, body or head go. */
+    GOLEM_PLINTH_TAKEN(Tone.WAITING, Items.STONECUTTER),
     /** A statue is done, and no Druid or Mage lives here to wake it (or not the one the player asked for). */
     GOLEM_NEEDS_CASTER(Tone.WAITING, Items.CARVED_PUMPKIN),
     /** A hurt golem sits there and there is not one ingot for it. */
@@ -180,7 +182,19 @@ public enum WorkReason {
     /** A chest with something in it, or another building's room, stands where a block goes. */
     BUILD_IN_THE_WAY(Tone.WAITING, Items.CHEST),
     /** Every order is paused on his desk. */
-    BUILD_PAUSED(Tone.WAITING, Items.CLOCK);
+    BUILD_PAUSED(Tone.WAITING, Items.CLOCK),
+    /** His pack is full and the village has no storage room. */
+    BUILD_NO_STORAGE(Tone.WAITING, Items.CHEST),
+    /** The blueprint file of an order is gone or broken. */
+    BUILD_NO_FILE(Tone.STUCK, Items.PAPER),
+    /** Part of the site is not loaded. */
+    BUILD_FAR(Tone.DOING, Items.COMPASS),
+    /** The blocks that are left can't go in yet; he tries again by himself. */
+    BUILD_LATER(Tone.DOING, Items.CLOCK),
+
+    // Delver (docs/features/relic-hunter/2026-12-29-ladder-spot-message.md).
+    /** The rim ground beside the top of its pit's ladder is covered or gone: no ladder can hang, so nothing below may be dug. */
+    DIG_SITE_LADDER_BLOCKED(Tone.WAITING, Items.LADDER);
 
     /** How the villager screen colours it: grey all is well, gold waiting on the player, red something is broken. */
     public enum Tone { DOING, WAITING, STUCK }

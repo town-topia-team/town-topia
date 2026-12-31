@@ -146,7 +146,7 @@ final class JobReasonText {
             };
             case CHILD -> switch (reason) {
                 case NO_WORKPLACE -> Tr.lines("screen.dynamicvillages.why.no_workplace.child.fix",
-                        "Children learn at a School. Put\na lectern and chairs in a room,\nhang a School token beside its\ndoor, and hire a teacher.");
+                        "Children learn at a School: a room\nwith a lectern, chairs and a teacher.\nIf the Mayor sells no token yet,\ninvite Edda on the Village Board.");
                 default -> null;
             };
             case CLERIC -> switch (reason) {

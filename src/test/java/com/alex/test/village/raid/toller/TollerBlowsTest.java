@@ -12,7 +12,56 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TollerBlowsTest {
 
     private static TollerBlows.Mark<String> mark(String who, double far, boolean struck) {
-        return new TollerBlows.Mark<>(who, far, struck);
+        return new TollerBlows.Mark<>(who, far, struck, true);
+    }
+
+    private static TollerBlows.Mark<String> guard(String who, double far) {
+        return new TollerBlows.Mark<>(who, far, false, false);
+    }
+
+    /** Whom so many blows went at, one letter each. */
+    private static String blows(int count, List<TollerBlows.Mark<String>> marks) {
+        TollerBlows blows = new TollerBlows();
+        StringBuilder all = new StringBuilder();
+        for (int i = 0; i < count; i++) all.append(blows.pick(marks));
+        return all.toString();
+    }
+
+    @Test
+    void neverTwoRunningAtDefendersWhileAPlayerIsInReach() {
+        assertEquals("gpgpgpgp", blows(8, List.of(mark("p", 9, false), guard("g", 2), guard("h", 3))));
+        java.util.Random random = new java.util.Random(3);
+        TollerBlows blows = new TollerBlows();
+        boolean before = false;
+        for (int i = 0; i < 4000; i++) {
+            String one = blows.pick(List.of(mark("p", 1 + random.nextDouble() * 22, random.nextInt(4) == 0), guard("g", random.nextDouble() * 6), guard("h", random.nextDouble() * 6)));
+            assertFalse(before && !one.equals("p"));
+            before = !one.equals("p");
+        }
+    }
+
+    @Test
+    void whoeverStruckTheBellGetsTwoOfThree() {
+        assertEquals("ppgppgppg", blows(9, List.of(mark("p", 9, true), guard("g", 2), guard("h", 3))));
+    }
+
+    @Test
+    void twoPlayersShareTheirPart() {
+        assertEquals("gpgqgpgq", blows(8, List.of(mark("p", 5, false), mark("q", 9, false), guard("g", 2))));
+    }
+
+    @Test
+    void noPlayerInReachTheDefendersHaveItAll() {
+        assertEquals("gghggh", blows(6, List.of(mark("p", 25, true), guard("g", 2), guard("h", 3))));
+    }
+
+    @Test
+    void aMoveThatCannotMeetThePlayerIsNotDoneToADefenderInstead() {
+        TollerBlows blows = new TollerBlows();
+        assertEquals("g", blows.pick(List.of(guard("g", 2), mark("p", 9, false)), true));
+        assertTrue(blows.owesPlayer());
+        assertNull(blows.pick(List.of(guard("g", 2)), true));
+        assertEquals("p", blows.pick(List.of(guard("g", 2), mark("p", 9, false)), true));
     }
 
     @Test

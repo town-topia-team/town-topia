@@ -40,6 +40,18 @@ class FindTableTest {
         assertEquals(FindTable.Kind.NONE, FindTable.roll(10, 100, 0.99));
     }
 
+    /** The old golem's hand on the ground: always something, and no more diamonds among the finds than there ever are. */
+    @Test
+    void aSureFindIsAnOrdinaryOne() {
+        Map<FindTable.Kind, Integer> any = sweep(6, 50), sure = new EnumMap<>(FindTable.Kind.class);
+        int found = 100_000 - any.get(FindTable.Kind.NONE);
+        for (int i = 0; i < 100_000; i++) sure.merge(FindTable.sure(6, 50, i / 100_000.0), 1, Integer::sum);
+        assertTrue(!sure.containsKey(FindTable.Kind.NONE));
+        for (FindTable.Kind kind : FindTable.Kind.values())
+            if (kind != FindTable.Kind.NONE) assertEquals(any.get(kind) / (double) found, sure.getOrDefault(kind, 0) / 100_000.0, 0.01, kind.toString());
+        assertTrue(FindTable.sure(6, 50, 0.9999999) != FindTable.Kind.NONE);
+    }
+
     @Test
     void splits() {
         assertEquals(FindTable.RawOre.COPPER, FindTable.rawOre(0.59));

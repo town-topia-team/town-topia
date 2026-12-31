@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.client.CopiedBlueprintSaver;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,7 +28,9 @@ import static com.alex.test.ui.screen.StorageUi.inside;
  */
 final class BuilderPlanSaveScreen extends Screen {
     private static final int W = 240, H = 92, BUTTON_H = 20, GAP = 6;
-    private static final String SAVE = "Save", CANCEL = "Cancel";
+    private static String label(boolean save) {
+        return save ? Tr.s("screen.dynamicvillages.builder_desk.save", "Save") : Tr.s("screen.dynamicvillages.builder_desk.cancel", "Cancel");
+    }
 
     private final byte[] bytes;
     private String name;
@@ -36,7 +39,7 @@ final class BuilderPlanSaveScreen extends Screen {
     @Nullable private String error;
 
     BuilderPlanSaveScreen(String name, byte[] bytes) {
-        super(Component.literal("Save this copy"));
+        super(Component.literal(Tr.s("screen.dynamicvillages.builder_desk.save_copy", "Save this copy")));
         this.name = name;
         this.bytes = bytes;
     }
@@ -49,16 +52,16 @@ final class BuilderPlanSaveScreen extends Screen {
     private int left() { return (width - W) / 2; }
     private int top() { return (height - H) / 2; }
     private int buttonY() { return top() + H - 8 - BUTTON_H; }
-    private int buttonW(String label) { return font.width(label) + 20; }
-    private int buttonX(String label) {
-        int total = buttonW(SAVE) + GAP + buttonW(CANCEL);
+    private int buttonW(boolean save) { return font.width(label(save)) + 20; }
+    private int buttonX(boolean save) {
+        int total = buttonW(true) + GAP + buttonW(false);
         int x = left() + (W - total) / 2;
-        return label.equals(SAVE) ? x : x + buttonW(SAVE) + GAP;
+        return save ? x : x + buttonW(true) + GAP;
     }
 
     @Override
     protected void init() {
-        box = new EditBox(font, left() + 12, top() + 24, W - 24, 18, Component.literal("Name"));
+        box = new EditBox(font, left() + 12, top() + 24, W - 24, 18, Component.literal(Tr.s("screen.dynamicvillages.builder_desk.name", "Name")));
         box.setMaxLength(64);
         box.setValue(name);
         box.setResponder(value -> name = value);
@@ -74,7 +77,7 @@ final class BuilderPlanSaveScreen extends Screen {
             onClose();
             BuilderPlanClient.finishCopy(path);
         } catch (RuntimeException e) {
-            error = "The file could not be saved. Check that the game folder can be written to.";
+            error = Tr.s("screen.dynamicvillages.builder_desk.not_saved", "The file could not be saved. Check that the game folder can be written to.");
         }
         saving = null;
     }
@@ -85,16 +88,16 @@ final class BuilderPlanSaveScreen extends Screen {
         graphics.fill(x - 1, y - 1, x + W + 1, y + H + 1, OUTER);
         graphics.fill(x, y, x + W, y + H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + W - 1, y + H - 1, PANEL);
-        graphics.drawCenteredString(font, "Save this copy as", x + W / 2, y + 9, TEXT);
+        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.builder_desk.save_copy_as", "Save this copy as"), x + W / 2, y + 9, TEXT);
         super.render(graphics, mouseX, mouseY, partialTick);
-        String note = error != null ? error : saving != null ? "Saving..." : "It goes to the desk's Copied tab.";
+        String note = error != null ? error : saving != null ? Tr.s("screen.dynamicvillages.builder_desk.saving", "Saving...") : Tr.s("screen.dynamicvillages.builder_desk.goes_to_copied", "It goes to the desk's Copied tab.");
         graphics.drawCenteredString(font, StorageUi.trim(font, note, W - 16), x + W / 2, y + 46,
                 error != null ? DENIED : MUTED);
-        for (String label : new String[] {SAVE, CANCEL}) {
-            int bx = buttonX(label);
-            StorageUi.button(graphics, font, bx, buttonY(), buttonW(label), BUTTON_H, label,
-                    inside(mouseX, mouseY, bx, buttonY(), buttonW(label), BUTTON_H),
-                    saving == null && (!label.equals(SAVE) || !name.isBlank()));
+        for (boolean save : new boolean[] {true, false}) {
+            int bx = buttonX(save);
+            StorageUi.button(graphics, font, bx, buttonY(), buttonW(save), BUTTON_H, label(save),
+                    inside(mouseX, mouseY, bx, buttonY(), buttonW(save), BUTTON_H),
+                    saving == null && (!save || !name.isBlank()));
         }
     }
 
@@ -111,11 +114,11 @@ final class BuilderPlanSaveScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && inside(mouseX, mouseY, buttonX(SAVE), buttonY(), buttonW(SAVE), BUTTON_H)) {
+        if (button == 0 && inside(mouseX, mouseY, buttonX(true), buttonY(), buttonW(true), BUTTON_H)) {
             save();
             return true;
         }
-        if (button == 0 && inside(mouseX, mouseY, buttonX(CANCEL), buttonY(), buttonW(CANCEL), BUTTON_H)) {
+        if (button == 0 && inside(mouseX, mouseY, buttonX(false), buttonY(), buttonW(false), BUTTON_H)) {
             if (saving == null) onClose();
             return true;
         }

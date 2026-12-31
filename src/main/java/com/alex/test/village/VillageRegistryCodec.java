@@ -327,6 +327,7 @@ final class VillageRegistryCodec {
             assignmentTag.putInt(TAG_BED_Y, assignment.bedPos().getY());
             assignmentTag.putInt(TAG_BED_Z, assignment.bedPos().getZ());
             assignmentTag.putBoolean("barracksCaptain", assignment.barracksCaptain());
+            if (assignment.givenByPlayer()) assignmentTag.putBoolean("givenByPlayer", true);
             bedAssignmentsTag.add(assignmentTag);
         }
         entry.put(TAG_BED_ASSIGNMENTS, bedAssignmentsTag);
@@ -644,6 +645,7 @@ final class VillageRegistryCodec {
                         tag.getInt(TAG_BED_X),
                         tag.getInt(TAG_BED_Y),
                         tag.getInt(TAG_BED_Z)),
-                tag.getBoolean("barracksCaptain"));
+                tag.getBoolean("barracksCaptain"),
+                tag.getBoolean("givenByPlayer"));
     }
 }

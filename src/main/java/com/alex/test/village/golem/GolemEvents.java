@@ -22,6 +22,7 @@ import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.item.Items;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
@@ -43,7 +44,7 @@ public final class GolemEvents {
 
     /** Above the vanilla stroll (4), below fighting (1); the vanilla walk-back (2) finds no village here. */
     private static final int RETURN_PRIORITY = 2;
-    private static final int STILL_PRIORITY = -1, OUT_TO_FIGHT_PRIORITY = 0, MEND_PRIORITY = 0, FIGHT_PRIORITY = 0, RAID_PRIORITY = 2, VISIT_PRIORITY = 2, FLOWER_PRIORITY = 3, COMPANY_PRIORITY = 4;
+    private static final int STILL_PRIORITY = -1, RESCUE_PRIORITY = -1, OUT_TO_FIGHT_PRIORITY = 0, MEND_PRIORITY = 0, FIGHT_PRIORITY = 0, RAID_PRIORITY = 2, VISIT_PRIORITY = 2, FLOWER_PRIORITY = 3, COMPANY_PRIORITY = 4;
 
     private GolemEvents() {}
 
@@ -63,6 +64,7 @@ public final class GolemEvents {
         if (VillageGolem.isIronGolem(golem)) {
             own.fullSize();
             golem.goalSelector.addGoal(STILL_PRIORITY, new GolemStillGoal(golem, own));
+            golem.goalSelector.addGoal(RESCUE_PRIORITY, new GolemRescueGoal(golem, own));
             golem.goalSelector.getAvailableGoals().stream().filter(w -> w.getGoal().getClass() == MeleeAttackGoal.class).findFirst().ifPresent(swing -> {
                 GolemFightGoal fight = new GolemFightGoal(golem, own);
                 golem.goalSelector.removeGoal(swing.getGoal());
@@ -75,19 +77,23 @@ public final class GolemEvents {
             golem.goalSelector.addGoal(MEND_PRIORITY, new GolemBellGoal(golem, own));
             golem.goalSelector.addGoal(FIGHT_PRIORITY, new GolemShieldGoal(golem, own));
             golem.goalSelector.addGoal(MEND_PRIORITY, new GolemSeatGoal(golem, own));
-            golem.goalSelector.addGoal(RAID_PRIORITY, new GolemRaidGoal(golem, own::village, () -> own.indoors() != null));
+            golem.goalSelector.addGoal(RAID_PRIORITY, new GolemRaidGoal(golem, home, own::village, () -> own.indoors() != null));
             golem.goalSelector.addGoal(OUT_TO_FIGHT_PRIORITY, new GolemVisitGoal(golem, own, true));
+            golem.goalSelector.addGoal(VISIT_PRIORITY, new TugGoal(golem, own));
             golem.goalSelector.addGoal(VISIT_PRIORITY, new GolemVisitGoal(golem, own, false));
             golem.goalSelector.addGoal(FLOWER_PRIORITY, new GolemFlowerGoal(golem, own));
             golem.goalSelector.addGoal(FLOWER_PRIORITY, new GolemGardenGoal(golem, own));
+            golem.goalSelector.addGoal(FLOWER_PRIORITY, new AncientVisitGoal(golem, own));
+            golem.goalSelector.addGoal(FLOWER_PRIORITY, new GolemLogGoal(golem, own));
             golem.goalSelector.addGoal(COMPANY_PRIORITY, new GolemCompanyGoal(golem, own));
             golem.targetSelector.addGoal(0, new GolemFriendGuardGoal(golem, own));
-            GolemOtherFoeGoal other = new GolemOtherFoeGoal(golem);
-            golem.targetSelector.addGoal(0, other);
-            // Minecraft's own two again, the second without the foe it has just given up.
+            golem.targetSelector.addGoal(0, new GolemOtherFoeGoal(golem, home));
+            golem.targetSelector.getAvailableGoals().stream().filter(w -> w.getGoal().getClass() == HurtByTargetGoal.class).map(WrappedGoal::getGoal).toList().forEach(golem.targetSelector::removeGoal);
+            golem.targetSelector.addGoal(2, new GolemHurtByGoal(golem, home));
+            // Minecraft's own two again, without the foe it has just given up.
             golem.targetSelector.getAvailableGoals().stream().filter(w -> w.getPriority() == 3 && w.getGoal().getClass() == NearestAttackableTargetGoal.class).map(WrappedGoal::getGoal).toList().forEach(golem.targetSelector::removeGoal);
-            golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Player.class, 10, true, false, golem::isAngryAt));
-            golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Mob.class, 5, false, false, one -> one instanceof Enemy && !(one instanceof Creeper) && !other.leaves(one) && home.mayChase(one)));
+            golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Player.class, 10, true, false, one -> golem.isAngryAt(one) && home.mayChase(one)));
+            golem.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(golem, Mob.class, 5, false, false, one -> one instanceof Enemy && !(one instanceof Creeper) && !GolemFightGoal.isTame(one) && home.mayChase(one)));
         }
         if (stroll != null) {
             golem.goalSelector.removeGoal(stroll.getGoal());
@@ -105,10 +111,17 @@ public final class GolemEvents {
     public static void onTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
         if (event.getEntity() instanceof IronGolem one && !one.level().isClientSide()) VillageGolem.of(one).home().keepInside();
         if (event.getEntity() instanceof IronGolem golem && golem.level() instanceof ServerLevel level && VillageGolem.isIronGolem(golem)) {
+            VillageGolem.of(golem).home().forgetTheDead();
             VillageGolem.of(golem).bellTick(level);
             VillageGolem.of(golem).growTick();
             if (golem.isVehicle()) GolemSeat.tick(golem);
         }
+    }
+
+    /** Bumping into somebody's tame monster is no fight: Minecraft's golem makes whatever monster it touches its target. */
+    @SubscribeEvent
+    public static void onChangeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
+        if (event.getEntity() instanceof IronGolem && event.getNewAboutToBeSetTarget() != null && GolemFightGoal.isTame(event.getNewAboutToBeSetTarget())) event.setCanceled(true);
     }
 
     /** Small only in a doorway. Asked for every entity while it is being made, so it must stay this cheap. */

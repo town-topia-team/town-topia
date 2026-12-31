@@ -3,6 +3,7 @@ package com.alex.test.village.villagers.builder.craft;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Book;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Floor;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Kind;
+import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Lot;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Plan;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Recipe;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Stations;
@@ -221,11 +222,11 @@ class MaterialPlannerTest {
     }
 
     @Test
-    void chainsStopAtThreeSteps() {
+    void chainsStopAtFourSteps() {
         Book chain = book(recipe(Kind.CRAFT, "a", 1, "b"), recipe(Kind.CRAFT, "b", 1, "c"),
-                recipe(Kind.CRAFT, "c", 1, "d"), recipe(Kind.CRAFT, "d", 1, "e"));
-        assertEquals(1, plan(chain, Map.of("d", 1), ALL, "a", 1).makes(), "three steps");
-        assertEquals(0, plan(chain, Map.of("e", 1), ALL, "a", 1).makes(), "four steps");
+                recipe(Kind.CRAFT, "c", 1, "d"), recipe(Kind.CRAFT, "d", 1, "e"), recipe(Kind.CRAFT, "e", 1, "f"));
+        assertEquals(1, plan(chain, Map.of("e", 1), ALL, "a", 1).makes(), "four steps");
+        assertEquals(0, plan(chain, Map.of("f", 1), ALL, "a", 1).makes(), "five steps");
     }
 
     @Test
@@ -275,7 +276,10 @@ class MaterialPlannerTest {
     void floorsKeepTheLastFuelWoodAndIron() {
         Map<String, Integer> ledger = spare(Map.of("coal", 20, "oak_log", 40, "spruce_log", 10, "iron_ingot", 16),
                 Map.of(), false);
-        assertEquals(Map.of("coal", 4, "oak_log", 18), ledger, "the small log pile is kept, the big one used");
+        assertEquals(Map.of("coal", 4, "oak_log", 8, "spruce_log", 10), ledger, "kept from the big log pile, the small one can be used");
+        assertEquals(Map.of("oak_log", 368, "spruce_log", 30), spare(Map.of("oak_log", 400, "spruce_log", 30), Map.of(), false),
+                "spruce planks can be made too");
+        assertEquals(Map.of(), spare(Map.of("oak_log", 20, "spruce_log", 12), Map.of(), false), "the last 32 of all kinds");
     }
 
     @Test
@@ -298,6 +302,158 @@ class MaterialPlannerTest {
         assertEquals(16, plan(STONE, given, ALL, "stone", 16).makes(), "given coal is used to its last piece");
         Map<String, Integer> village = spare(Map.of("coal", 2, "cobblestone", 16), Map.of(), false);
         assertEquals(Why.NO_FUEL, plan(STONE, village, ALL, "stone", 16).why(), "the village keeps its last 16");
+    }
+
+    // ---- the order of the work ----
+
+    /** Works the plan out of a pack that holds just what it brings; the most slots that ever took. */
+    private static int work(Book book, Plan plan) {
+        Map<String, Integer> pack = new HashMap<>(plan.brings());
+        int most = 0;
+        for (Lot lot : MaterialPlanner.lots(book, plan, 8)) {
+            lot.uses().forEach((item, n) -> {
+                assertTrue(pack.getOrDefault(item, 0) >= n, lot.recipe().result() + " lacks " + n + " " + item + " of " + pack);
+                pack.merge(item, -n, Integer::sum);
+            });
+            pack.merge(lot.recipe().result(), lot.gives(), Integer::sum);
+            most = Math.max(most, pack.values().stream().mapToInt(n -> (n + 63) / 64).sum());
+        }
+        assertTrue(pack.getOrDefault(plan.item(), 0) >= plan.makes());
+        return most;
+    }
+
+    @Test
+    void aFewPlanksInStorageDoNotPutTheStairsBeforeTheOtherPlanks() {
+        Plan plan = plan(WOOD, Map.of("oak_planks", 6, "oak_log", 40), NO_FURNACE, "oak_stairs", 64);
+        assertEquals(64, plan.makes());
+        assertEquals(List.of("oak_planks", "oak_stairs"), plan.steps().stream().map(s -> s.recipe().result()).toList());
+        work(WOOD, plan);
+    }
+
+    @Test
+    void aFewStonesInStorageDoNotPutTheCuttingBeforeTheFurnace() {
+        Plan plan = plan(STONE, Map.of("stone", 3, "cobblestone", 40, "coal", 9), ALL, "stone_bricks", 20);
+        assertEquals(20, plan.makes());
+        assertEquals(List.of(Kind.SMELT, Kind.CUT), plan.steps().stream().map(s -> s.recipe().kind()).toList());
+        work(STONE, plan);
+    }
+
+    @Test
+    void twoThingsMadeOfEachOtherNeverWaitForOneAnother() {
+        Recipe nuggets = recipe(Kind.CRAFT, "nugget", 9, "ingot"), ingot = recipe(Kind.CRAFT, "ingot", 1, repeat("nugget", 9));
+        Book iron = book(nuggets, ingot, recipe(Kind.CRAFT, "chain", 1, "nugget", "ingot", "nugget"),
+                recipe(Kind.CRAFT, "lamp", 1, repeat("nugget", 5)), recipe(Kind.CRAFT, "both", 1, "chain", "lamp", "ingot"));
+        for (int nug = 0; nug < 40; nug++) for (int ing = 0; ing < 12; ing++) {
+            for (String item : List.of("chain", "both")) {
+                Plan plan = plan(iron, Map.of("nugget", nug, "ingot", ing), NO_FURNACE, item, 9);
+                if (plan.any()) work(iron, plan);
+            }
+        }
+    }
+
+    @Test
+    void halfwayThingsNeedRoomInThePackToo() {
+        // 64 gates: planks and sticks lie in the pack at once.
+        Book gates = book(PLANKS, STICKS, recipe(Kind.CRAFT, "gate", 1, "stick", "oak_planks", "stick", "stick", "oak_planks", "stick"));
+        for (int slots = 1; slots < 12; slots++) {
+            Plan plan = MaterialPlanner.plan(gates, Map.of("oak_log", 200), NO_FURNACE, "gate", 64, slots);
+            if (plan.any()) assertTrue(work(gates, plan) <= slots, plan.makes() + " gates in " + slots + " slots");
+        }
+        assertEquals(64, MaterialPlanner.plan(gates, Map.of("oak_log", 200), NO_FURNACE, "gate", 64, PACK).makes());
+    }
+
+    // ---- the work in lots ----
+
+    @Test
+    void aSmeltIsDoneInLotsWithTheirOwnFuel() {
+        Plan plan = plan(STONE, Map.of("cobblestone", 20, "coal", 20), NO_CUTTER, "stone_bricks", 20);
+        List<Lot> lots = MaterialPlanner.lots(STONE, plan, 8);
+        assertEquals(List.of(8, 8, 4, 5), lots.stream().map(Lot::runs).toList(), "20 smelts, then 5 crafts in one go");
+        assertEquals(Map.of("cobblestone", 8, "coal", 1), lots.get(0).uses());
+        assertEquals(Map.of("cobblestone", 8, "coal", 1), lots.get(1).uses());
+        assertEquals(Map.of("cobblestone", 4, "coal", 1), lots.get(2).uses());
+        assertEquals(Map.of("stone", 20), lots.get(3).uses());
+        assertEquals(4, lots.get(2).gives());
+        assertEquals(20, lots.get(3).gives());
+        assertEquals(Map.of("cobblestone", 20, "coal", 3), plan.brings());
+    }
+
+    @Test
+    void whatStillBurnsServesTheNextLot() {
+        Plan plan = plan(STONE, Map.of("cobblestone", 5, "oak_planks", 9), ALL, "stone", 5);
+        assertEquals(Map.of("oak_planks", 4), plan.fuel(), "1.5 smelts a plank");
+        List<Lot> lots = MaterialPlanner.lots(STONE, plan, 2);
+        assertEquals(List.of(2, 1, 1), lots.stream().map(lot -> lot.uses().get("oak_planks")).toList());
+    }
+
+    @Test
+    void aLotMayTakeTwoKindsAndTwoFuels() {
+        Book glass = book(recipe(Kind.SMELT, "glass", 1, "sand|red_sand"));
+        Plan plan = plan(glass, Map.of("sand", 6, "red_sand", 4, "coal", 1, "oak_planks", 5), ALL, "glass", 10);
+        assertEquals(10, plan.makes());
+        List<Lot> lots = MaterialPlanner.lots(glass, plan, 8);
+        assertEquals(Map.of("sand", 6, "red_sand", 2, "coal", 1), lots.get(0).uses());
+        assertEquals(Map.of("red_sand", 2, "oak_planks", 2), lots.get(1).uses());
+    }
+
+    @Test
+    void whatIsSmeltedMayBurnToo() {
+        Book charcoal = book(recipe(Kind.SMELT, "charcoal", 1, "oak_log"));
+        Plan plan = plan(charcoal, Map.of("oak_log", 10), ALL, "charcoal", 3);
+        assertEquals(Map.of("oak_log", 5), plan.brings(), "3 to smelt, 2 to burn");
+        assertEquals(List.of(Map.of("oak_log", 5)), MaterialPlanner.lots(charcoal, plan, 8).stream().map(Lot::uses).toList());
+    }
+
+    @Test
+    void oneFireServesTwoSmeltsInARow() {
+        Book smooth = book(SMELT_STONE, recipe(Kind.SMELT, "smooth_stone", 1, "stone"));
+        Plan plan = plan(smooth, Map.of("cobblestone", 4, "coal", 9), ALL, "smooth_stone", 4);
+        assertEquals(Map.of("coal", 1), plan.fuel());
+        List<Lot> lots = MaterialPlanner.lots(smooth, plan, 8);
+        assertEquals(Map.of("cobblestone", 4, "coal", 1), lots.get(0).uses());
+        assertEquals(Map.of("stone", 4), lots.get(1).uses());
+    }
+
+    // ---- many kinds out of one ledger (the desk's "can make") ----
+
+    private static Map<String, Integer> wants(Object... pairs) {
+        Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) out.put((String) pairs[i], (Integer) pairs[i + 1]);
+        return out;
+    }
+
+    @Test
+    void whatOneKindTakesIsGoneForTheNext() {
+        // 6 planks for 4 stairs, twice: the third four find nothing.
+        assertEquals(Map.of("oak_stairs", 8), MaterialPlanner.makes(WOOD, Map.of("oak_planks", 13), NO_FURNACE,
+                wants("oak_stairs", 12, "stick", 40)), "one plank is left, a stick takes two");
+        assertEquals(Map.of("stick", 24), MaterialPlanner.makes(WOOD, Map.of("oak_planks", 13), NO_FURNACE,
+                wants("stick", 40, "oak_stairs", 12)), "the first in the list goes first");
+    }
+
+    @Test
+    void whatAStepLeavesOverServesTheNext() {
+        // Two logs are 8 planks: 6 for the stairs, the last 2 are 4 sticks.
+        assertEquals(Map.of("oak_stairs", 4, "stick", 4), MaterialPlanner.makes(WOOD, Map.of("oak_log", 2), NO_FURNACE,
+                wants("oak_stairs", 4, "stick", 4)));
+    }
+
+    @Test
+    void theRestIsMadeAnotherWay() {
+        // 8 cut from stone; then the stone is gone and the bricks' other way takes stone too, so 8 it stays.
+        assertEquals(Map.of("stone_bricks", 8), MaterialPlanner.makes(STONE, Map.of("stone", 8), NO_FURNACE,
+                wants("stone_bricks", 20)));
+        Book twoWays = book(recipe(Kind.CUT, "slab", 2, "stone"), recipe(Kind.CRAFT, "slab", 1, "gravel"));
+        assertEquals(Map.of("slab", 9), MaterialPlanner.makes(twoWays, Map.of("stone", 3, "gravel", 5), NO_FURNACE,
+                wants("slab", 9)), "6 cut, 3 crafted");
+    }
+
+    @Test
+    void neverMoreThanWantedAndNothingForNothing() {
+        assertEquals(Map.of("oak_planks", 5), MaterialPlanner.makes(WOOD, Map.of("oak_log", 9), NO_FURNACE,
+                wants("oak_planks", 5)));
+        assertEquals(Map.of(), MaterialPlanner.makes(WOOD, Map.of("dirt", 9), NO_FURNACE, wants("oak_planks", 5)));
+        assertEquals(Map.of(), MaterialPlanner.makes(WOOD, Map.of(), NO_FURNACE, wants("oak_planks", 5, "stick", 1)));
     }
 
     private static String[] repeat(String item, int times) {

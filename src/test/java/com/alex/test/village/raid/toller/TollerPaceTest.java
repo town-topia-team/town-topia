@@ -38,6 +38,20 @@ class TollerPaceTest {
         }
     }
 
+    /** The defenders step back by this: it has to run down to nothing just when he tolls. */
+    @Test
+    void howLongUntilHeTollsRunsDownToTheToll() {
+        TollerPace pace = new TollerPace(100);
+        pace.setOff();
+        int beat = TollerAct.ONE.beat(), whole = TollerPace.WALK_BEATS * beat;
+        for (int passed = 0; passed < whole; passed++) {
+            if (passed > 0 && pace.isBeat(100 + passed)) assertEquals(TollerPace.Next.WALK, pace.beat(false, true));
+            assertEquals(whole - passed, pace.tollsIn(100 + passed), "after " + passed);
+        }
+        assertEquals(TollerPace.Next.TOLL, pace.beat(false, true));
+        assertEquals(0, pace.tollsIn(100 + whole));
+    }
+
     @Test
     void underALowRoofHeWalksOnButNotForever() {
         TollerPace pace = new TollerPace(0);

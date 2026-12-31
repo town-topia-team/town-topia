@@ -36,6 +36,21 @@ public final class MayorBook {
 
     /** Standing at the Mayor: within 8 blocks. */
     private static final double AT_MAYOR_SQR = 64.0;
+    /** Still at a Town Hall: within 32 blocks of its door, as every window opened from a token. */
+    private static final double AT_HALL_SQR = 1024.0;
+
+    /** Whether the Town Hall's button opens the Mayor's window for this player, and if not, why. */
+    public enum HallWay {
+        /** The Mayor stands near this player: the button is as good as a click on it. */
+        HERE,
+        /** Farther off, for people of the village: the same window, limited as by book. */
+        FAR,
+        MAYOR_AWAY, NOT_YOURS, NO_OWNER,
+        /** The hall does not count now (its room or door is broken) or the village is still waking up. */
+        NOT_NOW;
+
+        public boolean opens() { return this == HERE || this == FAR; }
+    }
 
     private MayorBook() {}
 
@@ -91,7 +106,45 @@ public final class MayorBook {
             openGuide(player, MayorBookPayloads.MAYOR_AWAY);
             return;
         }
-        openWindow(player, mayor);
+        openWindow(player, mayor, false);
+    }
+
+    /**
+     * The way from this Town Hall to its Mayor's window ({@code mayor}: null while it is not loaded). Near the Mayor
+     * anybody may, as with a click on it; farther off the rules of the book, without needing one.
+     */
+    public static HallWay wayFromHall(ServerPlayer player, VillageManager village, TownHallBuilding hall, @Nullable MayorEntity mayor) {
+        if (mayor == null || !mayor.isAlive()) return HallWay.MAYOR_AWAY;
+        if (player.distanceToSqr(mayor) < AT_MAYOR_SQR) return HallWay.HERE;
+        if (VillageManagerRegistry.get(player.server).claimsEnabled() && !village.claim().hasOwner()) return HallWay.NO_OWNER;
+        if (!belongs(player, village)) return HallWay.NOT_YOURS;
+        if (village.isAwaitingInitialize() || !hall.isValid() || mayor.resolveManager() != village) return HallWay.NOT_NOW;
+        return HallWay.FAR;
+    }
+
+    /** "Open the Mayor's window" in the Town Hall; false when it does not open now. */
+    public static boolean openFromHall(ServerPlayer player, VillageManager village, TownHallBuilding hall) {
+        if (player.isSpectator()) return false;
+        MayorEntity mayor = HouseRoomMenu.mayorOf(player.serverLevel(), village);
+        switch (wayFromHall(player, village, hall, mayor)) {
+            case HERE -> {
+                player.openMenu(mayor);
+                mayor.markUiOpened(player);
+                return true;
+            }
+            case FAR -> {
+                openWindow(player, mayor, true);
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    /** Whether this player is still at that hall. */
+    public static boolean atHall(Player player, TownHallBuilding hall) {
+        return player.distanceToSqr(hall.getDoorPos().getX() + 0.5, hall.getDoorPos().getY() + 0.5, hall.getDoorPos().getZ() + 0.5) < AT_HALL_SQR;
     }
 
     /** The Mayor's window needs a Town Hall that counts: without one it opens neither by book nor at the Mayor. */
@@ -106,8 +159,8 @@ public final class MayorBook {
         PacketDistributor.sendToPlayer(player, new MayorBookPayloads.OpenGuide(reason));
     }
 
-    /** The Mayor's window by book. The Mayor is not told ({@code markUiOpened}): it walks on and keeps its head. */
-    private static void openWindow(ServerPlayer player, MayorEntity mayor) {
+    /** The Mayor's window by book, or {@code byHall}. The Mayor is not told ({@code markUiOpened}): it walks on and keeps its head. */
+    private static void openWindow(ServerPlayer player, MayorEntity mayor, boolean byHall) {
         player.openMenu(new MenuProvider() {
             @Override
             public Component getDisplayName() {
@@ -116,7 +169,7 @@ public final class MayorBook {
 
             @Override
             public AbstractContainerMenu createMenu(int id, Inventory inventory, Player opener) {
-                return mayor.menuFor(id, inventory, opener, true);
+                return mayor.menuFor(id, inventory, opener, !byHall, byHall);
             }
 
             @Override
@@ -127,30 +180,41 @@ public final class MayorBook {
     }
 
     /** What the window is told about this player and the book. */
-    public static MayorBookInfo infoFor(Player player, @Nullable VillageManager village, boolean byBook) {
-        if (!(player instanceof ServerPlayer serverPlayer)) return new MayorBookInfo(byBook, true, -1L, 0, 0, 0, false, false);
+    public static MayorBookInfo infoFor(Player player, @Nullable VillageManager village, boolean byBook, boolean byHall) {
+        if (!(player instanceof ServerPlayer serverPlayer)) return MayorBookInfo.none(byBook, byHall);
         MayorBookData data = MayorBookData.get(serverPlayer.server);
         boolean steps = byBook && village != null;
         int done = steps ? data.tickSteps(village) : 0;
-        return new MayorBookInfo(byBook, data.hasTaken(serverPlayer),
+        return new MayorBookInfo(byBook, byHall, data.hasTaken(serverPlayer),
                 village == null ? -1L : data.lastLook(serverPlayer, village.getVillageId()),
                 done, steps ? data.newSteps(serverPlayer, village, done) : 0, steps ? FirstStep.offIn(village) : 0,
-                data.stepsHidden(serverPlayer), village != null && !com.alex.test.village.letters.VillageBoards.taken(village));
+                data.stepsHidden(serverPlayer), village != null && !com.alex.test.village.letters.VillageBoards.taken(village),
+                village != null && com.alex.test.village.letters.VillageBoards.stands(village),
+                village == null || com.alex.test.village.letters.VillageBoards.everybodySeen(village));
     }
 
-    /** Whether this player's window of that Mayor may stay open: at the Mayor, or by book inside its village. */
-    public static boolean reaches(Player player, MayorEntity mayor, boolean byBook) {
-        if (!mayor.isAlive()) return false;
-        if (!byBook) return player.distanceToSqr(mayor) < AT_MAYOR_SQR;
-        if (!(player instanceof ServerPlayer serverPlayer) || mayor.level() != player.level()
-                || !carries(player)) return false;
-        VillageManager village = mayor.resolveManager();
-        return village != null && village.contains(player.blockPosition()) && belongs(serverPlayer, village);
+    /** Whether this player stands at that Mayor. */
+    public static boolean atMayor(Player player, MayorEntity mayor) {
+        return mayor.isAlive() && player.distanceToSqr(mayor) < AT_MAYOR_SQR;
     }
 
     /**
-     * The shared check for LOOKING: the Mayor whose window the sender has open and still reaches, at the Mayor or by
-     * book; null otherwise. For answers that change nothing in a village.
+     * Whether this player's window of that Mayor may stay open: at the Mayor, by book inside its village, or opened in
+     * its Town Hall while the player is still there.
+     */
+    public static boolean reaches(Player player, MayorEntity mayor, MayorBookInfo how) {
+        if (!how.remote()) return atMayor(player, mayor);
+        if (!mayor.isAlive() || !(player instanceof ServerPlayer serverPlayer) || mayor.level() != player.level()) return false;
+        VillageManager village = mayor.resolveManager();
+        if (village == null || !belongs(serverPlayer, village)) return false;
+        if (how.byBook()) return carries(player) && village.contains(player.blockPosition());
+        return mayor.getTownHallLink() != null
+                && village.getBuilding(mayor.getTownHallLink().townHallId()) instanceof TownHallBuilding hall && atHall(player, hall);
+    }
+
+    /**
+     * The shared check for LOOKING: the Mayor whose window the sender has open and still reaches, at the Mayor, by
+     * book or from the Town Hall; null otherwise. For answers that change nothing in a village.
      */
     @Nullable
     public static MayorEntity looking(int mayorId, Player sender) {
@@ -158,7 +222,7 @@ public final class MayorBook {
                 || !(player.containerMenu instanceof MayorStatsMenu menu)
                 || menu.mayorId() != mayorId
                 || !(player.level().getEntity(mayorId) instanceof MayorEntity mayor)
-                || !reaches(player, mayor, menu.byBook())) {
+                || !reaches(player, mayor, menu.book())) {
             return null;
         }
         return mayor;
@@ -177,13 +241,13 @@ public final class MayorBook {
 
     /** The whole window again after a change that redraws all of it, opened the same way as before. */
     public static void reopen(ServerPlayer player, MayorEntity mayor) {
-        if (!(player.containerMenu instanceof MayorStatsMenu menu) || !menu.byBook()) {
+        if (!(player.containerMenu instanceof MayorStatsMenu menu) || !menu.remote()) {
             player.openMenu(mayor);
             mayor.markUiOpened(player);
-        } else if (reaches(player, mayor, true)) {
-            openWindow(player, mayor);
+        } else if (reaches(player, mayor, menu.book())) {
+            openWindow(player, mayor, menu.book().byHall());
         } else {
-            // The village was just given up: the book does not open it any more.
+            // The village was just given up: neither the book nor the hall opens it any more.
             player.closeContainer();
         }
     }
@@ -204,7 +268,8 @@ public final class MayorBook {
     /** "Take the Mayor's Book" on the Overview: free, one at a time, for people of the village. */
     public static void take(ServerPlayer player, int mayorId) {
         MayorEntity mayor = looking(mayorId, player);
-        if (mayor == null || carries(player) || !belongs(player, mayor.resolveManager())) return;
+        // A gift is handed over by the Mayor itself, however its window was opened.
+        if (mayor == null || !atMayor(player, mayor) || carries(player) || !belongs(player, mayor.resolveManager())) return;
         if (player.getInventory().getFreeSlot() < 0) {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayors_book.full",
                     "Your inventory is full. Make room for the Mayor's Book first."));
@@ -221,7 +286,7 @@ public final class MayorBook {
     /** "Take the Village Board" on the Overview: the village's first one is free, once. More are crafted. */
     public static void takeBoard(ServerPlayer player, int mayorId) {
         MayorEntity mayor = looking(mayorId, player);
-        VillageManager village = mayor == null ? null : mayor.resolveManager();
+        VillageManager village = mayor == null || !atMayor(player, mayor) ? null : mayor.resolveManager();
         if (village == null || !belongs(player, village) || com.alex.test.village.letters.VillageBoards.taken(village)) return;
         if (!player.getInventory().add(new ItemStack(ModItems.VILLAGE_BOARD.get()))) {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.board.full",

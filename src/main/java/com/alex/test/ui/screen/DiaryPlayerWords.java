@@ -21,7 +21,7 @@ final class DiaryPlayerWords {
                                 + "I owe %1$s my freedom.\nFree! Thank you, %1$s. A thousand times.\n"
                                 + "I thought that was the end of me. Then came %1$s.\n%1$s, if you ever read this: thank you.", name),
                 Tr.s("screen.dynamicvillages.diary.w.player.freed.hard",
-                        "%1$s got me out. I owe %1$s a good day's work.\nFree, thanks to %1$s. I pay my debts.", name),
+                        "%1$s got me out. I owe them a good day's work.\nFree, thanks to %1$s. I pay my debts.", name),
                 Tr.s("screen.dynamicvillages.diary.w.player.freed.easy",
                         "%1$s saved me. I'd like to lie down for a week now.\nSaved by %1$s. No more adventures for me, please.", name),
                 Tr.s("screen.dynamicvillages.diary.w.player.freed.chatty",

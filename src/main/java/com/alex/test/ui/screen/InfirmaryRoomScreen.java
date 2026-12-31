@@ -3,11 +3,13 @@ package com.alex.test.ui.screen;
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.network.InfirmaryRoomPayloads;
-import com.alex.test.network.MayorBuildingPayloads;
 import com.alex.test.ui.InfirmaryRoomMenu;
 import com.alex.test.ui.InfirmaryRoomMenu.Snapshot;
-import com.alex.test.ui.screen.mayor.MayorStatsScreen;
+import com.alex.test.ui.InfirmaryRoomMenu.Trouble;
+import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.villagers.cleric.behavior.FightPotions;
+import com.alex.test.village.villagers.cleric.behavior.InfirmaryReport.Care;
+import com.alex.test.village.villagers.cleric.behavior.InfirmaryReport.Doing;
 import com.alex.test.village.villagers.cleric.behavior.InfirmaryReport.Goods;
 import com.alex.test.village.villagers.cleric.behavior.InfirmaryReport.Healer;
 import com.alex.test.village.villagers.cleric.behavior.InfirmaryReport.OrderState;
@@ -18,20 +20,24 @@ import com.alex.test.village.villagers.cleric.potions.PotionKind;
 import com.alex.test.village.villagers.cleric.potions.PotionOrderRules;
 import com.alex.test.village.villagers.cleric.potions.PotionOrders;
 import com.alex.test.village.villagers.core.Profession;
+import com.alex.test.village.villagers.registry.VillagerJobManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
@@ -39,225 +45,164 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * An Infirmary's window, from its token or the Mayor (12-26): the room as it stands, turning, with whoever is in it
- * live. Patients: who is hurt, how badly, who lies in which bed. Brewing: the clerics' bottles, the brew under way and
- * what is there to brew with. Orders: potions for the player, laid on the Infirmary's shelf. Hovering a line lights up its bed, stand or villager in the room.
- *
- * <p>Built like the Tavern's window: buttons and hover texts are {@code Hit}s made anew every frame.
+ * One Infirmary, looked at from its token or through the Mayor (12-26), since 12-28 as {@link WorkRoomScreen} shows a
+ * room. What the clerics brew and what is ordered from them hangs on the wall. The side panel shows who is hurt and
+ * the beds, what is wrong or would help, the clerics with their bottles and what they brew with, and takes the player's
+ * orders of potions.
  */
-public final class InfirmaryRoomScreen extends AbstractContainerScreen<InfirmaryRoomMenu> {
-    private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 176, CARD_H = 40, TAB_H = 16, TAB_GAP = 4;
-    private static final int LINE = 10, ROW_H = 13, PATIENT_H = 26, ORDER_H = 44, KIND_H = 18, BAR_W = 4, SCROLL_STEP = 14, REBUILD_TICKS = 20;
-    private static final int OK = StorageUi.ACCENT, WARN = 0xFFE6B84A, BAD = 0xFFC7342B, HEALTH = 0xFFD9453C, BREW = 0xFF4FA3C7;
+public final class InfirmaryRoomScreen extends WorkRoomScreen<InfirmaryRoomMenu> {
+    private static final int TAB_TIPS = 1, TAB_CLERICS = 2, TAB_ORDERS = 3;
+    private static final int PATIENT_H = 39, ORDER_H = 47, KIND_H = 19;
 
-    private static final float[] HOVER_TINT = {1f, 0.95f, 0.8f};
-    private static final float[] LIT_TINT = {1f, 0.86f, 0.4f};
-    private static final float[] DIM_TINT = {0.4f, 0.4f, 0.4f};
+    /** The herb bottles in the clerics' pictures: green, to tell them from the red healing potions. */
+    private static final ItemStack HERBS = new ItemStack(Items.SPLASH_POTION);
+    static {
+        HERBS.set(DataComponents.POTION_CONTENTS, new PotionContents(Optional.empty(), Optional.of(0x79A84E), List.of()));
+    }
 
-    private static final int TAB_PATIENTS = 0, TAB_BREWING = 1, TAB_ORDERS = 2;
-
-    /** A clickable or hoverable area of the last frame; {@code lights}: what it lights up in the room. */
-    private record Hit(int x, int y, int width, int height, @Nullable Runnable action, List<Component> tooltip,
-                       Collection<BlockPos> lights) {}
-
-    private final RoomSchematicView view = new RoomSchematicView(new RoomSchematicView.Styler() {
-        @Override public float[] tint(BlockPos target, boolean hovered) {
-            if (!lit.isEmpty()) return lit.contains(target) ? LIT_TINT : DIM_TINT;
-            return hovered ? HOVER_TINT : RoomSchematicView.NO_TINT;
-        }
-        @Override public int boxColor(BlockPos target, int base, boolean hovered) {
-            if (!lit.isEmpty() && !lit.contains(target)) return dim(base);
-            return hovered || !lit.isEmpty() ? RoomSchematicView.lighten(base) : base;
-        }
-    });
-
-    private final List<Hit> hits = new ArrayList<>();
-    /** What hovering a target in the room says. */
-    private final Map<BlockPos, List<Component>> viewTips = new HashMap<>();
-    private Set<BlockPos> lit = Set.of();
-    /** Everything the last build read from the world: equal keys draw the same blocks. */
-    @Nullable private List<Object> builtBlocks;
-    private int seenVersion, ticks;
-    private int tab, scroll, contentHeight;
-    private int hitTop = Integer.MIN_VALUE, hitBottom = Integer.MAX_VALUE;
-    private boolean draggingBar, roomShown;
+    /** The cells of the room somebody in it can be on, beds too, of {@link #tilesOf}. */
+    private Set<BlockPos> tiles = Set.of();
+    @Nullable private Room tilesOf;
 
     public InfirmaryRoomScreen(InfirmaryRoomMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        imageWidth = 600;
-        imageHeight = 350;
-        seenVersion = menu.version();
-    }
-
-    @Override protected void init() {
-        imageWidth = Math.min(600, width - 16);
-        imageHeight = Math.min(350, height - 16);
-        super.init();
-        buildRoom();
-    }
-
-    /** Somebody walking in or a moved chest shows within a second, before the server's next look. */
-    @Override protected void containerTick() {
-        super.containerTick();
-        if (++ticks % REBUILD_TICKS == 0) buildRoom();
     }
 
     private Room room() { return menu.snapshot().room(); }
+    private boolean isUsable() { return menu.snapshot().trouble() == Trouble.NONE; }
+
+    /** To the server, with a click to hear: the change itself shows only once it has answered. */
+    private static void send(CustomPacketPayload packet) {
+        PacketDistributor.sendToServer(packet);
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+    }
 
     // =========================================================================
-    // Room model
+    // The room
     // =========================================================================
 
-    private void buildRoom() {
+    @Override Item token() { return ModItems.INFIRMARY.get(); }
+    @Override Item jobToken() { return VillagerJobManager.tokenItem(Profession.CLERIC); }
+    @Override String placeName() { return Tr.s("screen.dynamicvillages.infirmary.key.free", "Free bed"); }
+    @Override List<Key> keys() {
+        return List.of(new Key(SPOT, placeName()), new Key(USED, Tr.s("screen.dynamicvillages.infirmary.key.taken", "Taken bed")));
+    }
+
+    @Override void drawWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        WorkRoomLook.plasterWall(graphics, x, y, width, height, headH);
+    }
+
+    @Override Model model() {
         Room room = room();
+        List<Place> places = new ArrayList<>();
+        for (BlockPos pos : bedCells(room.beds())) places.add(new Place(pos, null));
+        for (BlockPos pos : room.stands()) places.add(new Place(pos, null));
+        for (BlockPos pos : room.shelves()) places.add(new Place(pos, null));
+        return new Model(room.floor(), places, new HashSet<>(bedCells(room.spareBeds())));
+    }
+
+    /** Beds are named by their heads: the head and the foot of each. */
+    private static List<BlockPos> bedCells(Collection<BlockPos> heads) {
+        List<BlockPos> cells = new ArrayList<>();
+        for (BlockPos head : heads) {
+            cells.add(head);
+            BlockPos foot = TavernRoomScreen.footOf(Minecraft.getInstance().level, head);
+            if (foot != null) cells.add(foot);
+        }
+        return cells;
+    }
+
+    @Override Set<BlockPos> used() { return Set.of(); }
+
+    /** A ribbon over the foot end of every bed: whether it is free. */
+    @Override void addMarks(RoomSchematicView view, @Nullable ClientLevel world) {
+        for (BlockPos head : room().beds()) {
+            BlockPos foot = TavernRoomScreen.footOf(world, head);
+            if (foot == null || !shown(head)) continue;
+            Direction end = Direction.getNearest(foot.getX() - head.getX(), 0, foot.getZ() - head.getZ());
+            double x0 = foot.getX() + (end == Direction.EAST ? 0.78 : 0.03), x1 = foot.getX() + (end == Direction.WEST ? 0.22 : 0.97);
+            double z0 = foot.getZ() + (end == Direction.SOUTH ? 0.78 : 0.03), z1 = foot.getZ() + (end == Direction.NORTH ? 0.22 : 0.97);
+            view.addBox(x0, foot.getY() + 0.57, z0, x1, foot.getY() + 0.6, z1, inBed(head) == null ? SPOT : USED, foot, null, 0, true);
+        }
+    }
+
+    /** Everybody in the room besides the clerics: the patients. */
+    @Override Map<Integer, List<Component>> others() {
+        Map<Integer, List<Component>> people = new HashMap<>();
+        for (Patient patient : menu.snapshot().patients()) if (isInside(patient.entityId())) people.put(patient.entityId(), patientTip(patient));
+        for (Healer healer : menu.snapshot().healers()) people.remove(healer.entityId());
+        return people;
+    }
+
+    private boolean isInside(int entityId) {
         ClientLevel world = Minecraft.getInstance().level;
-        ClientLevel source = world != null && world.isLoaded(menu.doorPos()) ? world : null;
-        List<Object> key = blockKey(source, room);
-        if (key.equals(builtBlocks)) view.clearKeepingBlocks();
-        else view.clear();
-        builtBlocks = key;
-        viewTips.clear();
-
-        List<BlockPos> tiles = room.floor();
-        roomShown = !tiles.isEmpty();
-        if (!roomShown) {
-            view.finish();
-            return;
+        Entity entity = world == null ? null : world.getEntity(entityId);
+        if (entity == null) return false;
+        Room room = room();
+        if (room != tilesOf) {
+            tilesOf = room;
+            tiles = new HashSet<>(room.floor());
+            tiles.addAll(room.beds());
+            tiles.addAll(room.spareBeds());
         }
-
-        // Every piece of furniture, and what hovering it stands for (null: nothing special).
-        Map<BlockPos, BlockPos> pieces = new LinkedHashMap<>();
-        for (List<BlockPos> beds : List.of(room.beds(), room.spareBeds())) {
-            for (BlockPos head : beds) {
-                pieces.put(head, head);
-                BlockPos foot = TavernRoomScreen.footOf(source, head);
-                if (foot != null) pieces.put(foot, head);
-            }
-        }
-        for (BlockPos pos : room.stands()) pieces.put(pos, pos);
-        for (BlockPos pos : room.shelves()) pieces.put(pos, pos);
-        if (source != null) for (BlockPos pos : TavernRoomScreen.otherFurniture(source, tiles, pieces.keySet())) pieces.putIfAbsent(pos, null);
-
-        Set<BlockPos> objects = pieces.keySet();
-        List<BlockPos> doors = RoomSchematicView.doorCells(source, menu.doorPos());
-        Set<BlockPos> floor = RoomSchematicView.fillFloor(tiles, objects);
-        Set<BlockPos> inside = new HashSet<>(floor);
-        inside.addAll(objects);
-        inside.addAll(doors);
-        view.centerOn(inside);
-        view.addShell(source, floor, inside, doors, menu.doorPos(), "D");
-        if (source != null) {
-            for (BlockPos tile : RanchRoomScreen.coverings(source, floor)) {
-                if (!objects.contains(tile)) view.addDraw(source, tile, 0, null);
-            }
-        }
-        pieces.forEach((pos, target) -> addPiece(source, pos, target, objects));
-        if (world != null) {
-            for (Patient patient : menu.snapshot().patients()) addPerson(world, patient.entityId(), floor);
-            for (Healer healer : menu.snapshot().healers()) addPerson(world, healer.entityId(), floor);
-        }
-        view.finish();
-        describe(source, room);
-    }
-
-    /** The block itself with what stands on it, or a plain box when the world does not have it. */
-    private void addPiece(@Nullable ClientLevel world, BlockPos pos, @Nullable BlockPos target, Set<BlockPos> pieces) {
-        if (world != null && view.addDraw(world, pos, 0, target)) {
-            view.addBlockBox(pos, 0, 1, target, null);
-            BlockPos up = pos.above();
-            if (!pieces.contains(up) && TavernRoomScreen.isLow(world, up)) view.addDraw(world, up, 0, target);
-            return;
-        }
-        view.addBox(pos.getX() + 0.1, pos.getY(), pos.getZ() + 0.1, pos.getX() + 0.9, pos.getY() + 0.7, pos.getZ() + 0.9,
-                RoomSchematicView.WALL, target, null, 0, true);
-    }
-
-    /** Somebody in the room, live: drawn where they are each frame. Those elsewhere are only in the list. */
-    private void addPerson(ClientLevel world, int entityId, Set<BlockPos> floor) {
-        Entity entity = world.getEntity(entityId);
-        if (entity == null) return;
         BlockPos at = entity.blockPosition();
-        boolean inside = false;
-        for (int up = -1; up <= 1 && !inside; up++) {
-            for (int dx = -1; dx <= 1 && !inside; dx++) for (int dz = -1; dz <= 1 && !inside; dz++) {
-                inside = (dx == 0 && dz == 0 || entity.getPose() == net.minecraft.world.entity.Pose.SLEEPING) && floor.contains(at.offset(dx, up, dz));
+        // Lying down one may be a tile off.
+        int round = entity.getPose() == Pose.SLEEPING ? 1 : 0;
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-round, -1, -round), at.offset(round, 1, round))) if (tiles.contains(pos)) return true;
+        return false;
+    }
+
+    /** What to light up for somebody: themselves and their bed or stand, as far as they are in this room. */
+    private List<BlockPos> lightsOf(int entityId, @Nullable BlockPos place) {
+        List<BlockPos> lights = new ArrayList<>();
+        if (isInside(entityId)) lights.add(targetOf(entityId));
+        if (place != null && room().beds().contains(place)) lights.addAll(bedCells(List.of(place)));
+        else if (place != null && room().stands().contains(place)) lights.add(place);
+        return lights;
+    }
+
+    @Override void describe(@Nullable ClientLevel world) {
+        Room room = room();
+        for (BlockPos bed : room.beds()) {
+            Patient patient = inBed(bed);
+            for (BlockPos cell : bedCells(List.of(bed))) {
+                tip(cell, named(world, bed, Items.RED_BED), patient == null ? bedTip()
+                        : List.of(Component.literal(patient.name()), Component.literal(careOf(patient)).withColor(inkOf(patient))));
             }
         }
-        if (inside) view.addEntity(entityId, entity.getType(), targetOf(entityId), 0);
-    }
-
-    /** People have no tile of their own in the view: a made-up cell far below the world names each. */
-    private static BlockPos targetOf(int entityId) {
-        return new BlockPos(entityId, -100000, 0);
-    }
-
-    /** The room's lists and the state of every block in and round the room. */
-    private List<Object> blockKey(@Nullable ClientLevel source, Room room) {
-        List<Object> key = new ArrayList<>();
-        key.add(source != null);
-        key.add(room);
-        if (source == null || room.floor().isEmpty()) return key;
-        BlockPos min = menu.doorPos(), max = min;
-        for (BlockPos t : room.floor()) {
-            min = BlockPos.min(min, t);
-            max = BlockPos.max(max, t);
-        }
-        for (BlockPos pos : BlockPos.betweenClosed(min.offset(-3, -1, -3), max.offset(3, 2, 3))) key.add(source.getBlockState(pos));
-        return key;
-    }
-
-    // =========================================================================
-    // Hover texts of the room
-    // =========================================================================
-
-    private void describe(@Nullable ClientLevel world, Room room) {
-        tip(menu.doorPos(), Tr.lines("screen.dynamicvillages.room.door", "Door"));
-        for (BlockPos bed : room.beds()) {
-            tip(bed, named(world, bed));
-            Patient patient = inBed(bed);
-            if (patient == null) tip(bed, Tr.lines("screen.dynamicvillages.infirmary.view.bed", "Free. A hurt villager can lie down here."));
-            else tip(bed, List.of(Component.literal(patient.name())), List.of(Component.literal(careOf(patient))));
-        }
-        for (BlockPos bed : room.spareBeds()) {
-            tip(bed, named(world, bed), Tr.lines("screen.dynamicvillages.infirmary.view.spare_bed", "Not used.\nAn Infirmary takes six patients at most."));
-        }
+        for (BlockPos cell : bedCells(room.spareBeds())) tip(cell, named(world, cell, Items.RED_BED), spareTip());
         for (BlockPos stand : room.stands()) {
-            tip(stand, named(world, stand));
+            tip(stand, named(world, stand, Items.BREWING_STAND));
             Healer at = null;
             for (Healer healer : menu.snapshot().healers()) if (stand.equals(healer.stand())) at = healer;
-            if (at != null && at.percent() >= 0) tip(stand, List.of(Component.literal(at.name())), List.of(Component.literal(brewOf(at) + " " + at.percent() + "%")));
+            if (at != null && at.percent() >= 0) tip(stand, List.of(Component.literal(at.name()), Component.literal(brewOf(at) + " " + at.percent() + "%").withColor(USED)));
             else tip(stand, Tr.lines("screen.dynamicvillages.infirmary.view.stand", "The cleric brews here.\nWhat you put in stays yours."));
         }
-        for (BlockPos shelf : room.shelves()) {
-            tip(shelf, named(world, shelf), Tr.lines("screen.dynamicvillages.infirmary.view.shelf", "A chest of the Infirmary.\nPotions you order are laid in here."));
-        }
-        for (Patient patient : menu.snapshot().patients()) tip(targetOf(patient.entityId()), patientTip(patient));
-        for (Healer healer : menu.snapshot().healers()) {
-            if (viewTips.containsKey(targetOf(healer.entityId()))) continue;
-            tip(targetOf(healer.entityId()), List.of(Component.literal(healer.name()), Component.literal(Profession.CLERIC.shownName())));
-        }
+        for (BlockPos shelf : room.shelves()) tip(shelf, named(world, shelf, Items.CHEST), shelfTip());
+        describeShared(Map.of(), List.of());
+    }
+
+    private static List<Component> bedTip() {
+        return Tr.lines("screen.dynamicvillages.infirmary.view.bed", "Free. A hurt villager can lie down here.");
+    }
+
+    private static List<Component> spareTip() {
+        return Tr.lines("screen.dynamicvillages.infirmary.view.spare_bed", "Not used.\nAn Infirmary takes six patients at most.");
+    }
+
+    private static List<Component> shelfTip() {
+        return Tr.lines("screen.dynamicvillages.infirmary.view.shelf", "A chest of the Infirmary.\nPotions you order are laid in here.");
     }
 
     @Nullable private Patient inBed(BlockPos bed) {
         for (Patient patient : menu.snapshot().patients()) if (bed.equals(patient.bed())) return patient;
         return null;
-    }
-
-    @SafeVarargs
-    private void tip(BlockPos target, List<Component>... parts) {
-        List<Component> lines = viewTips.computeIfAbsent(target, t -> new ArrayList<>());
-        for (List<Component> part : parts) lines.addAll(part);
-    }
-
-    private static List<Component> named(@Nullable ClientLevel world, BlockPos pos) {
-        BlockState state = world == null ? null : world.getBlockState(pos);
-        return state == null || state.isAir() ? List.of() : List.of(state.getBlock().getName());
     }
 
     // =========================================================================
@@ -271,9 +216,16 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
             case IN_BED -> Tr.s("screen.dynamicvillages.infirmary.care.bed", "In bed");
             case ASLEEP_IN_BED -> Tr.s("screen.dynamicvillages.infirmary.care.asleep", "Asleep in bed");
             case ON_THE_WAY -> Tr.s("screen.dynamicvillages.infirmary.care.way", "On the way to bed");
-            case NO_FREE_BED -> Tr.s("screen.dynamicvillages.infirmary.care.no_bed", "Hurt, no free bed");
-            case UP -> Tr.s("screen.dynamicvillages.infirmary.care.up", "Hurt, still up");
+            case NO_FREE_BED -> isWellAgain(patient) ? Tr.s("screen.dynamicvillages.infirmary.care.saved_no_bed", "Saved today, no free bed")
+                    : Tr.s("screen.dynamicvillages.infirmary.care.no_bed", "Hurt, no free bed");
+            case UP -> isWellAgain(patient) ? Tr.s("screen.dynamicvillages.infirmary.care.saved_up", "Saved today, still up")
+                    : Tr.s("screen.dynamicvillages.infirmary.care.up", "Hurt, still up");
         };
+    }
+
+    /** In the list for the rest he should have, not for his health. */
+    private static boolean isWellAgain(Patient patient) {
+        return patient.savedToday() && patient.health() * 2 > patient.maxHealth();
     }
 
     private static List<Component> patientTip(Patient patient) {
@@ -284,8 +236,8 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
         lines.add(Component.literal(careOf(patient)));
         // Only of one who does: up and about, waiting for a bed or a bell, he is not resting.
         boolean toBed = patient.bed() != null;
-        if (patient.savedToday() && !toBed) lines.addAll(Tr.lines("screen.dynamicvillages.infirmary.saved_up.tip", "The cleric saved them today."));
-        else if (patient.savedToday()) lines.addAll(Tr.lines("screen.dynamicvillages.infirmary.saved.tip", "The cleric saved them today.\nThey rest in bed until morning."));
+        if (patient.savedToday() && !toBed) lines.addAll(Tr.lines("screen.dynamicvillages.infirmary.saved_up.tip", "They were struck down today\nand got up again."));
+        else if (patient.savedToday()) lines.addAll(Tr.lines("screen.dynamicvillages.infirmary.saved.tip", "They were struck down today\nand got up again.\nThey rest in bed until morning."));
         else if (patient.secondsLeft() >= 0) {
             lines.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.left", "Up again in about %s s, sooner with the cleric's help", patient.secondsLeft())));
         }
@@ -299,233 +251,313 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
                 : Tr.s("screen.dynamicvillages.infirmary.brew.herbs", "Brewing herb bottles");
     }
 
-    // =========================================================================
-    // Layout
-    // =========================================================================
-
-    private static String resetLabel() { return Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"); }
-    private int viewLeft() { return leftPos + PAD + 1; }
-    private int viewTop() { return topPos + HEADER_H + 1; }
-    private int viewRight() { return sideLeft() - 7; }
-    private int viewBottom() { return topPos + imageHeight - PAD - FOOTER_H - 1; }
-    private int sideLeft() { return leftPos + imageWidth - PAD - SIDE_W; }
-    private int sideTop() { return topPos + HEADER_H; }
-    private int sideBottom() { return topPos + imageHeight - PAD; }
-    private int contentX() { return sideLeft() + 6; }
-    private int fullWidth() { return SIDE_W - 12; }
-    private int resetWidth() { return 26 + font.width(resetLabel()); }
-    private int resetX() { return leftPos + imageWidth - PAD - resetWidth(); }
-    private static String mayorLabel() { return Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"); }
-    private boolean fromMayor() { return menu.mayorId() >= 0; }
-    private int mayorWidth() { return 26 + font.width(mayorLabel()); }
-    private int mayorX() { return resetX() - TAB_GAP - mayorWidth(); }
-    private int headerY() { return topPos + 4; }
-    private int tabY() { return sideTop() + 6 + CARD_H + 6; }
-    private int bandTop() { return tabY() + TAB_H + 6; }
-    private int bandBottom() { return sideBottom() - 6; }
-    private int bandHeight() { return bandBottom() - bandTop(); }
-    private int scrollMax() { return Math.max(0, contentHeight - bandHeight()); }
-    private int bandWidth() { return fullWidth() - (scrollMax() > 0 ? BAR_W + 4 : 0); }
-    private int barX() { return contentX() + fullWidth() - BAR_W; }
+    private static int inkOf(Patient patient) {
+        return patient.care() == Care.ON_THE_GROUND ? StorageUi.DENIED
+                : patient.visited() || patient.care() == Care.IN_BED || patient.care() == Care.ASLEEP_IN_BED ? USED
+                : isWellAgain(patient) ? StorageUi.MUTED : StorageUi.GOLD;
+    }
 
     // =========================================================================
-    // Drawing
+    // The clerics
     // =========================================================================
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int x = leftPos, y = topPos;
-        graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
-        graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
-        graphics.renderFakeItem(new ItemStack(ModItems.INFIRMARY.get()), x + PAD, y + 6);
-        graphics.drawString(font, trim(title.getString(), (fromMayor() ? Math.min(mayorX(), resetX()) : resetX()) - (x + PAD + 20) - 6), x + PAD + 20, y + 10, StorageUi.TEXT, false);
-        headerButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(), false, mouseX, mouseY, view::resetCamera);
-        if (fromMayor()) {
-            headerButton(graphics, mayorX(), mayorWidth(), Items.WRITABLE_BOOK, mayorLabel(), false, mouseX, mouseY, this::backToMayor);
-        }
-
-        view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        view.render(graphics, font);
-        if (!roomShown) {
-            graphics.drawCenteredString(font, trim(Tr.s("screen.dynamicvillages.room.unavailable", "Room unavailable now"),
-                    viewRight() - viewLeft() - 8), (viewLeft() + viewRight()) / 2, (viewTop() + viewBottom()) / 2 - 4, StorageUi.MUTED);
-        }
-        renderKey(graphics);
-
-        graphics.fill(sideLeft(), sideTop(), sideLeft() + SIDE_W, sideBottom(), StorageUi.PANEL_DARK);
-        renderSidePanel(graphics, mouseX, mouseY);
+    @Override List<Worker> workers() {
+        return menu.snapshot().healers().stream().map(this::worker).toList();
     }
 
-    private void backToMayor() {
-        MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-        PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+    private Worker worker(Healer healer) {
+        List<Work> belt = new ArrayList<>();
+        boolean own = healer.percent() >= 0 && healer.order() == null, fight = healer.percent() >= 0 && healer.fight();
+        addBottles(belt, HERBS, healer.herbs(), own && !healer.strong(), Tr.s("screen.dynamicvillages.infirmary.herbs", "Herb bottles"),
+                Tr.lines("screen.dynamicvillages.infirmary.herbs.tip", "Made from herbs, need nothing from storage.\nThrown at the hurt, they heal a little."));
+        addBottles(belt, PotionOrders.bottle(PotionKind.HEALING), healer.potions(), own && healer.strong(), Tr.s("screen.dynamicvillages.infirmary.potions", "Healing potions"),
+                Tr.lines("screen.dynamicvillages.infirmary.potions.tip", "Heal more than herb bottles.\nThree take 1 nether wart and 1 melon slice."));
+        addBottles(belt, PotionOrders.bottle(PotionKind.STRENGTH), healer.strength(), fight && healer.order() == PotionKind.STRENGTH,
+                Tr.s("screen.dynamicvillages.infirmary.fight.strength", "Strength for the guards"),
+                Tr.lines("screen.dynamicvillages.infirmary.fight.strength.tip", "Brewed when a raid is on its way.\nThe cleric hands one to each guard,\nwho drinks it when the raiders come."));
+        addBottles(belt, PotionOrders.bottle(PotionKind.WEAKNESS), healer.weakness(), fight && healer.order() == PotionKind.WEAKNESS,
+                FightPotions.on ? Tr.s("screen.dynamicvillages.infirmary.fight.weakness", "Weakness to throw")
+                        : Tr.s("screen.dynamicvillages.infirmary.cure.weakness", "Weakness for the Cursed"),
+                FightPotions.on ? Tr.lines("screen.dynamicvillages.infirmary.fight.weakness.tip", "Thrown at the monster that hits hardest.\nThree take 1 nether wart and 1 spider eye.")
+                        : Tr.lines("screen.dynamicvillages.infirmary.cure.weakness.tip", "With a golden apple from storage\nit cures a Cursed villager.\nThree take 1 nether wart and 1 spider eye."));
+        // One that is hurt itself: that comes before what it does.
+        Patient hurt = asPatient(healer);
+        boolean down = hurt != null && !hurt.visited() && (hurt.care() == Care.ON_THE_GROUND || hurt.care() == Care.IN_BED || hurt.care() == Care.ASLEEP_IN_BED);
+        return new Worker(healer.entityId(), healer.name(), healer.level(), isInside(healer.entityId()), down ? careOf(hurt) : doing(healer),
+                down ? inkOf(hurt) : inkOf(isAtWork(healer), healer.doing() == Doing.ASLEEP, healer.reason()), hurt != null ? patientTip(hurt) : healerTip(healer), belt);
     }
 
-    private void headerButton(GuiGraphics graphics, int x, int width, @Nullable Item icon, String label, boolean selected,
-                              int mouseX, int mouseY, Runnable action) {
-        int y = headerY();
-        boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 20);
-        graphics.fill(x, y, x + width, y + 20, selected ? StorageUi.ACCENT : hover ? StorageUi.BUTTON_HOVER_BORDER : StorageUi.PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + width - 1, y + 19, selected ? StorageUi.ROW_SELECTED : hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
-        int content = x + (width - (icon != null ? 20 : 0) - font.width(label)) / 2;
-        if (icon != null) {
-            graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-            content += 20;
-        }
-        graphics.drawString(font, label, content, y + 6, StorageUi.TEXT, false);
-        hit(x, y, width, 20, action, List.of(), List.of());
+    @Nullable private Patient asPatient(Healer healer) {
+        for (Patient patient : menu.snapshot().patients()) if (patient.entityId() == healer.entityId() && !isWellAgain(patient)) return patient;
+        return null;
     }
 
-    /** The camera controls, when there is room. */
-    private void renderKey(GuiGraphics graphics) {
-        String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate \u2022 Right-drag: pan \u2022 Scroll: zoom");
-        if (viewLeft() + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), viewBottom() + 5, StorageUi.MUTED, false);
-        }
+    /** One kind of bottle on the belt, with its number; left out while there is none and none is brewed. */
+    private static void addBottles(List<Work> belt, ItemStack look, int count, boolean brewed, String name, List<Component> about) {
+        if (count <= 0 && !brewed) return;
+        List<Component> words = new ArrayList<>(List.of(Component.literal(name + ": " + count)));
+        if (brewed) words.add(Tr.c("screen.dynamicvillages.infirmary.brewed_now", "Three more are being brewed").withColor(USED));
+        words.addAll(about);
+        belt.add(new Work(look, count, brewed, false, false, words, 1, count + ""));
     }
 
-    /** A clickable or hoverable area, cut to the part of the scrolling band on screen. */
-    private void hit(int x, int y, int width, int height, @Nullable Runnable action, List<Component> tooltip,
-                     Collection<BlockPos> lights) {
-        int top = Math.max(y, hitTop), bottom = Math.min(y + height, hitBottom);
-        if (bottom > top) hits.add(new Hit(x, top, width, bottom - top, action, tooltip, lights));
+    private static boolean isAtWork(Healer healer) {
+        return healer.doing() != Doing.ASLEEP && healer.doing() != Doing.BREAK;
     }
 
-    private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
-        Snapshot now = menu.snapshot();
-        int x = contentX(), y = sideTop() + 6, width = fullWidth(), taken = 0;
-        for (BlockPos bed : now.room().beds()) if (inBed(bed) != null) taken++;
-        boolean ready = now.trouble() == InfirmaryRoomMenu.Trouble.NONE;
-        StorageUi.row(graphics, x, y, width, CARD_H, false, false);
-        graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, ready ? OK : BAD);
-        graphics.renderFakeItem(new ItemStack(ModItems.INFIRMARY.get()), x + 8, y + 12);
-        String status = switch (now.trouble()) {
-            case NONE -> Tr.s("screen.dynamicvillages.infirmary.status.ready", "Ready for the hurt");
-            case ROOM -> Tr.s("screen.dynamicvillages.tavern.tip.room", "The room is not closed");
-            case WAY -> Tr.s("screen.dynamicvillages.tavern.tip.way", "Villagers can't get here");
+    private static String doing(Healer healer) {
+        return switch (healer.doing()) {
+            case HEALING -> Tr.s("screen.dynamicvillages.infirmary.doing.healing", "Helping the hurt");
+            case VISITING -> Tr.s("screen.dynamicvillages.infirmary.doing.visiting", "Visiting somebody");
+            case BREWING -> healer.percent() >= 0 ? brewOf(healer) : Tr.s("screen.dynamicvillages.infirmary.doing.brewing", "Getting ready to brew");
+            case SHELVING -> Tr.s("screen.dynamicvillages.infirmary.doing.shelving", "Putting potions away");
+            case PRAYING -> Tr.s("screen.dynamicvillages.infirmary.doing.praying", "Praying for the village");
+            case ON_CALL -> Tr.s("screen.dynamicvillages.infirmary.doing.on_call", "Standing by in the fight");
+            case WORKING -> Tr.s("screen.dynamicvillages.kitchen.cook.working", "At work");
+            case ASLEEP -> Tr.s("screen.dynamicvillages.kitchen.cook.asleep", "Asleep");
+            case BREAK -> healer.reason() == WorkReason.NONE ? Tr.s("screen.dynamicvillages.kitchen.cook.break", "Not at work now")
+                    : WorkReasonText.title(healer.reason(), Profession.CLERIC);
         };
-        graphics.drawString(font, trim(status, width - 36), x + 30, y + 6, ready ? StorageUi.TEXT : StorageUi.DENIED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.infirmary.card.beds", "Beds taken: %s of %s", taken, now.room().beds().size()), width - 36),
-                x + 30, y + 17, StorageUi.MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.infirmary.card.clerics", "Clerics: %s", now.healers().size()), width - 36),
-                x + 30, y + 28, StorageUi.MUTED, false);
-        hit(x, y, width, CARD_H, null, Tr.lines("screen.dynamicvillages.infirmary.card.tip",
+    }
+
+    private static List<Component> healerTip(Healer healer) {
+        List<Component> lines = new ArrayList<>(List.of(Component.literal(healer.name())));
+        boolean idle = healer.doing() == Doing.BREAK;
+        lines.add(Component.literal(doing(healer)).withColor(isAtWork(healer) ? USED : idle ? WorkReasonText.colour(healer.reason()) : StorageUi.MUTED));
+        if (idle && healer.reason() != WorkReason.NONE) lines.addAll(WorkReasonText.fix(healer.reason(), Profession.CLERIC));
+        if (healer.percent() >= 0) lines.add(Component.literal(brewOf(healer) + " " + healer.percent() + "%").withColor(USED));
+        lines.addAll(Tr.lines("screen.dynamicvillages.infirmary.belt.count", "Bottles on the belt: %1$s of %2$s.\nA higher level carries more.",
+                healer.herbs() + healer.potions(), healer.most()));
+        return lines;
+    }
+
+    // =========================================================================
+    // On the wall: what is brewed, then what is ordered
+    // =========================================================================
+
+    @Override List<Slip> workSlips() {
+        List<Slip> slips = new ArrayList<>();
+        for (Healer healer : menu.snapshot().healers()) {
+            if (healer.percent() < 0) continue;
+            // A brew for an order shows on the order's own slip; not that of a second cleric at it, or of an order taken back.
+            if (menu.snapshot().orders().stream().anyMatch(order -> !healer.fight() && order.kind() == healer.order() && order.percent() == healer.percent())) continue;
+            ItemStack look = healer.order() != null ? PotionOrders.bottle(healer.order()) : healer.strong() ? PotionOrders.bottle(PotionKind.HEALING) : HERBS;
+            List<Component> words = new ArrayList<>(List.of(Component.literal(brewOf(healer)), Component.literal(healer.name() + ", " + healer.percent() + "%").withColor(USED)));
+            words.addAll(Tr.lines("screen.dynamicvillages.infirmary.brew.tip", "Three bottles at a time.\nCalled away, the cleric goes on later."));
+            slips.add(new Slip(look, PotionOrderRules.BATCH + "", WorkRoomLook.SLIP_NOW, healer.percent() / 100.0, false, words, lightsOf(healer.entityId(), healer.stand())));
+        }
+        for (Ordered order : menu.snapshot().orders()) {
+            boolean ready = order.state() == OrderState.READY || order.state() == OrderState.SHELVING;
+            slips.add(new Slip(PotionOrders.bottle(order.kind()), order.count() + "", ready || order.percent() >= 0 ? WorkRoomLook.SLIP_NOW : 0,
+                    ready ? 1 : Math.max(0, order.percent()) / 100.0, true, orderTip(order), room().shelves()));
+        }
+        return slips;
+    }
+
+    @Override String slipTitle() { return Tr.s("screen.dynamicvillages.infirmary.slips", "Brewing and orders"); }
+    @Override String noSlips() { return Tr.s("screen.dynamicvillages.infirmary.slips.none", "Nothing is brewed or ordered now"); }
+
+    // =========================================================================
+    // Tips: what is wrong, then what would help
+    // =========================================================================
+
+    /** Whether every cleric is known and switched off in its settings. */
+    private boolean allOff() {
+        Snapshot now = menu.snapshot();
+        return !now.healers().isEmpty() && now.unseen() == 0 && now.healers().stream().allMatch(healer -> healer.reason() == WorkReason.WORK_SWITCHED_OFF);
+    }
+
+    /** The patients without those who are well and only rest. */
+    private int hurt() {
+        return (int) menu.snapshot().patients().stream().filter(patient -> !isWellAgain(patient)).count();
+    }
+
+    @Override List<Tip> tips() {
+        Snapshot now = menu.snapshot();
+        Room room = now.room();
+        List<Tip> tips = new ArrayList<>();
+        if (now.trouble() == Trouble.ROOM) {
+            tips.add(new Tip(true, Items.OAK_DOOR, Tr.s("screen.dynamicvillages.kitchen.tip.room", "The room is not closed"),
+                    Tr.s("screen.dynamicvillages.kitchen.tip.room.how", "Check the walls, the roof and the door next to the token."), List.of()));
+        } else if (now.trouble() == Trouble.WAY) {
+            tips.add(new Tip(true, Items.OAK_DOOR, Tr.s("screen.dynamicvillages.kitchen.tip.way", "Villagers can't get here"),
+                    Tr.s("screen.dynamicvillages.kitchen.tip.way.how", "Clear or repair the path to this door."), List.of()));
+        }
+        // An open room's beds and chests are not counted: only what is wrong with the room is known.
+        boolean known = now.trouble() != Trouble.ROOM;
+        if (known && room.beds().isEmpty()) {
+            tips.add(new Tip(true, Items.RED_BED, Tr.s("screen.dynamicvillages.infirmary.status.no_beds", "No beds yet"),
+                    Tr.s("screen.dynamicvillages.infirmary.tip.beds.how", "Put a bed in this room. Badly hurt villagers lie down in it and get well."), List.of()));
+        }
+        if (now.healers().isEmpty() && now.unseen() == 0) {
+            tips.add(new Tip(true, jobToken(), Tr.s("screen.dynamicvillages.infirmary.tip.cleric", "The village has no cleric"),
+                    Tr.s("screen.dynamicvillages.infirmary.tip.cleric.how", "Give a villager the Cleric job. Until then the hurt heal slowly and nobody brews."), List.of()));
+        }
+        if (allOff()) {
+            tips.add(new Tip(true, Items.COMPARATOR, Tr.s("screen.dynamicvillages.infirmary.tip.off", "Healing is switched off"),
+                    Tr.s("screen.dynamicvillages.infirmary.tip.off.how", "Open a cleric's settings and switch Working on."), List.of()));
+        }
+        if (known && room.stands().isEmpty()) {
+            tips.add(new Tip(false, Items.BREWING_STAND, Tr.s("screen.dynamicvillages.infirmary.tip.stand", "A brewing stand"),
+                    Tr.s("screen.dynamicvillages.infirmary.tip.stand.how", "Without one the cleric brews by hand, which takes twice as long."), List.of()));
+        }
+        if (known && room.shelves().isEmpty()) {
+            tips.add(new Tip(false, Items.CHEST, Tr.s("screen.dynamicvillages.infirmary.tip.chest", "A chest for potions"),
+                    Tr.s("screen.dynamicvillages.infirmary.order.need_shelf", "Put a chest or a barrel in the Infirmary first. Finished potions are laid in it."), List.of()));
+        }
+        if (known && room.beds().size() == 1) {
+            tips.add(new Tip(false, Items.RED_BED, Tr.s("screen.dynamicvillages.infirmary.tip.more_beds", "More beds"),
+                    Tr.s("screen.dynamicvillages.infirmary.more_beds", "Every bed more is a patient more, up to six."), List.of()));
+        }
+        if (now.goods().wart() <= 0) {
+            tips.add(new Tip(false, Items.NETHER_WART, Tr.s("screen.dynamicvillages.infirmary.tip.wart", "Nether wart for potions"),
+                    Tr.s("guide.dynamicvillages.hurt.wart", "Better potions need nether wart. Put down soul sand in the village and plant one wart on it. A Farmer fills the rest.") + " "
+                            + Tr.s("screen.dynamicvillages.infirmary.wart.tip", "Up to 8 are kept for the Farmer's bare soul sand."), List.of()));
+        }
+        if (now.goods().of(PotionKind.HEALING) <= 0) {
+            tips.add(new Tip(false, Items.MELON_SLICE, Tr.s("screen.dynamicvillages.infirmary.tip.melon", "Melon slices for potions"),
+                    Tr.s("screen.dynamicvillages.infirmary.tip.melon.how", "Healing potions need them. A Farmer grows melons. Until then the cleric makes herb bottles."), List.of()));
+        }
+        return tips;
+    }
+
+    // =========================================================================
+    // The panel
+    // =========================================================================
+
+    @Override List<Tab> tabs(List<Tip> tips) {
+        int hurt = hurt();
+        return List.of(new Tab(Items.RED_BED, Tr.s("screen.dynamicvillages.infirmary.tab.patients", "Patients"), hurt == 0 ? null : hurt + ""),
+                new Tab(Items.BELL, tips.isEmpty() ? Tr.s("screen.dynamicvillages.kitchen.tab.tips", "Tips")
+                        : Tr.s("screen.dynamicvillages.kitchen.tab.tips_count", "Tips (%s)", tips.size()), tips.isEmpty() ? null : tips.size() + ""),
+                new Tab(jobToken(), Tr.s("screen.dynamicvillages.infirmary.tab.clerics", "Clerics"), null),
+                new Tab(Items.BREWING_STAND, Tr.s("screen.dynamicvillages.infirmary.tab.orders", "Orders"), null));
+    }
+
+    @Override int renderPage(GuiGraphics graphics, int tab, List<Tip> tips, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
+        return switch (tab) {
+            case TAB_TIPS -> renderTipsPage(graphics, tips, x, y, width);
+            case TAB_CLERICS -> renderClerics(graphics, x, y, width, mouseX, mouseY, hoverY);
+            case TAB_ORDERS -> renderOrders(graphics, x, y, width, mouseX, hoverY);
+            default -> renderPatients(graphics, x, y, width, mouseX, hoverY);
+        };
+    }
+
+    /** Whether the hurt can come here, how many there are, and how many of the beds are taken. */
+    @Override void renderStatus(GuiGraphics graphics, int x, int y, int width) {
+        Snapshot now = menu.snapshot();
+        Tip trouble = tips().stream().filter(Tip::broken).findFirst().orElse(null);
+        boolean unseen = trouble == null && now.healers().isEmpty();
+        int beds = now.room().beds().size(), taken = takenBeds().size();
+        boolean full = trouble == null && !unseen && taken >= beds;
+        graphics.drawString(font, trim(trouble != null ? trouble.title() : unseen ? Tr.s("screen.dynamicvillages.infirmary.status.unseen", "No cleric in sight now")
+                : full ? Tr.s("screen.dynamicvillages.infirmary.status.full", "Every bed is taken") : Tr.s("screen.dynamicvillages.infirmary.status.ready", "Ready for the hurt"), width), x, y,
+                trouble != null ? StorageUi.DENIED : unseen || full ? StorageUi.GOLD : StorageUi.TEXT, false);
+        int clerics = now.healers().size(), hurt = hurt();
+        graphics.drawString(font, trim(clerics == 1 ? Tr.s("screen.dynamicvillages.infirmary.status.cleric", "1 cleric, %s hurt", hurt)
+                : Tr.s("screen.dynamicvillages.infirmary.status.clerics", "%1$s clerics, %2$s hurt", clerics, hurt), width), x, y + 11, StorageUi.MUTED, false);
+        hit(x, y, width, 20, null, Tr.lines("screen.dynamicvillages.infirmary.card.tip",
                 "Badly hurt villagers lie down here when it is quiet.\nThey heal in bed, faster with the cleric's help."), List.of());
 
-        int third = (width - 4) / 3;
-        tabButton(graphics, TAB_PATIENTS, x, third, Tr.s("screen.dynamicvillages.infirmary.tab.patients", "Patients"), mouseX, mouseY);
-        tabButton(graphics, TAB_BREWING, x + third + 2, third, Tr.s("screen.dynamicvillages.infirmary.tab.brewing", "Brewing"), mouseX, mouseY);
-        tabButton(graphics, TAB_ORDERS, x + 2 * (third + 2), width - 2 * (third + 2), Tr.s("screen.dynamicvillages.infirmary.tab.orders", "Orders"), mouseX, mouseY);
-
-        scroll = Mth.clamp(scroll, 0, scrollMax());
-        int bandTop = bandTop(), bandBottom = bandBottom();
-        int hoverY = mouseY >= bandTop && mouseY < bandBottom ? mouseY : Integer.MIN_VALUE / 2;
-        int top = bandTop - scroll;
-        hitTop = bandTop;
-        hitBottom = bandBottom;
-        graphics.enableScissor(sideLeft(), bandTop, sideLeft() + SIDE_W, bandBottom);
-        int end;
-        try {
-            end = tab == TAB_BREWING ? renderBrewing(graphics, now, x, top, bandWidth(), mouseX, hoverY)
-                    : tab == TAB_ORDERS ? renderOrders(graphics, now, x, top, bandWidth(), mouseX, hoverY)
-                    : renderPatients(graphics, now, x, top, bandWidth(), mouseX, hoverY);
-        } finally {
-            graphics.disableScissor();
-            hitTop = Integer.MIN_VALUE;
-            hitBottom = Integer.MAX_VALUE;
-        }
-        contentHeight = end - top;
-        if (scrollMax() > 0) {
-            StorageUi.scrollbar(graphics, barX(), bandTop, bandHeight(), Math.min(scroll, scrollMax()), scrollMax(), bandHeight());
-        }
+        graphics.renderFakeItem(new ItemStack(Items.RED_BED), x - 1, y + 21);
+        String share = now.trouble() == Trouble.ROOM ? "" : beds == 0 ? Tr.s("screen.dynamicvillages.infirmary.status.beds.none", "no beds")
+                : Tr.s("screen.dynamicvillages.infirmary.status.beds", "%1$s of %2$s taken", taken, beds);
+        graphics.drawString(font, share, x + width - font.width(share), y + 25, beds == 0 ? StorageUi.MUTED : StorageUi.TEXT, false);
+        WorkRoomLook.bar(graphics, x + 19, y + 26, width - 19 - font.width(share) - 6, beds == 0 ? 0 : taken / (double) beds, taken >= beds ? StorageUi.DENIED : StorageUi.ACCENT);
+        hit(x, y + 21, width, 16, null, Tr.lines("screen.dynamicvillages.infirmary.card.beds.tip", "Beds with a patient in them,\nor with one on the way to them."), bedCells(now.room().beds()));
     }
 
-    private void tabButton(GuiGraphics graphics, int index, int x, int width, String label, int mouseX, int mouseY) {
-        boolean hover = tab != index && StorageUi.inside(mouseX, mouseY, x, tabY(), width, TAB_H);
-        StorageUi.segment(graphics, font, x, tabY(), width, TAB_H, trim(label, width - 4), tab == index, hover);
-        hit(x, tabY(), width, TAB_H, () -> {
-            if (tab != index) scroll = 0;
-            tab = index;
-        }, List.of(), List.of());
+    private List<BlockPos> takenBeds() {
+        return room().beds().stream().filter(bed -> inBed(bed) != null).toList();
     }
 
-    /** Everybody who is hurt or was saved today, worst off first. */
-    private int renderPatients(GuiGraphics graphics, Snapshot now, int x, int y, int width, int mouseX, int mouseY) {
-        if (now.patients().isEmpty()) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.patients.none",
-                    "Nobody is badly hurt. Villagers at half their health or less come here when it is quiet."), x, y, width, StorageUi.MUTED);
-        }
-        for (Patient patient : now.patients()) {
-            boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, PATIENT_H - 2);
-            StorageUi.row(graphics, x, y, width, PATIENT_H - 2, false, hover);
-            String health = patient.health() + "/" + patient.maxHealth();
-            int right = x + width - 5 - font.width(health);
-            graphics.drawString(font, trim(patient.name(), right - x - 9), x + 5, y + 4, StorageUi.TEXT, false);
-            graphics.drawString(font, health, right, y + 4, StorageUi.TEXT, false);
-            boolean bad = patient.care() == com.alex.test.village.villagers.cleric.behavior.InfirmaryReport.Care.ON_THE_GROUND;
-            graphics.drawString(font, trim(careOf(patient), width - 56), x + 5, y + 14, bad ? StorageUi.DENIED : StorageUi.MUTED, false);
-            bar(graphics, x + width - 45, y + 16, 40, patient.health() * 100 / Math.max(1, patient.maxHealth()), HEALTH);
-            List<BlockPos> lights = new ArrayList<>(List.of(targetOf(patient.entityId())));
-            if (patient.bed() != null) lights.add(patient.bed());
-            hit(x, y, width, PATIENT_H - 2, null, patientTip(patient), lights);
+    private static String notLoaded() {
+        return Tr.s("screen.dynamicvillages.kitchen.not_loaded", "This part of the village is not loaded, so this is what the village remembers.");
+    }
+
+    // ------------------------------------------------------------- who is hurt, and the room
+
+    /** Everybody who is hurt or was saved today, worst off first; then what the room has. */
+    private int renderPatients(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        List<Patient> patients = menu.snapshot().patients();
+        for (Patient patient : patients) {
+            if (inSight(y, PATIENT_H)) renderPatient(graphics, patient, x, y, width, mouseX, mouseY);
             y += PATIENT_H;
         }
-        if (now.room().beds().size() < 2) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.more_beds", "Every bed more is a patient more, up to six."), x, y + 4, width, StorageUi.GOLD);
+        if (patients.isEmpty()) {
+            y = drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.patients.none",
+                    "Nobody is badly hurt. Villagers at half their health or less come here when it is quiet."), x + 1, y + 2, width - 2, StorageUi.MUTED) + 2;
         }
-        return y;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.infirmary.section.room", "In this room"), x, y + 4);
+        Room room = room();
+        if (menu.snapshot().trouble() == Trouble.ROOM) {
+            return drawNote(graphics, Tr.s("screen.dynamicvillages.kitchen.no_room", "There is no closed room to look at. The Tips say what to check."), x + 1, y, width - 2, StorageUi.MUTED);
+        }
+        List<BlockPos> free = room.beds().stream().filter(bed -> inBed(bed) == null).toList();
+        y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.row.free", "Free beds"), free.size(), SPOT, bedCells(free), x, y, width, mouseX, mouseY, bedTip());
+        List<BlockPos> taken = takenBeds();
+        y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.row.taken", "Taken beds"), taken.size(), USED, bedCells(taken), x, y, width, mouseX, mouseY,
+                Tr.lines("screen.dynamicvillages.infirmary.card.beds.tip", "Beds with a patient in them,\nor with one on the way to them."));
+        if (!room.spareBeds().isEmpty()) {
+            y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.row.spare", "Beds too many"), room.spareBeds().size(), BAD, bedCells(room.spareBeds()), x, y, width, mouseX, mouseY, spareTip());
+        }
+        y = piece(graphics, Items.BREWING_STAND, Tr.s("screen.dynamicvillages.infirmary.stands", "Brewing stands"), false,
+                Tr.lines("screen.dynamicvillages.infirmary.stands.tip", "One cleric works at one stand.\nBrewing by hand takes twice as long."), room.stands(), x, y, width, mouseX, mouseY);
+        y = piece(graphics, Items.CHEST, Tr.s("screen.dynamicvillages.infirmary.row.chests", "Chests for potions"), false, shelfTip(), room.shelves(), x, y, width, mouseX, mouseY);
+        return room.loaded() ? y : drawNote(graphics, notLoaded(), x + 1, y + 4, width - 2, StorageUi.MUTED);
     }
 
-    /** Each cleric's bottles and brew, then the stands and what the storages have to brew with. */
-    private int renderBrewing(GuiGraphics graphics, Snapshot now, int x, int y, int width, int mouseX, int mouseY) {
-        if (now.healers().isEmpty()) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.no_cleric", "No cleric is near enough to be seen. Without one nobody brews here."), x, y, width, StorageUi.GOLD) + 5;
+    private void renderPatient(GuiGraphics graphics, Patient patient, int x, int y, int width, int mouseX, int mouseY) {
+        StorageUi.row(graphics, x, y, width, PATIENT_H - 3, false, StorageUi.inside(mouseX, mouseY, x, y, width, PATIENT_H - 3));
+        Item token = VillagerJobManager.tokenItem(patient.job());
+        graphics.renderFakeItem(new ItemStack(token == Items.AIR ? Items.RED_BED : token), x + 5, y + 9);
+        int text = x + 27, right = x + width - 5;
+        String health = patient.health() + "/" + patient.maxHealth();
+        graphics.drawString(font, trim(patient.name(), right - text), text, y + 4, StorageUi.TEXT, false);
+        graphics.drawString(font, trim(careOf(patient), right - text), text, y + 14, inkOf(patient), false);
+        graphics.drawString(font, health, right - font.width(health), y + 25, StorageUi.TEXT, false);
+        WorkRoomLook.bar(graphics, text + 1, y + 26, right - text - font.width(health) - 6, patient.health() / (double) Math.max(1, patient.maxHealth()), VillagerScreen.COL_HEALTH);
+        hit(x, y, width, PATIENT_H - 3, null, patientTip(patient), lightsOf(patient.entityId(), patient.bed()));
+    }
+
+    private int renderTipsPage(GuiGraphics graphics, List<Tip> tips, int x, int y, int width) {
+        y = renderTips(graphics, tips, x, y, width);
+        if (!room().loaded()) return drawNote(graphics, notLoaded(), x, y, width, StorageUi.MUTED);
+        return tips.isEmpty() ? drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.tips.fine", "All is well. The Infirmary has everything it needs."), x, y, width, StorageUi.ACCENT) : y;
+    }
+
+    // ------------------------------------------------------------- the clerics and what they brew with
+
+    private int renderClerics(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
+        y = renderWorkers(graphics, workers(), menu.snapshot().unseen(), Tr.s("screen.dynamicvillages.infirmary.clerics.none", "There is no cleric yet. Give a villager the Cleric job."),
+                Tr.s("screen.dynamicvillages.infirmary.clerics.unseen", "No cleric is near enough to be seen."),
+                Tr.lines("screen.dynamicvillages.infirmary.unseen.tip", "Villagers that are not loaded now.\nThere may be a cleric among them."), x, y, width, mouseX, mouseY, hoverY);
+        y = heading(graphics, Tr.s("screen.dynamicvillages.infirmary.section.goods", "To brew with"), x, y + 5);
+        Goods goods = menu.snapshot().goods();
+        List<Component> free = Tr.lines("screen.dynamicvillages.infirmary.goods.tip", "What the cleric may take: the village's own, to spare.\nThe Orders tab of a storage room can keep some back.");
+        List<Component> wart = new ArrayList<>(Tr.lines("screen.dynamicvillages.infirmary.goods.every", "Goes into every potion"));
+        wart.addAll(free);
+        wart.addAll(Tr.lines("screen.dynamicvillages.infirmary.wart.tip", "Up to 8 are kept for the Farmer's bare soul sand."));
+        good(graphics, Items.NETHER_WART, goods.wart(), wart, x + 1, y, mouseX, hoverY);
+        int across = Math.max(1, (width - 2 + WorkRoomLook.SLOT_STEP - WorkRoomLook.SLOT) / WorkRoomLook.SLOT_STEP), at = 1;
+        for (PotionKind kind : PotionKind.values()) {
+            List<Component> words = new ArrayList<>(Tr.lines("screen.dynamicvillages.infirmary.goods.for", "For: %s", nameOf(kind)));
+            words.addAll(free);
+            good(graphics, PotionOrders.ingredient(kind), goods.of(kind), words, x + 1 + at % across * WorkRoomLook.SLOT_STEP, y + at / across * WorkRoomLook.SLOT_STEP, mouseX, hoverY);
+            at++;
         }
-        for (Healer healer : now.healers()) {
-            List<BlockPos> lights = healer.stand() == null ? List.of(targetOf(healer.entityId())) : List.of(targetOf(healer.entityId()), healer.stand());
-            y = heading(graphics, trim(healer.name(), width), x, y);
-            y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.herbs", "Herb bottles"), healer.herbs() + "", lights, x, y, width, mouseX, mouseY,
-                    Tr.lines("screen.dynamicvillages.infirmary.herbs.tip", "Made from herbs, need nothing from storage.\nThrown at the hurt, they heal a little."));
-            y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.potions", "Healing potions"), healer.potions() + "", lights, x, y, width, mouseX, mouseY,
-                    Tr.lines("screen.dynamicvillages.infirmary.potions.tip", "Heal more than herb bottles.\nThree take 1 nether wart and 1 melon slice."));
-            y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.belt", "Room on the belt"), Math.max(0, healer.most() - healer.herbs() - healer.potions()) + "",
-                    lights, x, y, width, mouseX, mouseY, List.of(Component.literal(Tr.s("screen.dynamicvillages.infirmary.belt.tip",
-                            "Level %s: %s bottles at most. A higher level carries more.", healer.level(), healer.most()))));
-            if (healer.strength() > 0) {
-                y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.fight.strength", "Strength for the guards"), healer.strength() + "", lights, x, y, width, mouseX, mouseY,
-                        Tr.lines("screen.dynamicvillages.infirmary.fight.strength.tip", "Brewed when a raid is on its way.\nThe cleric hands one to each guard,\nwho drinks it when the raiders come."));
-            }
-            if (healer.weakness() > 0 || FightPotions.on && healer.level() >= PotionKind.WEAKNESS.level) {
-                y = count(graphics, FightPotions.on ? Tr.s("screen.dynamicvillages.infirmary.fight.weakness", "Weakness to throw")
-                                : Tr.s("screen.dynamicvillages.infirmary.cure.weakness", "Weakness for the Cursed"), healer.weakness() + "", lights, x, y, width, mouseX, mouseY,
-                        FightPotions.on ? Tr.lines("screen.dynamicvillages.infirmary.fight.weakness.tip", "Thrown at the monster that hits hardest.\nThree take 1 nether wart and 1 spider eye.")
-                                : Tr.lines("screen.dynamicvillages.infirmary.cure.weakness.tip", "With a golden apple from storage\nit cures a Cursed villager.\nThree take 1 nether wart and 1 spider eye."));
-            }
-            if (healer.percent() >= 0) {
-                graphics.drawString(font, trim(brewOf(healer), width - 34), x + 3, y + 3, StorageUi.TEXT, false);
-                String share = healer.percent() + "%";
-                graphics.drawString(font, share, x + width - 3 - font.width(share), y + 3, StorageUi.TEXT, false);
-                bar(graphics, x + 3, y + 14, width - 6, healer.percent(), BREW);
-                hit(x, y, width, 20, null, Tr.lines("screen.dynamicvillages.infirmary.brew.tip", "Three bottles at a time.\nCalled away, the cleric goes on later."), lights);
-                y += 20;
-            }
-            y += 5;
-        }
-        y = heading(graphics, Tr.s("screen.dynamicvillages.infirmary.section.goods", "To brew with"), x, y);
-        Goods goods = now.goods();
-        List<Component> free = Tr.lines("screen.dynamicvillages.infirmary.goods.tip", "What the cleric may take from the storages.\nThe Stock tab at the Mayor can keep some back.");
-        y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.wart", "Nether wart"), goods.wart() + "", List.of(), x, y, width, mouseX, mouseY, free);
-        int melon = goods.of(PotionKind.HEALING);
-        y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.melon", "Melon slices"), melon + "", List.of(), x, y, width, mouseX, mouseY, free);
-        y = count(graphics, Tr.s("screen.dynamicvillages.infirmary.stands", "Brewing stands"), now.room().stands().size() + "", now.room().stands(), x, y, width, mouseX, mouseY,
-                Tr.lines("screen.dynamicvillages.infirmary.stands.tip", "One cleric works at one stand.\nBrewing by hand takes twice as long."));
-        if (goods.wart() <= 0 || melon <= 0) {
-            y = drawNote(graphics, goods.wart() <= 0 && melon <= 0
-                    ? Tr.s("screen.dynamicvillages.infirmary.missing.both", "Missing for healing potions: nether wart and melon slices. Until then the cleric makes herb bottles.")
-                    : goods.wart() <= 0 ? Tr.s("screen.dynamicvillages.infirmary.missing.wart", "Missing for healing potions: nether wart. Until then the cleric makes herb bottles.")
-                    : Tr.s("screen.dynamicvillages.infirmary.missing.melon", "Missing for healing potions: melon slices. Until then the cleric makes herb bottles."),
-                    x, y + 4, width, StorageUi.GOLD);
-        }
-        return y;
+        y += (at + across - 1) / across * WorkRoomLook.SLOT_STEP + 3;
+        return drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.goods.note", "1 nether wart and 1 of the others make 3 potions. Herb bottles need nothing."), x + 1, y, width - 2, StorageUi.MUTED);
+    }
+
+    /** One thing to brew with in a slot, with how many; dark when there is none. */
+    private void good(GuiGraphics graphics, Item item, int count, List<Component> about, int x, int y, int mouseX, int mouseY) {
+        WorkRoomLook.slot(graphics, x, y, StorageUi.inside(mouseX, mouseY, x, y, WorkRoomLook.SLOT, WorkRoomLook.SLOT), 0);
+        DishView.item(graphics, font, item, count > 0 ? DishView.count(count) : null, x, y, false);
+        if (count <= 0) WorkRoomLook.veil(graphics, x, y);
+        List<Component> words = new ArrayList<>(List.of(Component.literal(item.getDescription().getString() + ": " + Math.max(0, count))));
+        words.addAll(about);
+        hit(x, y, WorkRoomLook.SLOT, WorkRoomLook.SLOT, null, words, List.of());
     }
 
     // =========================================================================
@@ -557,11 +589,16 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
             case NO_CLERIC -> Tr.s("screen.dynamicvillages.infirmary.order.no_cleric", "Waiting for a cleric");
             case SWITCHED_OFF -> Tr.s("screen.dynamicvillages.infirmary.order.off", "Brewing is switched off");
             case LEVEL -> Tr.s("screen.dynamicvillages.infirmary.order.level", "Needs a level %s cleric", order.kind().level);
-            case SHELF_FULL -> menu.snapshot().room().shelves().isEmpty() ? Tr.s("screen.dynamicvillages.infirmary.order.no_shelf", "No chest to put them in")
+            // The room itself is out of use: its chests are not looked at, there may well be room in them.
+            case SHELF_FULL -> !isUsable() ? menu.snapshot().trouble() == Trouble.ROOM ? Tr.s("screen.dynamicvillages.kitchen.tip.room", "The room is not closed")
+                    : Tr.s("screen.dynamicvillages.kitchen.tip.way", "Villagers can't get here")
+                    : !menu.snapshot().room().loaded() ? Tr.s("screen.dynamicvillages.infirmary.order.far", "Too far off to see its chests")
+                    : menu.snapshot().room().shelves().isEmpty() ? Tr.s("screen.dynamicvillages.infirmary.order.no_shelf", "No chest to put them in")
                     : Tr.s("screen.dynamicvillages.infirmary.order.full", "No room in the chests");
             case NO_WART -> Tr.s("screen.dynamicvillages.infirmary.order.wart", "Waiting for nether wart");
             case NO_THING -> Tr.s("screen.dynamicvillages.infirmary.order.thing", "Waiting for: %s", thingOf(order.kind()));
             case OWN_FIRST -> Tr.s("screen.dynamicvillages.infirmary.order.own", "Fills its own belt first");
+            case LATER -> Tr.s("screen.dynamicvillages.infirmary.order.later", "Tries again in a few minutes");
             case NEXT -> Tr.s("screen.dynamicvillages.infirmary.order.next", "The cleric gets to it soon");
         };
         return order.stored() > 0 && order.state() != OrderState.READY
@@ -570,9 +607,9 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
 
     private static int colorOf(OrderState state) {
         return switch (state) {
-            case READY, SHELVING, BREWING, FETCHING -> OK;
+            case READY, SHELVING, BREWING, FETCHING -> USED;
             case OWN_FIRST, NEXT -> StorageUi.MUTED;
-            default -> WARN;
+            default -> StorageUi.GOLD;
         };
     }
 
@@ -590,41 +627,52 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
         return Tr.lines("screen.dynamicvillages.infirmary.order.claim", "%s has not let you order here.", menu.rights().ownerName());
     }
 
+    private List<Component> orderTip(Ordered order) {
+        List<Component> tip = recipe(order.kind());
+        // In full: on the card it is often cut short.
+        tip.add(1, Component.literal(stateOf(order)).withColor(colorOf(order.state())));
+        if (order.once()) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.made", "Made so far: %s of %s", order.made(), order.count())));
+        if (!order.by().isEmpty()) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.by", "Ordered by %s", order.by())));
+        return tip;
+    }
+
     /** The orders there are, then every potion a cleric can brew. */
-    private int renderOrders(GuiGraphics graphics, Snapshot now, int x, int y, int width, int mouseX, int mouseY) {
+    private int renderOrders(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        Snapshot now = menu.snapshot();
         boolean may = menu.rights().mayChange();
-        if (now.room().shelves().isEmpty()) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.order.need_shelf", "Put a chest or a barrel in the Infirmary first. Finished potions are laid in it."),
-                    x, y, width, StorageUi.GOLD) + 5;
-        }
+        String wait = now.trouble() == Trouble.ROOM ? Tr.s("screen.dynamicvillages.infirmary.order.wait_room", "The room is not closed. No potions are laid in here until it is.")
+                : now.trouble() == Trouble.WAY ? Tr.s("screen.dynamicvillages.infirmary.order.wait_way", "Villagers can't get here. No potions are laid in here until they can.")
+                : now.room().shelves().isEmpty() ? Tr.s("screen.dynamicvillages.infirmary.order.need_shelf", "Put a chest or a barrel in the Infirmary first. Finished potions are laid in it.") : null;
+        if (wait != null) y = drawNote(graphics, wait, x + 1, y, width - 2, StorageUi.GOLD) + 5;
         for (Ordered order : now.orders()) {
-            renderOrder(graphics, order, x, y, width, may, mouseX, mouseY);
+            if (inSight(y, ORDER_H)) renderOrder(graphics, order, x, y, width, may, mouseX, mouseY);
             y += ORDER_H;
         }
         if (!now.orders().isEmpty()) y += 3;
-        y = heading(graphics, Tr.s("screen.dynamicvillages.infirmary.section.order", "Order potions"), x, y);
+        y = heading(graphics, Tr.s("screen.dynamicvillages.infirmary.section.order", "Order potions"), x, y + 1);
         int best = 0;
         for (Healer healer : now.healers()) best = Math.max(best, healer.level());
         for (PotionKind kind : PotionKind.values()) {
             List<Component> full = mostOrdered(now, kind);
             boolean locked = !now.healers().isEmpty() && best < kind.level, can = may && !locked && full.isEmpty();
-            boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, KIND_H - 1);
-            StorageUi.row(graphics, x, y, width, KIND_H - 1, false, hover && can);
-            graphics.renderFakeItem(PotionOrders.bottle(kind), x + 2, y);
+            boolean hover = can && StorageUi.inside(mouseX, mouseY, x, y, width, KIND_H);
+            WorkRoomLook.band(graphics, x, y, width, KIND_H - 1, hover);
+            graphics.renderFakeItem(PotionOrders.bottle(kind), x + 2, y + 1);
+            if (locked) WorkRoomLook.fade(graphics, x + 1, y, WorkRoomLook.SLOT, KIND_H - 1, hover);
             String right = locked ? Tr.s("screen.dynamicvillages.infirmary.order.from_level", "Level %s", kind.level) : "+" + PotionOrderRules.BATCH;
-            int rightX = x + width - 5 - font.width(right);
-            graphics.drawString(font, trim(nameOf(kind), rightX - x - 26), x + 21, y + 5, can ? StorageUi.TEXT : StorageUi.MUTED, false);
-            graphics.drawString(font, right, rightX, y + 5, can ? OK : StorageUi.MUTED, false);
+            int rightX = x + width - 4 - font.width(right);
+            graphics.drawString(font, trim(nameOf(kind), rightX - x - 28), x + 24, y + 5, can ? StorageUi.TEXT : StorageUi.MUTED, false);
+            graphics.drawString(font, right, rightX, y + 5, can ? USED : StorageUi.MUTED, false);
             List<Component> tip = recipe(kind);
-            if (locked) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.locked", "A cleric learns it at level %s", kind.level)));
+            if (locked) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.locked", "A cleric learns it at level %s", kind.level)).withColor(StorageUi.GOLD));
             else if (may && !full.isEmpty()) tip.addAll(full);
-            else if (may) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.click", "Click to order 3")));
+            else if (may) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.click", "Click to order 3")).withColor(USED));
             else tip.addAll(claimLines());
-            hit(x, y, width, KIND_H - 1, can ? () -> PacketDistributor.sendToServer(new InfirmaryRoomPayloads.Order(menu.frameId(), kind, PotionOrderRules.BATCH)) : null, tip, List.of());
+            hit(x, y, width, KIND_H, can ? () -> send(new InfirmaryRoomPayloads.Order(menu.frameId(), kind, PotionOrderRules.BATCH)) : null, tip, List.of());
             y += KIND_H;
         }
         return drawNote(graphics, Tr.s("screen.dynamicvillages.infirmary.order.note", "The cleric fills its own belt halfway before it brews for you. Ordered potions are yours, no villager uses them."),
-                x, y + 4, width, StorageUi.MUTED);
+                x + 1, y + 4, width - 2, StorageUi.MUTED);
     }
 
     /** Why no more of this potion can be ordered; empty when it can. A click adds to the player's own order of it, if there is one. */
@@ -641,26 +689,24 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
     }
 
     private void renderOrder(GuiGraphics graphics, Ordered order, int x, int y, int width, boolean may, int mouseX, int mouseY) {
-        int height = ORDER_H - 2;
+        int height = ORDER_H - 3;
         StorageUi.row(graphics, x, y, width, height, false, StorageUi.inside(mouseX, mouseY, x, y, width, height));
-        List<Component> tip = recipe(order.kind());
-        // In full: on the row it is often cut short.
-        tip.add(Component.literal(stateOf(order)));
-        if (order.once()) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.made", "Made so far: %s of %s", order.made(), order.count())));
-        if (!order.by().isEmpty()) tip.add(Component.literal(Tr.s("screen.dynamicvillages.infirmary.order.by", "Ordered by %s", order.by())));
-        hit(x, y, width, height, null, tip, menu.snapshot().room().shelves());
+        hit(x, y, width, height, null, orderTip(order), room().shelves());
 
-        graphics.renderFakeItem(PotionOrders.bottle(order.kind()), x + 3, y + 3);
-        graphics.drawString(font, trim(nameOf(order.kind()), width - 40), x + 22, y + 4, StorageUi.TEXT, false);
+        boolean ready = order.stored() > 0;
+        WorkRoomLook.slot(graphics, x + 5, y + 6, false, ready ? StorageUi.ACCENT : 0);
+        DishView.item(graphics, font, PotionOrders.bottle(order.kind()), ready ? order.stored() + "" : null, x + 5, y + 6, false);
+        int text = x + 29, right = x + width - 5;
+        graphics.drawString(font, trim(nameOf(order.kind()), right - text - 16), text, y + 5, StorageUi.TEXT, false);
         if (may) {
-            orderButton(graphics, order, x + width - 14, y + 2, 12, "x", 0, order.once(), true, mouseX, mouseY,
+            orderButton(graphics, order, right - 12, y + 3, 12, "x", 0, order.once(), true, mouseX, mouseY,
                     Tr.lines("screen.dynamicvillages.infirmary.order.remove", "Take the order off the list.\nWhat is brewed already stays yours."));
         }
 
-        int line = y + 16, right = x + width - 2;
+        int line = y + 17;
         String kind = order.once() ? Tr.s("screen.dynamicvillages.orders.once", "Once") : Tr.s("screen.dynamicvillages.orders.always", "Always");
-        orderButton(graphics, order, x + 22, line, 44, kind, order.count(), !order.once(), may, mouseX, mouseY, order.once()
-                ? Tr.lines("screen.dynamicvillages.infirmary.order.once.tip", "Once: brewed one time, then the order is done.\nClick for Always.")
+        orderButton(graphics, order, text, line, 44, kind, order.count(), !order.once(), may, mouseX, mouseY, order.once()
+                ? Tr.lines("screen.dynamicvillages.infirmary.order.once.tip", "Once: made one time, then the order is done.\nClick for Always.")
                 : Tr.lines("screen.dynamicvillages.infirmary.order.always.tip", "Always: brewed again whenever 3 are gone.\nClick for Once."));
         int most = order.once() ? PotionOrderRules.MAX_ONCE : PotionOrderRules.MAX_ALWAYS;
         int least = PotionOrderRules.count(0, order.once(), order.made());
@@ -668,136 +714,14 @@ public final class InfirmaryRoomScreen extends AbstractContainerScreen<Infirmary
         String count = order.count() + "";
         graphics.drawString(font, count, right - 25 - font.width(count) / 2, line + 2, StorageUi.TEXT, false);
         orderButton(graphics, order, right - 50, line, 12, "-", order.count() - PotionOrderRules.BATCH, order.once(), may && order.count() > least, mouseX, mouseY, List.of());
-        graphics.drawString(font, trim(stateOf(order), width - 10), x + 5, y + 32, colorOf(order.state()), false);
+        graphics.drawString(font, trim(stateOf(order), width - 10), x + 5, y + 33, colorOf(order.state()), false);
     }
 
     /** A small button that sends the order with another count, or Once and Always swapped; {@code count} 0 takes it off. */
     private void orderButton(GuiGraphics graphics, Ordered order, int x, int y, int width, String label, int count, boolean once, boolean enabled,
                              int mouseX, int mouseY, List<Component> tooltip) {
         StorageUi.button(graphics, font, x, y, width, 12, trim(label, width - 4), enabled && StorageUi.inside(mouseX, mouseY, x, y, width, 12), enabled);
-        hit(x, y, width, 12, enabled ? () -> PacketDistributor.sendToServer(new InfirmaryRoomPayloads.Change(menu.frameId(), order.id(), count, once)) : null,
+        hit(x, y, width, 12, enabled ? () -> send(new InfirmaryRoomPayloads.Change(menu.frameId(), order.id(), count, once)) : null,
                 enabled || menu.rights().mayChange() ? tooltip : claimLines(), List.of());
-    }
-
-    private static void bar(GuiGraphics graphics, int x, int y, int width, int percent, int color) {
-        graphics.fill(x, y, x + width, y + 4, StorageUi.OUTER);
-        graphics.fill(x, y, x + Math.round(width * Mth.clamp(percent, 0, 100) / 100f), y + 4, color);
-    }
-
-    private int count(GuiGraphics graphics, String label, String value, Collection<BlockPos> lights, int x, int y,
-                      int width, int mouseX, int mouseY, List<Component> tooltip) {
-        if (StorageUi.inside(mouseX, mouseY, x, y, width, ROW_H)) graphics.fill(x, y, x + width, y + ROW_H, StorageUi.ROW_HOVER);
-        int valueX = x + width - 3 - font.width(value);
-        graphics.drawString(font, trim(label, valueX - x - 7), x + 3, y + 3, StorageUi.MUTED, false);
-        graphics.drawString(font, value, valueX, y + 3, StorageUi.TEXT, false);
-        hit(x, y, width, ROW_H, null, tooltip, lights);
-        return y + ROW_H;
-    }
-
-    private int heading(GuiGraphics graphics, String label, int x, int y) {
-        graphics.drawString(font, trim(label, contentX() + fullWidth() - x), x, y, StorageUi.GOLD, false);
-        return y + 11;
-    }
-
-    private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color) {
-        for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
-            graphics.drawString(font, line, x, y, color, false);
-            y += LINE;
-        }
-        return y;
-    }
-
-    private String trim(String value, int width) {
-        return StorageUi.trim(font, value, width);
-    }
-
-    private static int dim(int color) {
-        return 0xFF000000 | ((color >> 16 & 255) * 2 / 5) << 16 | ((color >> 8 & 255) * 2 / 5) << 8 | (color & 255) * 2 / 5;
-    }
-
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildRoom();
-        }
-        boolean dragging = view.isDragging() || draggingBar;
-        // The line under the mouse as it was drawn last frame lights up what it counts.
-        Hit under = dragging ? null : hitAt(mouseX, mouseY);
-        lit = under == null ? Set.of() : new HashSet<>(under.lights());
-        hits.clear();
-        view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        view.setHovered(dragging ? null : view.pick(mouseX, mouseY));
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
-        if (dragging) return;
-        Hit hit = hitAt(mouseX, mouseY);
-        List<Component> lines = hit != null ? hit.tooltip()
-                : view.hovered() == null ? List.of() : viewTips.getOrDefault(view.hovered(), List.of());
-        if (!lines.isEmpty()) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
-    }
-
-    /** The topmost area under the mouse. */
-    @Nullable private Hit hitAt(double mouseX, double mouseY) {
-        for (int i = hits.size() - 1; i >= 0; i--) {
-            Hit hit = hits.get(i);
-            if (StorageUi.inside(mouseX, mouseY, hit.x(), hit.y(), hit.width(), hit.height())) return hit;
-        }
-        return null;
-    }
-
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Everything is drawn in screen coordinates by renderBg.
-    }
-
-    // =========================================================================
-    // Input
-    // =========================================================================
-
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            Hit hit = hitAt(mouseX, mouseY);
-            if (hit != null && hit.action() != null) {
-                hit.action().run();
-                return true;
-            }
-            if (scrollMax() > 0 && StorageUi.inside(mouseX, mouseY, barX() - 2, bandTop(), BAR_W + 4, bandHeight())) {
-                draggingBar = true;
-                scrollToMouse(mouseY);
-                return true;
-            }
-        }
-        if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    /** Puts the middle of the scrollbar's thumb at the mouse. */
-    private void scrollToMouse(double mouseY) {
-        int thumb = Math.min(bandHeight(), Math.max(18, bandHeight() * bandHeight() / Math.max(1, contentHeight)));
-        double share = (mouseY - bandTop() - thumb / 2.0) / Math.max(1, bandHeight() - thumb);
-        scroll = Mth.clamp((int) Math.round(share * scrollMax()), 0, scrollMax());
-    }
-
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (draggingBar) {
-            scrollToMouse(mouseY);
-            return true;
-        }
-        if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-    }
-
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0) draggingBar = false;
-        view.endDrag(button);
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (view.zoomAt(mouseX, mouseY, scrollY)) return true;
-        if (scrollMax() > 0 && StorageUi.inside(mouseX, mouseY, sideLeft(), bandTop(), SIDE_W, bandHeight())) {
-            scroll = Mth.clamp(scroll + (scrollY < 0 ? SCROLL_STEP : -SCROLL_STEP), 0, scrollMax());
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 }

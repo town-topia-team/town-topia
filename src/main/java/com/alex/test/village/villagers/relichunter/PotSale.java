@@ -121,18 +121,15 @@ public final class PotSale extends Activity {
         return stack.is(Items.DECORATED_POT) && VillageItemOwnership.mayTrade(stack, ctx.mgr());
     }
 
-    private static int liveCents(Context ctx, @Nullable VisitorEntity merchant, ItemStack pot) {
+    private static int liveCents(Context ctx, ItemStack pot) {
         int base = basePrice(pot);
-        int cents = MarketMemory.get(ctx.level().getServer())
+        return MarketMemory.get(ctx.level().getServer())
                 .liveCents(ctx.mgr().getVillageId(), MARKET_KEY, base, MerchantPricing.today(ctx.level()));
-        if (merchant != null && merchant.isWelcomeVisit()) cents = Math.min(
-                com.alex.test.village.economy.MarketPrices.ceiling(base) * 100, cents * 2);
-        return cents;
     }
 
     private static boolean worthSelling(Context ctx, VisitorEntity merchant, ItemStack pot) {
         int base = basePrice(pot);
-        int cents = liveCents(ctx, merchant, pot);
+        int cents = liveCents(ctx, pot);
         return !MarketMemory.underFloor(cents, base, FLOOR_PERCENT)
                 && merchant.canPay(MerchantPricing.wouldPay(ctx.level(), ctx.mgr(), cents));
     }
@@ -229,7 +226,7 @@ public final class PotSale extends Activity {
 
     private boolean completeSale(Context ctx, VisitorEntity buyer) {
         int slot = potSlot(ctx);
-        int cents = liveCents(ctx, buyer, pot);
+        int cents = liveCents(ctx, pot);
         if (slot < 0 || cents <= 0 || !buyer.canPay(MerchantPricing.wouldPay(ctx.level(), ctx.mgr(), cents)))
             return false;
         ctx.npc().getInventory().reduceSlot(slot, 1);

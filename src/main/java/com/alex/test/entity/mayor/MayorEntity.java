@@ -143,6 +143,13 @@ public final class MayorEntity extends NpcEntity {
         return InteractionResult.CONSUME;
     }
 
+    /** Told through the Mayor's own AI: the villagers' switch in {@link NpcEntity} is never looked at here, and the Mayor walked off. */
+    @Override
+    public void markUiOpened(net.minecraft.server.level.ServerPlayer player) {
+        if (mayorAi == null && townHallLink != null) mayorAi = new MayorAi(this);
+        if (mayorAi != null) mayorAi.onPlayerInteract(player);
+    }
+
     @Override
     public Component getDisplayName() {
         // Over the head (client): "Mayor Mello Ashford". Screen titles (server): "Mayor".
@@ -153,11 +160,11 @@ public final class MayorEntity extends NpcEntity {
     @Nullable
     @Override
     public AbstractContainerMenu createMenu(int id, Inventory inventory, Player player) {
-        return menuFor(id, inventory, player, false);
+        return menuFor(id, inventory, player, false, false);
     }
 
-    /** The Mayor's window for this player; {@code byBook}: opened by the Mayor's Book, not standing here. */
-    public MayorStatsMenu menuFor(int id, Inventory inventory, Player player, boolean byBook) {
+    /** The Mayor's window for this player; {@code byBook}, {@code byHall}: opened by the Mayor's Book or in the Town Hall, not standing here. */
+    public MayorStatsMenu menuFor(int id, Inventory inventory, Player player, boolean byBook, boolean byHall) {
         VillageManager village = resolveManager();
         MayorStatsSnapshot snapshot = TownStatsService.snapshot(village, player);
         VillageManager paused = resolvePausedVillage();
@@ -172,7 +179,7 @@ public final class MayorEntity extends NpcEntity {
         // A paused village keeps its owner: its page needs the player's rank too (Buy greyed, round 7a).
         com.alex.test.village.claims.LandView land = level() instanceof ServerLevel serverLevel
                 ? com.alex.test.village.claims.LandView.of(serverLevel, village != null ? village : paused) : null;
-        com.alex.test.ui.MayorBookInfo book = com.alex.test.town.MayorBook.infoFor(player, village, byBook);
+        com.alex.test.ui.MayorBookInfo book = com.alex.test.town.MayorBook.infoFor(player, village, byBook, byHall);
         MayorStatsMenu menu = new MayorStatsMenu(id, inventory, this, snapshot, paused == null || townHall == null ? null
                 : new MayorStatsMenu.PausedVillage(paused.getVillageId(), townHall), townAlerts, everyInjury,
                 village != null ? village.getVillageId() : null, unclaimed, land,

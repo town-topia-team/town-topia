@@ -22,7 +22,7 @@ public final class VillageGolemRenderer extends GeoReplacedEntityRenderer<IronGo
         super(context, new VillageGolemModel(), new VillageGolemAnimatable());
         vanilla = new IronGolemRenderer(context);
         parts = new GolemPartsLayer(this, context.getModelSet());
-        vanilla.addLayer(new VanillaGolemMarks(vanilla, parts));
+        vanilla.addLayer(new VanillaGolemMarks(vanilla, parts, context.getBlockRenderDispatcher()));
         shadowRadius = 0.7F;
         addRenderLayer(new GolemMarksLayer(this));
         addRenderLayer(new GolemSeamsLayer(this));
@@ -30,6 +30,7 @@ public final class VillageGolemRenderer extends GeoReplacedEntityRenderer<IronGo
         addRenderLayer(new GolemPlatesLayer(this));
         addRenderLayer(parts);
         addRenderLayer(new GolemFlowerLayer(this, context.getBlockRenderDispatcher()));
+        addRenderLayer(new GolemLogLayer(this, context.getBlockRenderDispatcher(), parts));
     }
 
     @Override
@@ -37,7 +38,11 @@ public final class VillageGolemRenderer extends GeoReplacedEntityRenderer<IronGo
         if (isStillAStatue(golem)) return;
         parts.standsAt(poseStack);
         if (ClientConfig.newGolemLook()) super.render(golem, yaw, partialTick, poseStack, buffers, light);
-        else vanilla.render(golem, yaw, partialTick, poseStack, buffers, light);
+        else {
+            // Its moves are not drawn, but end all the same: the one on its shoulder goes by them.
+            GolemMotion.of(golem).tick(golem);
+            vanilla.render(golem, yaw, partialTick, poseStack, buffers, light);
+        }
     }
 
     /** A woken golem reaches the client a moment before its blocks go: drawn inside them, black pieces of it would stick out. */

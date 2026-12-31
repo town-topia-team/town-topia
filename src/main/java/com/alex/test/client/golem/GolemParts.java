@@ -9,7 +9,7 @@ public final class GolemParts {
 
     /** The bone a thing hangs on, Minecraft's own part and that part's pivot. */
     public enum On {
-        BODY("body", "body", 0, -7, 0), HIPS("hips", "body", 0, -7, 0),
+        BODY("body", "body", 0, -7, 0), HIPS("hips", "body", 0, -7, 0), HEAD("head", "head", 0, -7, -2),
         RIGHT_ARM("right_arm", "right_arm", 0, -7, 0), LEFT_ARM("left_arm", "left_arm", 0, -7, 0),
         RIGHT_FOREARM("right_forearm", "right_arm", 0, -7, 0), LEFT_FOREARM("left_forearm", "left_arm", 0, -7, 0),
         RIGHT_LEG("right_leg", "right_leg", -4, 11, 0), LEFT_LEG("left_leg", "left_leg", 5, 11, 0),
@@ -27,7 +27,7 @@ public final class GolemParts {
         }
     }
 
-    public enum Stuff { LEATHER, WOOD, IRON, GOLD, LAPIS, MOSS, DARK_WOOD, FEATHER }
+    public enum Stuff { LEATHER, WOOD, IRON, GOLD, LAPIS, MOSS, DARK_WOOD, FEATHER, MOSS_CAP, VINE }
 
     /**
      * One box.
@@ -110,6 +110,25 @@ public final class GolemParts {
             new Box("GARDEN", 1, On.BODY, Stuff.MOSS, 0, 40, -8, -9, 5, 16, 9, 1, 0),
             new Box("GARDEN", 2, On.BODY, Stuff.MOSS, 0, 52, -8, -10, 2.8F, 16, 1, 3, 0),
     };
+
+    /**
+     * What the old golem from the ground wears ({@code AncientGolem}): moss and vines. {@code of} is the upgrade that takes its place, "" for none;
+     * {@code from} 0 stays for good, 1 and 2 are the thick lumps that fall off while it wakes for the first time ({@link #FALLS}).
+     */
+    public static final Box[] OLD = {
+            new Box("SEAT", 0, On.RIGHT_ARM, Stuff.MOSS_CAP, 0, 92, -13, -9.5F, -3, 4, 5, 6, 0.8F),
+            new Box("", 0, On.HEAD, Stuff.MOSS_CAP, 20, 92, -0.4F, -19.2F, -4.4F, 4, 4, 5, 0.45F),
+            new Box("SHIELD", 0, On.LEFT_FOREARM, Stuff.VINE, 40, 92, 12.4F, 4, -2, 1, 8, 5, 0),
+            new Box("", 0, On.BODY, Stuff.VINE, 54, 92, 2.5F, -9.2F, -6.4F, 5, 9, 1, 0),
+            new Box("GARDEN", 0, On.BODY, Stuff.VINE, 68, 92, -7.5F, -9.2F, 4.4F, 6, 11, 1, 0),
+            new Box("", 1, On.HEAD, Stuff.MOSS_CAP, 0, 106, -4, -19, -7.5F, 8, 5, 8, 0.8F),
+            new Box("", 1, On.LEFT_ARM, Stuff.MOSS_CAP, 34, 106, 9, -9.5F, -3, 4, 7, 6, 1.1F),
+            new Box("", 2, On.BODY, Stuff.MOSS_CAP, 56, 106, -9, -9, -7, 13, 8, 2, 0.3F),
+            new Box("", 2, On.RIGHT_FOREARM, Stuff.MOSS_CAP, 34, 106, -13, 5, -3, 4, 7, 6, 0.7F),
+    };
+
+    /** When those lumps come off, ticks into its first waking. */
+    public static final int[] FALLS = {0, 34, 66};
 
     /** What grows on its back: a block of Minecraft's, from which day, where its foot is, how far it leans back, degrees, and its size. */
     public record Plant(String block, int from, float x, float y, float z, float lean, float size) {}

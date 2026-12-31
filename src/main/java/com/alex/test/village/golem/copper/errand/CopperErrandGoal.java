@@ -1,10 +1,12 @@
 package com.alex.test.village.golem.copper.errand;
 
+import com.alex.test.village.brain.PlayerGifts;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageManager;
-import com.alex.test.village.WalkFeel;
+import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.building.StorageContainers;
 import com.alex.test.village.golem.copper.CopperGolemEntity;
@@ -35,26 +37,31 @@ import java.util.function.Predicate;
 public final class CopperErrandGoal extends Goal {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    private static final int LOOKS_EVERY = 40, GIVES_UP = 2400, STAYS_NEAR = 1200, LID = 5, CHESTS = 4, RESTS = 200, SITS_ONE_IN = 4;
-    private static final double REACH = 1.9, NEAR = 3.5, REACH_UP = 1.6;
+    private static final int LOOKS_EVERY = 40, GIVES_UP = 2400, STAYS_NEAR = 1200, PATIENCE = 200, LID = 5, CHESTS = 4, RESTS = 200, SITS_ONE_IN = 4, STOPS_FOR_IT = 80;
+    private static final double REACH = 1.9, NEAR = 3.5, REACH_UP = 1.6,
+            /** For goods out of somebody's hand it goes right up to him, as the moves are made for; where it cannot, {@link #REACH} will do. */
+            REACH_GOODS = 1.4;
 
     private enum Doing { WALK, TURN, HANDS, UP, SITS, DOWN }
 
     private final CopperGolemEntity golem;
     private final Walker walker;
-    /** Its walk of 12-28, while {@link WalkFeel#ownWalkGolem} is off. */
-    private final CopperMapWalk before;
     private Doing doing = Doing.WALK;
     @Nullable private StorageBuilding room;
     @Nullable private BlockPos chest, stand, openLid;
     private int ticks, turning, nearSince, chests, restUntil;
+    /** Who stands still for it at this moment. */
+    @Nullable private NpcEntity held;
+    /** Ticks somebody stood still for its last steps. */
+    private int waitedFor;
+    /** It got no nearer to him than this. */
+    private boolean asNearAsItGets;
     /** Looks in a row that found nothing, and how many it lets pass before the next. */
     private int inVain, passes;
 
     public CopperErrandGoal(CopperGolemEntity golem) {
         this.golem = golem;
         walker = new Walker(golem, GolemNavigation.rules(golem::village, () -> true));
-        before = new CopperMapWalk(golem);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
     }
 
@@ -67,17 +74,11 @@ public final class CopperErrandGoal extends Goal {
 
     /** One tick on its way there; {@code moving}: somebody who walks about. */
     private State walksTo(VillageManager village, BlockPos to, double speed, boolean moving) {
-        if (WalkFeel.ownWalkGolem) return village.getGraph() == null ? State.NO_WAY : walker.tick(village.getGraph(), to, speed, moving);
-        return switch (before.tick(village, to, speed, moving)) {
-            case GOING -> State.GOING;
-            case THERE -> State.THERE;
-            case NO_WAY -> State.NO_WAY;
-        };
+        return village.getGraph() == null ? State.NO_WAY : walker.tick(village.getGraph(), to, speed, moving);
     }
 
     private void endWalk() {
         walker.drop();
-        before.drop();
     }
 
     @Override
@@ -103,6 +104,7 @@ public final class CopperErrandGoal extends Goal {
             if (!GolemLoads.isInSight(golem.village(), level())) return false;
             boolean goods = !ToolSelectionHelper.isProfessionTool(load) && !VillageItemOwnership.isVillagerFood(load);
             next = new Errand(goods ? Errand.Kind.HAUL : Errand.Kind.BACK, null, null, load, null, null, level().getGameTime());
+            if (goods) next.took = true;
         }
         if (next == null) return false;
         GolemErrands.begin(golem, next);
@@ -127,12 +129,15 @@ public final class CopperErrandGoal extends Goal {
         doing = Doing.WALK;
         chest = stand = null;
         room = null;
+        waitedFor = 0;
+        asNearAsItGets = false;
     }
 
     @Override
     public void stop() {
         close();
-        if (golem.move() == CopperMove.PICK_UP || golem.move() == CopperMove.PUT_IN || golem.move() == CopperMove.SIT || golem.move() == CopperMove.HAND_OVER) golem.play(CopperMove.NONE);
+        CopperMove move = golem.move();
+        if (move == CopperMove.PICK_UP || move == CopperMove.PUT_IN || move == CopperMove.SIT || move == CopperMove.HAND_OVER || move == CopperMove.TAKE) golem.play(CopperMove.NONE);
     }
 
     /** Also when it leaves the world in the middle of it: doors and lids shut. */
@@ -140,6 +145,8 @@ public final class CopperErrandGoal extends Goal {
         endWalk();
         lid(null);
         if (level().getServer() != null) loads().cancel(golem.getUUID());
+        if (held != null) GolemHold.end(held);
+        held = null;
     }
 
     /** It was unloaded in the middle of it: what is still there is shut. */
@@ -165,7 +172,9 @@ public final class CopperErrandGoal extends Goal {
     private void giveUp(Errand errand, String why) {
         LOGGER.debug("[GolemErrands] {} of {} came to nothing at {} (stand {}, chest {}): {}", errand.kind, errand.what, golem.blockPosition().toShortString(), stand, chest, why);
         close();
-        if (errand.who != null) GolemErrands.letBe(errand.who, GolemErrands.LET_BE);
+        if (errand.kind == Errand.Kind.MEAL) GolemLunch.failed(errand.who);
+        else if (errand.kind == Errand.Kind.COLLECT) GolemCollect.failed(errand.who);
+        else if (errand.who != null) GolemErrands.letBe(errand.who, GolemErrands.LET_BE);
         GolemErrands.failed(golem, errand, !load().isEmpty());
         GolemErrands.end(golem);
         ItemStack load = load();
@@ -191,6 +200,7 @@ public final class CopperErrandGoal extends Goal {
             return;
         }
         ticks++;
+        errand.worked++;
         if (doing == Doing.UP || doing == Doing.SITS || doing == Doing.DOWN) {
             sit();
             return;
@@ -199,9 +209,10 @@ public final class CopperErrandGoal extends Goal {
             hands(errand, village);
             return;
         }
-        boolean carries = !load().isEmpty();
-        if (errand.off || ticks > GIVES_UP + (nearSince < 0 ? 0 : STAYS_NEAR) || !carries && errand.from == null
-                || errand.who != null && (!errand.who.isAlive() || errand.who.isRemoved() || errand.who.isSleeping())) {
+        boolean carries = !load().isEmpty(), collects = errand.kind == Errand.Kind.COLLECT;
+        if (errand.off || errand.worked > GIVES_UP + (nearSince < 0 ? 0 : STAYS_NEAR) || !carries && errand.from == null && !collects
+                // Once it has his goods it no longer matters where he is.
+                || errand.who != null && !(collects && carries) && (!errand.who.isAlive() || errand.who.isRemoved() || errand.who.isSleeping())) {
             giveUp(errand, errand.off ? "not wanted any more" : "too long, or they are gone");
             return;
         }
@@ -210,7 +221,7 @@ public final class CopperErrandGoal extends Goal {
             finished();
             return;
         }
-        if (carries && errand.who != null) toSomebody(errand, village);
+        if (collects ? !carries : carries && errand.who != null) toSomebody(errand, village);
         else toAChest(errand, village, carries);
     }
 
@@ -250,6 +261,7 @@ public final class CopperErrandGoal extends Goal {
             golem.play(CopperMove.PUT_IN);
         } else {
             int count = errand.kind == Errand.Kind.HAUL ? GolemErrands.stillGoes(errand, village, level()) : errand.what.getCount();
+            if (errand.kind == Errand.Kind.MEAL) count = GolemErrands.contextOf(village, level(), errand.who) instanceof Activity.Context ctx ? GolemLunch.stillGoes(errand, ctx) : 0;
             if (count <= 0) {
                 GolemErrands.cameForNothing(errand, level());
                 finished();
@@ -278,8 +290,9 @@ public final class CopperErrandGoal extends Goal {
             StorageBuilding goal = room = GolemErrands.goal(errand, load(), village, level());
             if (goal == null) return false;
             errand.to = goal;
-            // Another room only takes it into a chest set up for it: out of any other it would be carried on tomorrow.
-            boolean main = goal == MainStorage.of(village, level());
+            // Another room only takes it into a chest set up for it: out of any other it would be carried on tomorrow. What comes from a worker goes
+            // where he would have put it.
+            boolean main = goal == MainStorage.of(village, level()) || errand.kind == Errand.Kind.COLLECT;
             BlockPos feet = golem.blockPosition();
             Predicate<BlockPos> atHand = pos -> isAtHand(goal, pos, graph, feet), any = pos -> true;
             double fullest = main ? 1 : HaulRules.TAKES_TO;
@@ -312,15 +325,20 @@ public final class CopperErrandGoal extends Goal {
             lid(null);
             boolean carries = !load().isEmpty();
             if (errand.kind == Errand.Kind.BACK && carries) giveUp(errand, "does not go back in");
-            else if (!carries && errand.kind == Errand.Kind.HAUL && errand.who == null && maySit()) hopTo(chest, Doing.UP);
+            else if (!carries && errand.took && errand.kind == Errand.Kind.HAUL && errand.who == null && maySit()) hopTo(chest, Doing.UP);
             else if (!carries) finished();
-            else if (errand.who == null && ++chests >= CHESTS) giveUp(errand, "does not go in");
+            else if ((errand.who == null || errand.kind == Errand.Kind.COLLECT && errand.took) && ++chests >= CHESTS) giveUp(errand, "does not go in");
             else walkOn();
             return;
         }
         if (move == CopperMove.HAND_OVER) {
             golem.getLookControl().setLookAt(errand.who, 30, 30);
             if (age == move.does) handOver(errand, village);
+            return;
+        }
+        if (move == CopperMove.TAKE) {
+            golem.getLookControl().setLookAt(errand.who, 30, 30);
+            if (age == move.does) takeOver(errand, village);
             return;
         }
         if (move != CopperMove.PICK_UP && move != CopperMove.PUT_IN) {
@@ -331,8 +349,16 @@ public final class CopperErrandGoal extends Goal {
         if (age == move.does - LID) lid(chest);
         if (age == move.does + LID + 2) lid(null);
         if (age != move.does) return;
-        if (move == CopperMove.PICK_UP) errand.took = loads().take(golem.getUUID(), level(), room, errand.kind == Errand.Kind.TOOL ? errand.who.getNpcId() : null) > 0;
-        else loads().put(golem.getUUID(), level(), room, errand.kind == Errand.Kind.BACK);
+        if (move == CopperMove.PICK_UP) {
+            errand.took = loads().take(golem.getUUID(), level(), room, errand.kind == Errand.Kind.TOOL ? errand.who.getNpcId() : null) > 0;
+            if (errand.took && (errand.kind == Errand.Kind.TOOL || errand.kind == Errand.Kind.MEAL)) errand.giver = PlayerGifts.whoGave(level(), chest, load());
+        } else {
+            ItemStack goods = load();
+            GolemLoads.Place origin = loads().origin(golem.getUUID());
+            int went = loads().put(golem.getUUID(), level(), room, errand.kind == Errand.Kind.BACK);
+            // Out of a worker's pack, also before the server stopped: written down as if he had brought it himself.
+            if (went > 0 && origin != null && origin.villager() != null) GolemCollect.banked(village, level(), origin.villager(), goods.getItem(), went);
+        }
         golem.showLoad();
     }
 
@@ -394,28 +420,93 @@ public final class CopperErrandGoal extends Goal {
         }
         double away = Math.sqrt(Mth.square(who.getX() - golem.getX()) + Mth.square(who.getZ() - golem.getZ()));
         boolean level = Math.abs(who.getY() - golem.getY()) < REACH_UP;
-        boolean now = errand.kind == Errand.Kind.SUPPLY || errand.urgent || !GetToolActivity.hasUsableTool(ctx, errand.need)
-                || nearSince >= 0 && ticks - nearSince > STAYS_NEAR;
+        boolean meal = errand.kind == Errand.Kind.MEAL, collects = errand.kind == Errand.Kind.COLLECT;
+        if (collects && ticks % 20 == 0 && !GolemCollect.isWanted(ctx)) {
+            // He goes himself, or has put it away: nothing went wrong.
+            finished();
+            return;
+        }
+        if (meal && ticks % 20 == 0 && !GolemLunch.isWanted(ctx)) {
+            giveUp(errand, "has something to eat");
+            return;
+        }
+        // Lunch waits until he can put his work down for a moment, and so do his goods.
+        boolean now = collects ? ctx.brain().mayStandForGolem(ctx) : meal ? ctx.brain().mayStandForGolem(ctx) || nearSince >= 0 && ticks - nearSince > PATIENCE
+                : errand.kind == Errand.Kind.SUPPLY || errand.urgent || !GetToolActivity.hasUsableTool(ctx, errand.need) || nearSince >= 0 && ticks - nearSince > STAYS_NEAR;
         if (errand.kind == Errand.Kind.TOOL && !errand.urgent && GetToolActivity.hasUsableTool(ctx, errand.need) && !GolemErrands.isWorn(ctx, errand.need)) {
             // They found another one.
             giveUp(errand, "found another");
             return;
         }
-        if (level && away < (now ? REACH : NEAR) && golem.hasLineOfSight(who)) {
+        if (level && away < (!now ? NEAR : collects && !asNearAsItGets ? REACH_GOODS : REACH) && golem.hasLineOfSight(who)) {
             if (nearSince < 0) nearSince = ticks;
             endWalk();
             golem.getNavigation().stop();
             golem.getLookControl().setLookAt(who, 30, 30);
             // Until the old one is used up it stands by, with the new one in its hands.
             if (!now || !turnTo(who.getX(), who.getZ())) return;
+            if (collects) {
+                askForGoods(errand, ctx);
+                return;
+            }
             loads().plan(golem.getUUID(), LoadLog.Kind.GIVE, GolemLoads.Place.villager(who), load());
             golem.play(CopperMove.HAND_OVER);
+            if (meal) hold(who, CopperMove.HAND_OVER.does + 6, null, ItemStack.EMPTY);
             doing = Doing.HANDS;
             return;
         }
+        // Between two pieces of work with the golem nearly there: he stops for the last steps, or he would be at the next one by then.
+        if (collects && now && level && away < NEAR && golem.hasLineOfSight(who)) {
+            if (++waitedFor > STOPS_FOR_IT) {
+                giveUp(errand, "does not get to them");
+                return;
+            }
+            hold(who, 10, null, ItemStack.EMPTY);
+        }
         turning = 0;
         State state = walksTo(village, NavGraph.feetCell(who), golem.errandSpeed(errand.urgent || away > 6 || now), true);
+        asNearAsItGets = state == State.THERE;
         if (state == State.NO_WAY || state == State.THERE && !level) giveUp(errand, "no way to them");
+    }
+
+    private void hold(NpcEntity who, int ticks, @Nullable VillagerAnimationState move, ItemStack goods) {
+        GolemHold.begin(who, golem, ticks, move, goods);
+        held = who;
+    }
+
+    /** Both arms up: he stops for a moment and gives it his largest pile. */
+    private void askForGoods(Errand errand, Activity.Context ctx) {
+        ItemStack goods = GolemCollect.load(ctx);
+        StorageBuilding to = goods.isEmpty() ? null : GolemCollect.roomFor(ctx, goods);
+        BlockPos into = to == null ? null : to.bestChestFor(level(), goods, pos -> true);
+        if (into == null) {
+            finished();
+            return;
+        }
+        errand.to = to;
+        loads().plan(golem.getUUID(), LoadLog.Kind.TAKE, GolemLoads.Place.villager(errand.who, to.primaryContainerPos(level(), into)), goods);
+        golem.play(CopperMove.TAKE);
+        hold(errand.who, CopperMove.TAKE.ticks, GolemHold.moveFor(golem), goods);
+        doing = Doing.HANDS;
+    }
+
+    private void takeOver(Errand errand, VillageManager village) {
+        NpcEntity who = errand.who;
+        Activity.Context ctx = GolemErrands.contextOf(village, level(), who);
+        if (ctx == null || !who.isAlive() || who.isSleeping() || who.distanceToSqr(golem) > 3 * 3) {
+            loads().cancel(golem.getUUID());
+            return;
+        }
+        int got = loads().receive(golem.getUUID(), stack -> GolemCollect.handsOver(ctx, stack));
+        if (got > 0) {
+            errand.took = true;
+            nearSince = -1;
+            chests = 0;
+            golem.playSound(SoundEvents.ITEM_PICKUP, 0.3F, 1.0F);
+            ctx.brain().diary().log(VillagerDiary.ts(level()) + " work  a copper golem took " + got + "x " + load().getItem().getDescriptionId() + " to storage");
+        } else GolemCollect.failed(who);
+        GolemHold.given(who);
+        golem.showLoad();
     }
 
     private void handOver(Errand errand, VillageManager village) {
@@ -428,10 +519,21 @@ public final class CopperErrandGoal extends Goal {
         int went = loads().give(golem.getUUID(), stack -> {
             int count = stack.getCount();
             if (errand.kind == Errand.Kind.SUPPLY) return who.getInventory().capacityFor(stack) >= count && who.getInventory().addItem(stack) ? count : 0;
+            if (errand.kind == Errand.Kind.MEAL) {
+                int fits = Math.min(count, who.getInventory().capacityFor(stack));
+                return fits > 0 && who.getInventory().addItem(stack.copyWithCount(fits)) ? fits : 0;
+            }
             return errand.need.canPlaceAcquiredTool(ctx, stack) && errand.need.placeAcquiredTool(ctx, stack) ? count : 0;
         });
-        if (went > 0) golem.playSound(SoundEvents.ITEM_PICKUP, 0.3F, 1.2F);
-        else errand.off = true;
+        if (went > 0) {
+            golem.playSound(SoundEvents.ITEM_PICKUP, 0.3F, 1.2F);
+            if (errand.giver != null && errand.kind == Errand.Kind.MEAL) PlayerGifts.broughtFood(ctx, errand.giver, errand.what);
+            else if (errand.giver != null) PlayerGifts.brought(who, errand.giver, errand.what.getItem());
+            if (errand.kind == Errand.Kind.MEAL) {
+                ctx.brain().golemBroughtFood(ctx, went, errand.what);
+                com.alex.test.village.brain.DiaryMoments.did(errand.who, com.alex.test.village.brain.DiaryMoments.What.GOLEM_LUNCH, null);
+            }
+        } else errand.off = true;
         golem.showLoad();
     }
 

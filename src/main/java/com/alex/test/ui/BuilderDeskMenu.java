@@ -1,10 +1,12 @@
 package com.alex.test.ui;
 
+import com.alex.test.village.villagers.builder.project.BuildingNames;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.BuilderDeskPayloads;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintLimits;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.core.ProfessionSkill;
@@ -44,7 +46,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     /** One registered building: its frame id, name, class, shell box (inclusive) and door. */
     public record BuildingRow(UUID id, String name, String simpleClass, BlockPos shellMin, BlockPos shellMax,
                               BlockPos door) {
-        void write(FriendlyByteBuf buffer) {
+        public void write(FriendlyByteBuf buffer) {
             buffer.writeUUID(id);
             buffer.writeUtf(name, 64);
             buffer.writeUtf(simpleClass, 64);
@@ -53,9 +55,15 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
             buffer.writeBlockPos(door);
         }
 
-        static BuildingRow read(FriendlyByteBuf buffer) {
-            return new BuildingRow(buffer.readUUID(), buffer.readUtf(64), buffer.readUtf(64),
+        public static BuildingRow read(FriendlyByteBuf buffer) {
+            // Sent in English, shown in this player's language.
+            return new BuildingRow(buffer.readUUID(), BuildingNames.of(buffer.readUtf(64)).getString(), buffer.readUtf(64),
                     buffer.readBlockPos(), buffer.readBlockPos(), buffer.readBlockPos());
+        }
+
+        /** Without its token the village ends, so nobody is told to take that out. */
+        public boolean townHall() {
+            return simpleClass.equals(TownHallBuilding.class.getSimpleName());
         }
     }
 
@@ -78,8 +86,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
                 for (int value : border) buffer.writeInt(value);
             }
             buffer.writeVarInt(level);
-            buffer.writeVarInt(buildings.size());
-            for (BuildingRow row : buildings) row.write(buffer);
+            writeRows(buffer, buildings);
             buffer.writeVarInt(buildingTypes.size());
             for (String type : buildingTypes) buffer.writeUtf(type, 64);
             // The Builder's work settings, shown in the desk's Settings tab.
@@ -96,15 +103,13 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
                 border = new int[] {buffer.readInt(), buffer.readInt(), buffer.readInt(), buffer.readInt()};
             }
             int level = buffer.readVarInt();
-            int count = Math.min(MAX_BUILDINGS, Math.max(0, buffer.readVarInt()));
-            List<BuildingRow> buildings = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) buildings.add(BuildingRow.read(buffer));
+            List<BuildingRow> buildings = readRows(buffer);
             int types = Math.min(MAX_BUILDINGS, Math.max(0, buffer.readVarInt()));
             Set<String> buildingTypes = new LinkedHashSet<>();
             for (int i = 0; i < types; i++) buildingTypes.add(buffer.readUtf(64));
             // Kept changeable: the Settings tab updates them in place as the player clicks.
             List<List<GenericSettingsMenu.RowLine>> settings = GenericSettingsMenu.readLinesFor(Profession.BUILDER, buffer);
-            return new Snapshot(villagerId, villagerUuid, villageId, border, level, List.copyOf(buildings),
+            return new Snapshot(villagerId, villagerUuid, villageId, border, level, buildings,
                     Set.copyOf(buildingTypes), settings);
         }
     }
@@ -215,7 +220,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     /** Client side: the player keeping this Builder's Free Building on, "" when it is off. */
     private String freeBy = "";
     /** Server side: game time of the last Blocks list answer, so a client cannot ask every tick. */
-    private long blocksAnsweredAt = -100;
+    private long blocksAnsweredAt = -100, listTakenAt = -100;
 
     /** Server side: opened against the live Builder, with the snapshot already sent. */
     public BuilderDeskMenu(int id, Inventory inventory, NpcEntity villager, Snapshot snapshot) {
@@ -268,21 +273,44 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
             return new Snapshot(villager.getId(), villager.getUUID(), null, null, level, List.of(), Set.of(),
                     GenericSettingsMenu.currentLines(villager));
         }
+        List<BuildingRow> rows = rows(village);
+        Set<String> types = new LinkedHashSet<>();
+        for (BuildingRow row : rows) types.add(row.simpleClass());
+        return new Snapshot(villager.getId(), villager.getUUID(), village.getVillageId(), border(village), level, rows,
+                Set.copyOf(types), GenericSettingsMenu.currentLines(villager));
+    }
+
+    /** minX, minZ, maxX, maxZ; null while the village has no map yet. Server only. */
+    @Nullable
+    public static int[] border(VillageManager village) {
         AABB box = village.borderBounds();
-        int[] border = box == null ? null : new int[] {
+        return box == null ? null : new int[] {
                 (int) Math.floor(box.minX), (int) Math.floor(box.minZ),
                 (int) Math.floor(box.maxX), (int) Math.floor(box.maxZ)};
+    }
+
+    /** Every building of the village, for the checks of a new one's spot. Server only. */
+    public static List<BuildingRow> rows(VillageManager village) {
         List<BuildingRow> rows = new ArrayList<>();
-        Set<String> types = new LinkedHashSet<>();
         for (Building building : village.getBuildings()) {
             if (rows.size() >= MAX_BUILDINGS) break;
-            String simple = building.getClass().getSimpleName();
-            types.add(simple);
-            rows.add(new BuildingRow(building.getItemFrameId(), building.getDisplayName(), simple,
+            rows.add(new BuildingRow(building.getItemFrameId(), building.getDisplayName(), building.getClass().getSimpleName(),
                     building.shellMin(), building.shellMax(), building.getDoorPos()));
         }
-        return new Snapshot(villager.getId(), villager.getUUID(), village.getVillageId(), border, level, List.copyOf(rows),
-                Set.copyOf(types), GenericSettingsMenu.currentLines(villager));
+        return List.copyOf(rows);
+    }
+
+    /** The rows as {@link #rows} made them, on their way to a player. */
+    public static void writeRows(FriendlyByteBuf buffer, List<BuildingRow> rows) {
+        buffer.writeVarInt(rows.size());
+        for (BuildingRow row : rows) row.write(buffer);
+    }
+
+    public static List<BuildingRow> readRows(FriendlyByteBuf buffer) {
+        int count = Math.min(MAX_BUILDINGS, Math.max(0, buffer.readVarInt()));
+        List<BuildingRow> rows = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) rows.add(BuildingRow.read(buffer));
+        return List.copyOf(rows);
     }
 
     public Snapshot snapshot() {
@@ -341,6 +369,13 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     public boolean mayAnswerBlocks(long now) {
         if (now >= blocksAnsweredAt && now - blocksAnsweredAt < 8) return false;
         blocksAnsweredAt = now;
+        return true;
+    }
+
+    /** Server side: at most one list of blocks ("Take the list") every half a second. */
+    public boolean mayTakeList(long now) {
+        if (now >= listTakenAt && now - listTakenAt < 10) return false;
+        listTakenAt = now;
         return true;
     }
 

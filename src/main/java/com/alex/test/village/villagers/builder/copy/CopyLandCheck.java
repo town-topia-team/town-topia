@@ -58,7 +58,7 @@ public final class CopyLandCheck {
             int reach = BuildingShapeScanner.MAX_REACH;
             area = new BuildingShapeScanner.Area(x - reach, Math.max(level.getMinBuildHeight(), y - reach), z - reach,
                     x + reach, Math.min(level.getMaxBuildHeight() - 1, y + reach), z + reach, List.of(), List.of(),
-                    null, null, null, null, Integer.MIN_VALUE);
+                    null, null, null, null, Integer.MIN_VALUE, null);
         } else if (building == null) {
             area = BuildingCopier.area(level, village, null, pos, false, null);
         } else {

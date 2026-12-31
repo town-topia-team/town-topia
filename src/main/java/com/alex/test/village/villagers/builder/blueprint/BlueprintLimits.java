@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.Tr;
 import java.util.Locale;
 
 /**
@@ -28,46 +29,41 @@ public final class BlueprintLimits {
     /** Refuses a file over {@link #MAX_FILE_BYTES}. */
     public static void checkFileSize(long bytes) throws BlueprintException {
         if (bytes > MAX_FILE_BYTES) {
-            throw new BlueprintException("This file is too big: " + megabytes(bytes)
-                    + ", the limit is " + megabytes(MAX_FILE_BYTES) + ".");
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.file_too_big", "This file is too big: %s, the limit is %s.", megabytes(bytes), megabytes(MAX_FILE_BYTES)));
         }
     }
 
     /** Refuses a box with a side out of range or too many cells. */
     public static void checkSize(int sizeX, int sizeY, int sizeZ) throws BlueprintException {
         if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
-            throw new BlueprintException("This blueprint has no blocks in it.");
+            throw new BlueprintException(BlueprintException.noBlocks());
         }
-        checkAxis(sizeX, "wide");
-        checkAxis(sizeY, "tall");
-        checkAxis(sizeZ, "long");
+        if (sizeX > MAX_AXIS) {
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.too_wide", "This blueprint is too big: %s blocks wide, the limit is %s.", sizeX, MAX_AXIS));
+        }
+        if (sizeY > MAX_AXIS) {
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.too_tall", "This blueprint is too big: %s blocks tall, the limit is %s.", sizeY, MAX_AXIS));
+        }
+        if (sizeZ > MAX_AXIS) {
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.too_long", "This blueprint is too big: %s blocks long, the limit is %s.", sizeZ, MAX_AXIS));
+        }
         long volume = (long) sizeX * sizeY * sizeZ;
         if (volume > MAX_VOLUME) {
-            throw new BlueprintException("This blueprint is too big: " + volume
-                    + " blocks in its box, the limit is " + MAX_VOLUME + ".");
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.box_too_big", "This blueprint is too big: %s blocks in its box, the limit is %s.", volume, MAX_VOLUME));
         }
     }
 
     /** Refuses a file with too many different blocks. */
     public static void checkPalette(int size) throws BlueprintException {
         if (size > MAX_PALETTE) {
-            throw new BlueprintException("This blueprint uses too many different blocks: " + size
-                    + ", the limit is " + MAX_PALETTE + ".");
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.too_many_kinds", "This blueprint uses too many different blocks: %s, the limit is %s.", size, MAX_PALETTE));
         }
     }
 
     /** Refuses a blueprint with too many blocks to place or clear. */
     public static void checkNonVoid(int count) throws BlueprintException {
         if (count > MAX_NON_VOID) {
-            throw new BlueprintException("This blueprint has too many blocks: " + count
-                    + ", the limit is " + MAX_NON_VOID + ".");
-        }
-    }
-
-    private static void checkAxis(int size, String word) throws BlueprintException {
-        if (size > MAX_AXIS) {
-            throw new BlueprintException("This blueprint is too big: " + size + " blocks " + word
-                    + ", the limit is " + MAX_AXIS + ".");
+            throw new BlueprintException(Tr.c("screen.dynamicvillages.blueprint.too_many_blocks", "This blueprint has too many blocks: %s, the limit is %s.", count, MAX_NON_VOID));
         }
     }
 

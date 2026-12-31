@@ -76,7 +76,7 @@ public final class KitchenRoomScreen extends WorkRoomScreen<KitchenRoomMenu> {
     @Override Item jobToken() { return ModItems.COOK_TOKEN.get(); }
     @Override String placeName() { return Tr.s("screen.dynamicvillages.kitchen.key.spot", "Cook's place"); }
     @Override String noSlips() { return Tr.s("screen.dynamicvillages.kitchen.slips.none", "No cook has anything to make now"); }
-    @Override List<Slip> moreSlips(boolean anyWork) { return List.of(); }
+    @Override String slipTitle() { return Tr.s("screen.dynamicvillages.kitchen.slips", "Now and next"); }
 
     @Override void drawWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
         WorkRoomLook.tiledWall(graphics, x, y, width, height, headH);
@@ -456,7 +456,7 @@ public final class KitchenRoomScreen extends WorkRoomScreen<KitchenRoomMenu> {
         lines.add(Component.literal(DishView.name(step.dish()) + " x" + step.count()));
         lines.addAll(now ? Tr.lines("screen.dynamicvillages.kitchen.step.now", "Being made now")
                 : Tr.lines("screen.dynamicvillages.kitchen.step.next", "To be made next"));
-        if (step.ordered()) lines.addAll(Tr.lines("screen.dynamicvillages.kitchen.step.ordered", "Ordered on the Stock tab\nof the storage room"));
+        if (step.ordered()) lines.addAll(Tr.lines("screen.dynamicvillages.kitchen.step.ordered", "Ordered on the Orders tab\nof the storage room"));
         return lines;
     }
 

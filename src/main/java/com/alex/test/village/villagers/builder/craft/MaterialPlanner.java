@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 /**
@@ -26,8 +28,8 @@ import java.util.function.Predicate;
 public final class MaterialPlanner {
     private MaterialPlanner() {}
 
-    /** Steps in one chain: stone bricks from stone from cobblestone is two. */
-    public static final int MAX_DEPTH = 3;
+    /** Steps in one chain: an armour stand from cobblestone is four (stone, smooth stone, its slab, the stand). */
+    public static final int MAX_DEPTH = 4;
     public static final int STACK = 64;
 
     /** The three kinds of recipes, in the order they are preferred. */
@@ -87,7 +89,15 @@ public final class MaterialPlanner {
                 case SMELT -> furnace;
             };
         }
+
+        /** The same without a furnace. */
+        public Stations noFire() {
+            return new Stations(table, stonecutter, false);
+        }
     }
+
+    /** What lies on one pile, and the stations it is worked at. {@code given}: by a player ({@link #planGiven}). */
+    public record Pile(Map<String, Integer> ledger, Stations stations, boolean given) {}
 
     /** Why the planner makes nothing (or fewer than wanted). */
     public enum Why {
@@ -144,6 +154,67 @@ public final class MaterialPlanner {
         public boolean any() {
             return makes > 0;
         }
+
+        /** All that has to be at hand before he starts: what goes in and what burns. */
+        public Map<String, Integer> brings() {
+            Map<String, Integer> all = new LinkedHashMap<>(takes);
+            fuel.forEach((item, n) -> all.merge(item, n, Integer::sum));
+            return all;
+        }
+    }
+
+    /** Work done in one go: {@code runs} of {@code recipe}, and all it uses up, the fuel too. */
+    public record Lot(Recipe recipe, int runs, Map<String, Integer> uses) {
+        public int gives() {
+            return runs * recipe.count();
+        }
+    }
+
+    /**
+     * The plan's steps as lots, in order: smelting at most {@code smelts} at a time, so that being called away half
+     * way costs little, anything else a step at once. Fuel goes with the lot that lights it; what still burns then
+     * serves the next.
+     */
+    public static List<Lot> lots(Book book, Plan plan, int smelts) {
+        List<Lot> lots = new ArrayList<>();
+        Map<String, Integer> fuel = new LinkedHashMap<>(plan.fuel());
+        double burning = 0;
+        for (Step step : plan.steps()) {
+            if (step.recipe().kind() != Kind.SMELT) {
+                lots.add(new Lot(step.recipe(), step.runs(), step.used()));
+                continue;
+            }
+            Map<String, Integer> inputs = new LinkedHashMap<>(step.used());
+            for (int done = 0; done < step.runs(); ) {
+                int runs = Math.min(Math.max(1, smelts), step.runs() - done);
+                Map<String, Integer> uses = new LinkedHashMap<>();
+                move(inputs, uses, runs * step.recipe().slots().size());
+                while (burning < runs) {
+                    String lit = move(fuel, uses, 1);
+                    if (lit == null) break;
+                    burning += book.fuel().getOrDefault(lit, 0.0);
+                }
+                burning = Math.max(0, burning - runs);
+                lots.add(new Lot(step.recipe(), runs, Collections.unmodifiableMap(uses)));
+                done += runs;
+            }
+        }
+        return List.copyOf(lots);
+    }
+
+    /** Moves {@code amount} items from the front of {@code from} to {@code to}; the last kind moved, null when there was none. */
+    private static String move(Map<String, Integer> from, Map<String, Integer> to, int amount) {
+        String last = null;
+        for (Map.Entry<String, Integer> each : from.entrySet()) {
+            int n = Math.min(amount, each.getValue());
+            if (n <= 0) continue;
+            each.setValue(each.getValue() - n);
+            to.merge(each.getKey(), n, Integer::sum);
+            last = each.getKey();
+            amount -= n;
+            if (amount == 0) break;
+        }
+        return last;
     }
 
     /**
@@ -156,13 +227,16 @@ public final class MaterialPlanner {
         List<Recipe> ways = ways(book, item);
         if (wanted <= 0) return new Plan(item, wanted, 0, List.of(), Map.of(), Map.of(), Map.of(), Why.NONE);
         if (ways.isEmpty()) return new Plan(item, wanted, 0, List.of(), Map.of(), Map.of(), Map.of(), Why.NO_RECIPE);
+        ledger = within(book, ledger, item);
         Sim best = null;
+        List<Recipe> bestOrder = List.of();
         // What stopped the way picked, and the most telling failure of all the ways (for "makes none").
         Why bestWhy = Why.NONE, worstWhy = Why.NONE;
         for (Recipe way : ways) {
             Sim sim = new Sim(book, ledger, stations);
             Set<String> path = Set.of(item);
             Why stopped = Why.NONE;
+            List<Recipe> order = List.of();
             while (sim.made(item) < wanted) {
                 Sim before = sim.copy();
                 if (!sim.run(way, 1, path)) {
@@ -170,15 +244,18 @@ public final class MaterialPlanner {
                     sim = before;
                     break;
                 }
-                if (sim.slots(item) > packSlots) {
-                    stopped = Why.PACK_FULL;
+                List<Recipe> next = sim.order();
+                if (next == null || packSlots < Integer.MAX_VALUE && Math.max(sim.slots(), sim.slotsAtWork(next)) > packSlots) {
+                    stopped = next == null ? Why.NO_INPUTS : Why.PACK_FULL;
                     sim = before;
                     break;
                 }
+                order = next;
             }
             if (stopped.weight() > worstWhy.weight()) worstWhy = stopped;
             if (best == null || sim.made(item) > best.made(item)) {
                 best = sim;
+                bestOrder = order;
                 bestWhy = stopped;
             }
             if (best.made(item) >= wanted) break;
@@ -190,11 +267,181 @@ public final class MaterialPlanner {
         leftover.remove(item);
         leftover.values().removeIf(n -> n <= 0);
         List<Step> steps = new ArrayList<>();
-        for (Map.Entry<Recipe, Integer> run : best.runs.entrySet()) {
-            steps.add(new Step(run.getKey(), run.getValue(), Collections.unmodifiableMap(best.used.get(run.getKey()))));
+        for (Recipe recipe : bestOrder) {
+            steps.add(new Step(recipe, best.runs.get(recipe), Collections.unmodifiableMap(best.used.get(recipe))));
         }
         return new Plan(item, wanted, makes, List.copyOf(steps), Collections.unmodifiableMap(best.taken),
                 Collections.unmodifiableMap(best.fuelTaken), Collections.unmodifiableMap(leftover), why);
+    }
+
+    // =========================================================================
+    // Many kinds out of one ledger
+    // =========================================================================
+
+    /** Most plans for one kind: each uses up one way to make it, and none has near as many. */
+    private static final int MOST_WAYS = 16;
+
+    /**
+     * How many of each of {@code wants} (in that order) one ledger pays for: what one kind takes is gone for the next,
+     * and what its steps leave over is there for it. Never more than wanted; a kind none can be made of is left out.
+     * As the Builder does, the rest of a kind is made another way when the first way's input runs out.
+     */
+    public static Map<String, Integer> makes(Book book, Map<String, Integer> ledger, Stations stations,
+                                             Map<String, Integer> wants) {
+        Map<String, Integer> left = new HashMap<>(ledger), out = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> want : wants.entrySet()) {
+            int made = make(book, left, stations, want.getKey(), want.getValue(), false, (input, n) -> {});
+            if (made > 0) out.put(want.getKey(), made);
+        }
+        return out;
+    }
+
+    /**
+     * Makes up to {@code wanted} of {@code item} out of {@code left}, which shrinks by what goes into it and gets what is
+     * left over: spare planks, and the last run's stairs beyond those wanted. How many of the wanted were made.
+     *
+     * @param given a player gave what is in {@code left} ({@link #planGiven})
+     * @param moved told of each change of {@code left}: below zero what went in, above it what was left over
+     */
+    public static int make(Book book, Map<String, Integer> left, Stations stations, String item, int wanted, boolean given,
+                           BiConsumer<String, Integer> moved) {
+        BiConsumer<String, Integer> move = (each, n) -> {
+            left.merge(each, n, Integer::sum);
+            moved.accept(each, n);
+        };
+        int made = 0;
+        for (int i = 0; i < MOST_WAYS && made < wanted; i++) {
+            Plan plan = given ? planGiven(book, left, stations, item, wanted - made)
+                    : plan(book, left, stations, item, wanted - made, Integer.MAX_VALUE);
+            if (!plan.any()) break;
+            plan.brings().forEach((input, n) -> move.accept(input, -n));
+            plan.leftover().forEach(move);
+            made += plan.makes();
+        }
+        if (made > wanted) move.accept(item, made - wanted);
+        return Math.min(made, Math.max(0, wanted));
+    }
+
+    /** The same out of several piles one after the other: each makes what those before it could not, and none is mixed with another. */
+    public static Map<String, Integer> makes(Book book, List<Pile> piles, Map<String, Integer> wants) {
+        Map<String, Integer> open = new LinkedHashMap<>(wants), out = new LinkedHashMap<>();
+        for (Pile pile : piles) {
+            Map<String, Integer> made = new LinkedHashMap<>();
+            if (pile.given()) {
+                Map<String, Integer> left = new HashMap<>(pile.ledger());
+                for (String item : inTurn(book, open.keySet())) {
+                    made.put(item, make(book, left, pile.stations(), item, open.get(item), true, (input, n) -> {}));
+                }
+            } else {
+                made = makes(book, pile.ledger(), pile.stations(), open);
+            }
+            made.forEach((item, n) -> {
+                if (n <= 0) return;
+                out.merge(item, n, Integer::sum);
+                open.merge(item, -n, Integer::sum);
+            });
+        }
+        return out;
+    }
+
+    // =========================================================================
+    // What players gave
+    // =========================================================================
+
+    /**
+     * {@link #plan} out of what one player gave, which was counted out for certain things: an oak fence is all of oak, its
+     * sticks too, as long as there is oak for it. By itself the planner takes the biggest pile for "any planks", and then
+     * the spruce door is short of what went into the sticks.
+     */
+    public static Plan planGiven(Book book, Map<String, Integer> ledger, Stations stations, String item, int wanted) {
+        Map<String, Integer> own = new HashMap<>(ledger);
+        own.keySet().retainAll(kin(book, item));
+        Plan plan = plan(book, own, stations, item, wanted, Integer.MAX_VALUE);
+        return plan.any() || own.size() == ledger.size() ? plan : plan(book, ledger, stations, item, wanted, Integer.MAX_VALUE);
+    }
+
+    /**
+     * What of {@code ledger} may go into {@code item} while the orders lack {@code needs} too: a chest is made of what the
+     * fences and doors leave over.
+     */
+    public static Map<String, Integer> besides(Book book, Map<String, Integer> ledger, Stations stations, String item, Map<String, Integer> needs) {
+        Map<String, Integer> left = new HashMap<>(ledger), spare = new HashMap<>();
+        int choices = kin(book, item).size();
+        for (String other : inTurn(book, needs.keySet())) {
+            if (kin(book, other).size() >= choices) break;
+            make(book, left, stations, other, needs.get(other), true, (input, n) -> spare.put(input, Math.max(0, spare.getOrDefault(input, 0) + n)));
+        }
+        // What the others would leave over of their own work isn't there yet.
+        spare.forEach((input, n) -> left.merge(input, -n, Integer::sum));
+        return left;
+    }
+
+    /** {@code items}, those first that can be made of the fewest things: what an oak door leaves over still does for a chest. */
+    public static List<String> inTurn(Book book, Set<String> items) {
+        List<String> out = new ArrayList<>(items);
+        out.sort(Comparator.<String>comparingInt(item -> kin(book, item).size()).thenComparing(Comparator.naturalOrder()));
+        return out;
+    }
+
+    /** What was found for one book ({@link #kin}); asked on the server thread and off it. */
+    private record Kin(Book book, Map<String, Set<String>> of) {}
+    private static volatile Kin known = new Kin(null, Map.of());
+
+    /**
+     * All that can end up in {@code item} at the table and the stonecutter. Where a step takes one of many and the item
+     * itself needs a certain one of them, only that: oak logs and planks for an oak fence, though its sticks are made of any.
+     */
+    private static Set<String> kin(Book book, String item) {
+        Kin now = known;
+        if (now.book() != book) known = now = new Kin(book, new ConcurrentHashMap<>());
+        return now.of().computeIfAbsent(item, key -> {
+            Set<String> certain = new HashSet<>(), seen = new HashSet<>(Set.of(key));
+            for (Recipe way : book.recipesFor(key)) {
+                for (List<String> slot : way.slots()) if (way.kind() != Kind.SMELT && slot.size() == 1) certain.addAll(slot);
+            }
+            List<String> layer = List.of(key);
+            for (int depth = 0; depth < MAX_DEPTH; depth++) {
+                List<String> next = new ArrayList<>();
+                for (String each : layer) {
+                    for (Recipe way : book.recipesFor(each)) {
+                        if (way.kind() == Kind.SMELT) continue;
+                        for (List<String> slot : way.slots()) {
+                            boolean one = slot.stream().anyMatch(certain::contains);
+                            for (String input : slot) if ((!one || certain.contains(input)) && seen.add(input)) next.add(input);
+                        }
+                    }
+                }
+                layer = next;
+            }
+            seen.remove(key);
+            return Set.copyOf(seen);
+        });
+    }
+
+    /** The part of {@code ledger} that can end up in {@code item}: planning copies its ledger with every run, so a short one is fast. */
+    private static Map<String, Integer> within(Book book, Map<String, Integer> ledger, String item) {
+        Set<String> seen = new HashSet<>(Set.of(item));
+        List<String> layer = List.of(item);
+        boolean smelts = false;
+        for (int depth = 0; depth < MAX_DEPTH; depth++) {
+            List<String> next = new ArrayList<>();
+            for (String each : layer) {
+                for (Recipe way : book.recipesFor(each)) {
+                    smelts |= way.kind() == Kind.SMELT;
+                    for (List<String> slot : way.slots()) {
+                        for (String input : slot) if (seen.add(input)) next.add(input);
+                    }
+                }
+            }
+            layer = next;
+        }
+        if (smelts) seen.addAll(book.fuel().keySet());
+        Map<String, Integer> out = new HashMap<>();
+        for (String each : seen) {
+            int have = ledger.getOrDefault(each, 0);
+            if (have > 0) out.put(each, have);
+        }
+        return out;
     }
 
     // =========================================================================
@@ -256,7 +503,7 @@ public final class MaterialPlanner {
         final Map<String, Integer> taken, fuelTaken;
         /** Made and not used yet: the result, and spare from steps that give more than one. */
         final Map<String, Integer> pool;
-        /** Runs per recipe, in the order each first finished (so inputs come first). */
+        /** Runs per recipe, in the order each first finished; the order to work them in is {@link #order}. */
         final LinkedHashMap<Recipe, Integer> runs;
         final Map<Recipe, Map<String, Integer>> used;
         /** Smelts left from fuel already burned. */
@@ -309,12 +556,54 @@ public final class MaterialPlanner {
             return pool.getOrDefault(item, 0);
         }
 
-        /** Pack slots for what is taken (the fetch) plus what is made: never less than the real need. */
-        int slots(String result) {
+        /**
+         * The recipes in the order they can be worked, each in one go: what makes a thing before what uses it. Not the
+         * order they first ran in: with a few planks in storage the first stairs come of those, and the logs are only
+         * touched later, but the planks from the logs must be there before the stairs are begun. Null when two of them
+         * would each need what the other makes.
+         */
+        List<Recipe> order() {
+            List<Recipe> left = new ArrayList<>(runs.keySet()), out = new ArrayList<>(left.size());
+            while (!left.isEmpty()) {
+                Recipe next = null;
+                for (Recipe each : left) {
+                    Map<String, Integer> uses = used.get(each);
+                    if (left.stream().noneMatch(other -> other != each && uses.containsKey(other.result()))) {
+                        next = each;
+                        break;
+                    }
+                }
+                if (next == null) return null;
+                left.remove(next);
+                out.add(next);
+            }
+            return out;
+        }
+
+        /** The most slots the pack has in use at any moment of the work, with all of it brought before the first step. */
+        int slotsAtWork(List<Recipe> order) {
+            Map<String, Integer> pack = new HashMap<>(taken);
+            fuelTaken.forEach((item, n) -> pack.merge(item, n, Integer::sum));
+            int most = 0;
+            for (Recipe recipe : order) {
+                // Smelting is done in lots, so what goes in and what comes out lie in the pack side by side.
+                boolean lots = recipe.kind() == Kind.SMELT;
+                if (!lots) used.get(recipe).forEach((item, n) -> pack.merge(item, -n, Integer::sum));
+                pack.merge(recipe.result(), runs.get(recipe) * recipe.count(), Integer::sum);
+                most = Math.max(most, slotsFor(pack));
+                if (lots) used.get(recipe).forEach((item, n) -> pack.merge(item, -n, Integer::sum));
+            }
+            return most;
+        }
+
+        /** Pack slots for what is taken (the fetch) plus what is made. */
+        int slots() {
+            return slotsFor(taken) + slotsFor(fuelTaken) + slotsFor(pool);
+        }
+
+        private int slotsFor(Map<String, Integer> items) {
             int slots = 0;
-            for (Map.Entry<String, Integer> each : taken.entrySet()) slots += slotsFor(each.getKey(), each.getValue());
-            for (Map.Entry<String, Integer> each : fuelTaken.entrySet()) slots += slotsFor(each.getKey(), each.getValue());
-            for (Map.Entry<String, Integer> each : pool.entrySet()) slots += slotsFor(each.getKey(), each.getValue());
+            for (Map.Entry<String, Integer> each : items.entrySet()) slots += slotsFor(each.getKey(), each.getValue());
             return slots;
         }
 
@@ -390,6 +679,8 @@ public final class MaterialPlanner {
                 while (need > 0) {
                     boolean made = false;
                     for (Recipe way : ways(book, item)) {
+                        // The last step a chain may have: no use trying it (that takes a copy) with too little at hand.
+                        if (depth + 1 >= MAX_DEPTH && !atHand(way, deeper)) continue;
                         Sim before = copy();
                         if (run(way, depth + 1, deeper)) {
                             made = true;
@@ -408,6 +699,18 @@ public final class MaterialPlanner {
             }
             why = failed;
             return false;
+        }
+
+        /** One run's inputs are there without making any: false means that {@link #run} would find too little. */
+        private boolean atHand(Recipe way, Set<String> path) {
+            for (Map.Entry<List<String>, Integer> group : way.perRun().entrySet()) {
+                int there = 0;
+                for (String item : group.getKey()) {
+                    if (!path.contains(item)) there += pool.getOrDefault(item, 0) + ledger.getOrDefault(item, 0);
+                }
+                if (there < group.getValue()) return false;
+            }
+            return true;
         }
 
         /** Roughly how much of {@code item} the ledger could make: its best recipe's scarcest input pile. */
@@ -471,8 +774,8 @@ public final class MaterialPlanner {
             for (String item : floor.items()) {
                 if (spare.getOrDefault(item, 0) > 0) piles.add(item);
             }
-            // The smallest piles are kept first, so the biggest is what is used.
-            piles.sort(Comparator.comparingInt(spare::get));
+            // Kept from the biggest pile first: of 400 oak and 30 spruce logs the spruce can be used too.
+            piles.sort(Comparator.<String>comparingInt(spare::get).reversed().thenComparing(Comparator.naturalOrder()));
             int keep = floor.keep();
             for (String item : piles) {
                 int kept = Math.min(keep, spare.get(item));

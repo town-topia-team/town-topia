@@ -118,7 +118,7 @@ public final class TollerRaid {
     private boolean over, lost;
     /** His servant, from the second step on. */
     @Nullable private final TollerThief thief;
-    /** The dead who climb out with him, from the second step on (before that: a band of nobody). */
+    /** The dead who climb out with him; on the first step only a few, for the defenders of a village that has many. */
     private final RisenBand risen;
     private static final int RISEN_FROM_STAGE = 2;
     /** A perfect CLANG throws down those of them this near to him. */
@@ -153,7 +153,7 @@ public final class TollerRaid {
         this.begun = level.getGameTime();
         this.thief = stage >= TollerThief.FROM_STAGE ? new TollerThief(level, village) : null;
         int marching = Math.min(CurseRules.MARCH_MOST, village.raids().tollerHeld().next().size());
-        this.risen = new RisenBand(level, village, stage < RISEN_FROM_STAGE ? 0 : RisenBand.count(village, village.raids().tollerVisits().isByOmen(), marching));
+        this.risen = new RisenBand(level, village, stage < RISEN_FROM_STAGE ? RisenBand.countOnFirstVisit(village) : RisenBand.count(village, village.raids().tollerVisits().isByOmen(), marching));
         bar.setProgress(0);
     }
 
@@ -209,6 +209,12 @@ public final class TollerRaid {
         return begin(level, village, toller, start.way(), to, stage) ? toller : null;
     }
 
+    /** That player's ears ring by a blow of his ({@link com.alex.test.village.raid.toller.RingingEars}). */
+    public static boolean makesRing(net.minecraft.world.entity.player.Player player) {
+        for (Toller toller : NOW.values()) if (toller.makesRing(player)) return true;
+        return false;
+    }
+
     /** His arrival is filmed for that player just now, however far off. */
     public static boolean isSeenArrivingBy(net.minecraft.world.entity.player.Player player) {
         for (Toller toller : NOW.values()) if (toller.level() == player.level() && toller.isSeenArrivingBy(player)) return true;
@@ -235,7 +241,10 @@ public final class TollerRaid {
         toller.remembers(memory.rises(Math.toDegrees(Math.atan2(toller.getX() - to.getX(), toller.getZ() - to.getZ())), random.nextDouble()), memory.torn(), opens);
         toller.play(village, raid);
         toller.isSeenBy(RaidMessages.playersNear(village, level));
-        if (!level.addFreshEntity(toller)) return false;
+        if (!level.addFreshEntity(toller)) {
+            toller.filmIsOver(level);
+            return false;
+        }
         rains(level, memory.brings(stage, random.nextDouble()));
         NOW.put(village.getVillageId(), toller);
         village.raids().tollerTakes = 0;

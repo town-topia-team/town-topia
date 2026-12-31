@@ -85,10 +85,13 @@ public final class NomadRecruitment {
         }
         token.shrink(1);
         com.alex.test.village.letters.OpenJobs.tokenUsed(village, profession);
+        if (newcomer != null) com.alex.test.village.letters.OpenJobs.movedIn(village, level, newcomer);
+        com.alex.test.village.brain.DiaryPlayer.hired(recruited, player, profession);
         VillagerJobManager.requestImmediateWorkStart(recruited);
         Component job = Component.translatableWithFallback(profession.translationKey(), profession.displayName());
-        player.sendSystemMessage(newcomer != null
-                ? Tr.c("chat.dynamicvillages.letters.joined", "%s joined the village as its new %s.", newcomer.fullName(), job)
+        // Whoever came with a name keeps it, unless a villager has it.
+        player.sendSystemMessage(recruited.givenName() != null
+                ? Tr.c("chat.dynamicvillages.letters.joined", "%s joined the village as its new %s.", recruited.givenName(), job)
                 : Tr.c("chat.dynamicvillages.nomad.joined", "The nomad joined the village as its new %s.", job));
         return null;
     }
@@ -103,6 +106,7 @@ public final class NomadRecruitment {
         npc.setYHeadRot(nomad.getYHeadRot());
         // A nomad a player named with a name tag keeps that name if no villager has it.
         npc.suggestName(nomad.getCustomName());
+        npc.setCameAs(nomad.newcomer());
         npc.setVillageLink(new VillagerVillageLink(
                 village.getVillageId(), level.dimension(), village.getBellPos()));
         npc.inheritNomadProfessionSkills(nomad.getProfessionSkills());
@@ -157,14 +161,16 @@ public final class NomadRecruitment {
     /** Max residents without an assigned bed in a village at/above the ceiling. */
     private static final int HOMELESS_CAP_LARGE_VILLAGE = 4;
 
-    /** Specific player-facing reason an explicit recruitment cannot succeed. */
-    @Nullable
-    private static Component admissionFailure(VillageManager village, ServerLevel level) {
+    /** What a village has for newcomers. {@code more}: how many nomads it still takes, some of them without a bed. */
+    public record Space(int freeBeds, boolean food, int more, int homelessCap) {}
+
+    /** The numbers behind {@link #admissionFailure}; the Village Board shows them. */
+    public static Space space(VillageManager village, ServerLevel level) {
         boolean hasFood = false;
         int totalBeds = 0;
         for (Building building : village.getBuildings()) {
             if (!building.isValid()) continue;
-            if (building instanceof StorageBuilding storage
+            if (!hasFood && building instanceof StorageBuilding storage
                     && storage.hasResource(level, StorageBuilding.ResourceType.FOOD)) {
                 hasFood = true;
             }
@@ -179,21 +185,28 @@ public final class NomadRecruitment {
                         village.buildingBedClaims(building.getItemFrameId()).size());
             }
         }
-        if (!hasFood) return Tr.c("chat.dynamicvillages.nomad.no_food",
-                "Nomads only join once the village has a valid Storage room with food "
-                + "in its chests. Food marked for another village does not count.");
-
         // Beds are no longer required to recruit: a nomad may join without one and
         // simply go without a bed, same as any other homeless resident. Instead we
         // cap how many bedless residents a village can carry at once.
         int population = village.getVillagers().size();
-        int homelessAfterRecruit = Math.max(0, population + 1 - totalBeds);
         int homelessCap = population < SMALL_VILLAGE_POPULATION_CEILING
                 ? HOMELESS_CAP_SMALL_VILLAGE : HOMELESS_CAP_LARGE_VILLAGE;
-        if (homelessAfterRecruit > homelessCap) {
+        return new Space(Math.max(0, totalBeds - population), hasFood,
+                Math.max(0, homelessCap + totalBeds - population), homelessCap);
+    }
+
+    /** Specific player-facing reason an explicit recruitment cannot succeed. */
+    @Nullable
+    private static Component admissionFailure(VillageManager village, ServerLevel level) {
+        Space space = space(village, level);
+        if (!space.food()) return Tr.c("chat.dynamicvillages.nomad.no_food",
+                "Nomads only join once the village has a valid Storage room with food "
+                + "in its chests. Food marked for another village does not count.");
+
+        if (space.more() < 1) {
             return Tr.c("chat.dynamicvillages.nomad.too_many_homeless",
                     "This village already has too many homeless villagers (limit %s). "
-                    + "Build more beds before recruiting another nomad.", homelessCap);
+                    + "Build more beds before recruiting another nomad.", space.homelessCap());
         }
         return null;
     }

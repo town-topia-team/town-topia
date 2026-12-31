@@ -51,7 +51,7 @@ public final class DigSiteRoomAccess {
         ServerLevel level = player.serverLevel();
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new DigSiteRoomMenu(id, inventory, village, site, level, mayor),
-                com.alex.test.Tr.c("screen.dynamicvillages.mayor.manage_dig_site", "Manage Dig Site")),
+                com.alex.test.village.villagers.builder.project.BuildingNames.of(site)),
                 buffer -> new DigSiteRoomMenu(0, player.getInventory(), village, site, level, mayor)
                         .writeOpeningData(buffer));
     }

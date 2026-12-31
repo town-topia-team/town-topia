@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.network.BuilderPlanPayloads;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -8,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -22,29 +24,55 @@ import static com.alex.test.ui.screen.StorageUi.inside;
 
 /**
  * "Put Cottage here?": the small box a Builder's plan opens on sneak + right click.
- * Build it orders the blueprint here (the server ends the plan); To desk puts the plan away
+ * Build it orders the blueprint here (the server ends the plan, or with "Place another" ticked the
+ * house follows the look again); To desk puts the plan away
  * and opens the Builder's desk with the ghost at this spot; Move goes back to placing.
  * In survival, with some of the blocks in the inventory, a "Give my blocks" tick box hands
  * them to the Builder with the order. The game keeps running behind it.
  */
 final class BuilderPlanScreen extends Screen {
     /** The box grows by {@link #GIVE_H} while the carried line and tick box show. */
-    private static final int W = 240, H = 128, GIVE_H = 28, BUTTON_H = 20, GAP = 6;
-    private static final String BUILD = "Build it", DESK = "To desk", MOVE = "Move";
-    static final String GIVE_LABEL = "Give my blocks";
+    private static final int W = 240, H = 152, GIVE_H = 28, BUTTON_H = 20, GAP = 6;
+    private enum Button { BUILD, DESK, MOVE }
+
+    private static String label(Button button) {
+        return switch (button) {
+            case BUILD -> Tr.s("screen.dynamicvillages.builder_desk.plan_build", "Build it");
+            case DESK -> Tr.s("screen.dynamicvillages.builder_desk.plan_desk", "To desk");
+            case MOVE -> Tr.s("screen.dynamicvillages.builder_desk.plan_move", "Move");
+        };
+    }
+
+    static String giveLabel() { return Tr.s("screen.dynamicvillages.builder_desk.give_mine", "Give my blocks"); }
+
+    private static String anotherLabel() { return Tr.s("screen.dynamicvillages.builder_desk.another", "Place another"); }
 
     private final PlanWorldGhost ghost;
     @javax.annotation.Nullable private BuildOrderClient.Stock stock;
+    /** Storage was asked, with so many blocks going under the building; -1 not yet. */
+    private int askedBelow = -1;
     /** "Give my blocks" is ticked; starts off. */
     private boolean give;
 
     BuilderPlanScreen(PlanWorldGhost ghost) {
-        super(Component.literal("Builder's plan"));
+        super(Component.literal(Tr.s("screen.dynamicvillages.builder_desk.plan_title", "Builder's plan")));
         this.ghost = ghost;
+        ask();
+    }
+
+    @Override
+    public void tick() {
+        ask();
+    }
+
+    /** Asks what storage has, once the ground under it is known, and again if that changes. */
+    private void ask() {
         var materials = ghost.carried().materials();
-        if (materials != null && materials.total() > 0) {
-            BuildOrderClient.stock(ghost.carried().villagerId(), materials, answer -> stock = answer);
-        }
+        if (materials == null || materials.total() <= 0 || ghost.ground().busy()) return;
+        int below = ghost.ground().below();
+        if (below == askedBelow) return;
+        askedBelow = below;
+        BuildOrderClient.stock(ghost.carried().villagerId(), materials, below, answer -> stock = answer);
     }
 
     @Override
@@ -54,43 +82,68 @@ final class BuilderPlanScreen extends Screen {
 
     /** Blocks of the blueprint in the player's inventory. */
     private int carry() {
-        return BuildOrderClient.youCarry(ghost.carried().materials());
+        return BuildOrderClient.youCarry(ghost.carried().materials(), stock);
     }
 
-    /** What has to be cleared away there, over two rows when it is long. */
-    private List<FormattedCharSequence> groundRows() {
-        List<FormattedCharSequence> rows = font.split(Component.literal(ghost.ground().line()), W - 16);
-        return rows.size() > 2 ? rows.subList(0, 2) : rows;
+    private record Row(FormattedCharSequence text, int color) {}
+
+    /** What has to be cleared away there, and what goes under it on a slope; each over two rows when it is long. */
+    private List<Row> groundRows() {
+        GroundScan ground = ghost.ground();
+        List<Row> rows = new ArrayList<>();
+        addRows(rows, ground.line(), ground.busy() ? MUTED : ground.any() ? GOLD : ACCENT);
+        if (ground.below() > 0) {
+            addRows(rows, ground.below() == 1 ? Tr.s("screen.dynamicvillages.builder_desk.goes_under_one", "1 block has to go under it, down to the ground")
+                    : Tr.s("screen.dynamicvillages.builder_desk.goes_under", "%s blocks go under it, down to the ground", BuilderWords.n(ground.below())), TEXT);
+        }
+        if (ground.openLine() != null) addRows(rows, ground.openLine(), GOLD);
+        return rows;
+    }
+
+    private void addRows(List<Row> rows, String text, int color) {
+        font.split(Component.literal(text), W - 16).stream().limit(2).forEach(row -> rows.add(new Row(row, color)));
     }
 
     private int h() { return (carry() > 0 ? H + GIVE_H : H) + (groundRows().size() - 1) * 10; }
     private int left() { return (width - W) / 2; }
     private int top() { return (height - h()) / 2; }
     private int buttonY() { return top() + h() - 8 - BUTTON_H; }
-    private int buttonW(String label) { return font.width(label) + 16; }
-    private int tickX() { return left() + (W - StorageUi.tickBoxWidth(font, GIVE_LABEL)) / 2; }
+    private int buttonW(Button button) { return font.width(label(button)) + 16; }
+    private int tickX() { return left() + (W - StorageUi.tickBoxWidth(font, giveLabel())) / 2; }
     private int tickY() { return top() + 82 + (groundRows().size() - 1) * 10; }
 
     private boolean overTick(double mouseX, double mouseY) {
-        return carry() > 0 && inside(mouseX, mouseY, tickX(), tickY(), StorageUi.tickBoxWidth(font, GIVE_LABEL), 10);
+        return carry() > 0 && inside(mouseX, mouseY, tickX(), tickY(), StorageUi.tickBoxWidth(font, giveLabel()), 10);
     }
 
-    private int buttonX(String label) {
-        int total = buttonW(BUILD) + buttonW(DESK) + buttonW(MOVE) + 2 * GAP;
+    // Over the buttons: the "Place another" tick box, and beside it how many orders the village has.
+    private int anotherY() { return buttonY() - 15; }
+    private int anotherX() {
+        String orders = BuilderPlanClient.ordersLine();
+        int beside = orders.isEmpty() ? 0 : 10 + font.width(orders);
+        return left() + (W - StorageUi.tickBoxWidth(font, anotherLabel()) - beside) / 2;
+    }
+
+    private boolean overAnother(double mouseX, double mouseY) {
+        return inside(mouseX, mouseY, anotherX(), anotherY(), StorageUi.tickBoxWidth(font, anotherLabel()), 10);
+    }
+
+    private int buttonX(Button button) {
+        int total = buttonW(Button.BUILD) + buttonW(Button.DESK) + buttonW(Button.MOVE) + 2 * GAP;
         int x = left() + (W - total) / 2;
-        if (label.equals(BUILD)) return x;
-        x += buttonW(BUILD) + GAP;
-        if (label.equals(DESK)) return x;
-        return x + buttonW(DESK) + GAP;
+        if (button == Button.BUILD) return x;
+        x += buttonW(Button.BUILD) + GAP;
+        if (button == Button.DESK) return x;
+        return x + buttonW(Button.DESK) + GAP;
     }
 
     private boolean canBuild() {
-        return ghost.valid() && !BuildOrderClient.busy();
+        return ghost.valid() && !BuildOrderClient.busy() && BuilderPlanClient.full() == null;
     }
 
     private void order() {
         onClose();
-        BuilderPlanClient.order(give && carry() > 0);
+        BuilderPlanClient.order(give && carry() > 0, ghost.another);
     }
 
     @Override
@@ -99,64 +152,68 @@ final class BuilderPlanScreen extends Screen {
         graphics.fill(x - 1, y - 1, x + W + 1, y + h + 1, OUTER);
         graphics.fill(x, y, x + W, y + h, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + W - 1, y + h - 1, PANEL);
-        graphics.drawCenteredString(font, StorageUi.trim(font, "Put " + ghost.name() + " here?", W - 16),
+        graphics.drawCenteredString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.builder_desk.put_here", "Put %s here?", ghost.name()), W - 16),
                 x + W / 2, y + 8, TEXT);
         BlueprintGhost.Shape shape = ghost.shape();
-        String facing = "Faces " + ghost.facing().getName()
-                + (ghost.mirror() != net.minecraft.world.level.block.Mirror.NONE ? ", flipped" : "")
-                + (shape == null ? "" : String.format(Locale.ROOT, " · %d×%d×%d", shape.sizeX(), shape.sizeY(),
-                shape.sizeZ()));
+        String facing = BuilderWords.faces(ghost.facing(), ghost.mirror() != net.minecraft.world.level.block.Mirror.NONE);
+        if (shape != null) facing += " · " + shape.sizeX() + "×" + shape.sizeY() + "×" + shape.sizeZ();
         graphics.drawCenteredString(font, StorageUi.trim(font, facing, W - 16), x + W / 2, y + 22, MUTED);
-        GroundScan ground = ghost.ground();
         int groundY = y + 34;
-        for (FormattedCharSequence row : groundRows()) {
-            graphics.drawCenteredString(font, row, x + W / 2, groundY,
-                    ground.busy() ? MUTED : ground.any() ? GOLD : ACCENT);
+        for (Row row : groundRows()) {
+            graphics.drawCenteredString(font, row.text(), x + W / 2, groundY, row.color());
             groundY += 10;
         }
-        // Everything below moves down with a second row.
+        // Everything below moves down with every row more.
         y += groundY - (y + 44);
         var materials = ghost.carried().materials();
-        String cost = materials == null ? "Counting the blocks..."
-                : String.format(Locale.ROOT, "Needs %,d blocks", materials.total())
-                + (stock == null ? ", checking storage..." : stock.enough() ? ", storage has them all"
-                : String.format(Locale.ROOT, ", storage has %,d", stock.have()));
-        int costColor = stock != null && stock.enough() ? ACCENT : stock != null ? GOLD : TEXT;
+        String total = materials == null ? "" : BuilderWords.n(materials.total() + ghost.ground().below());
+        String cost = materials == null ? Tr.s("screen.dynamicvillages.builder_desk.counting", "Counting the blocks...")
+                : stock == null ? Tr.s("screen.dynamicvillages.builder_desk.cost_checking", "Needs %s blocks, checking storage...", total)
+                : stock.enough() ? Tr.s("screen.dynamicvillages.builder_desk.cost_all", "Needs %s blocks, storage has them all", total)
+                : Tr.s("screen.dynamicvillages.builder_desk.cost_some", "Needs %s blocks, storage has %s", total, BuilderWords.n(stock.have()));
+        int costColor = stock != null && stock.covered() ? ACCENT : stock != null ? GOLD : TEXT;
         graphics.drawCenteredString(font, StorageUi.trim(font, cost, W - 16), x + W / 2, y + 48, costColor);
-        String missing = stock == null ? null : stock.missingLine();
+        String missing = stock == null || stock.enough() ? null
+                : stock.covered() ? Tr.s("screen.dynamicvillages.builder_desk.makes_rest", "The Builder can make the rest") : stock.missingLine();
         if (missing != null) {
-            graphics.drawCenteredString(font, StorageUi.trim(font, missing, W - 16), x + W / 2, y + 58, GOLD);
+            graphics.drawCenteredString(font, StorageUi.trim(font, missing, W - 16), x + W / 2, y + 58,
+                    stock.covered() ? ACCENT : GOLD);
         }
         int carry = carry();
         int ly = y + 70;
-        String help = "The Builder takes the blocks from the village storage. If some are missing, it waits until you add them.";
+        String help = Tr.s("screen.dynamicvillages.builder_desk.plan_help", "The Builder takes the blocks from the village storage. If some are missing, it waits until you bring them.");
         if (carry > 0) {
-            graphics.drawCenteredString(font, String.format(Locale.ROOT, "You carry %,d of them", carry), x + W / 2,
+            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.builder_desk.carry_of_them", "You carry %s of them", BuilderWords.n(carry)), x + W / 2,
                     y + 70, TEXT);
-            StorageUi.tickBox(graphics, font, tickX(), tickY(), GIVE_LABEL, give, overTick(mouseX, mouseY));
-            help = "The Builder uses the village's blocks from storage. Tick Give my blocks to hand it yours too; "
-                    + "they stay yours.";
+            StorageUi.tickBox(graphics, font, tickX(), tickY(), giveLabel(), give, overTick(mouseX, mouseY));
+            help = Tr.s("screen.dynamicvillages.builder_desk.plan_help_give", "The Builder uses the village's blocks from storage. Tick Give my blocks to hand it yours too; they stay yours.");
             ly = y + 98;
         }
-        for (FormattedCharSequence part : font.split(Component.literal(help), W - 20)) {
-            if (ly > buttonY() - 10) break;
-            graphics.drawCenteredString(font, part, x + W / 2, ly, MUTED);
+        String full = BuilderPlanClient.full();
+        for (FormattedCharSequence part : font.split(Component.literal(full != null ? full : help), W - 20)) {
+            if (ly > anotherY() - 10) break;
+            graphics.drawCenteredString(font, part, x + W / 2, ly, full != null ? StorageUi.DENIED : MUTED);
             ly += 10;
         }
-        for (String label : new String[] {BUILD, DESK, MOVE}) {
-            int bx = buttonX(label);
-            StorageUi.button(graphics, font, bx, buttonY(), buttonW(label), BUTTON_H, label,
-                    inside(mouseX, mouseY, bx, buttonY(), buttonW(label), BUTTON_H), !label.equals(BUILD) || canBuild());
+        StorageUi.tickBox(graphics, font, anotherX(), anotherY(), anotherLabel(), ghost.another, overAnother(mouseX, mouseY));
+        graphics.drawString(font, BuilderPlanClient.ordersLine(), anotherX() + StorageUi.tickBoxWidth(font, anotherLabel()) + 10,
+                anotherY() + 1, MUTED, false);
+        for (Button button : Button.values()) {
+            int bx = buttonX(button);
+            StorageUi.button(graphics, font, bx, buttonY(), buttonW(button), BUTTON_H, label(button),
+                    inside(mouseX, mouseY, bx, buttonY(), buttonW(button), BUTTON_H), button != Button.BUILD || canBuild());
         }
         if (overTick(mouseX, mouseY)) graphics.renderComponentTooltip(font, giveTooltip(), mouseX, mouseY);
+        if (overAnother(mouseX, mouseY)) {
+            graphics.renderComponentTooltip(font, BuilderWords.tip(anotherLabel(), Tr.s("screen.dynamicvillages.builder_desk.another_tip",
+                    "The plan stays in your hand after this\norder: the same building again, turned\nthe same way. Good for a row of houses.")), mouseX, mouseY);
+        }
     }
 
     /** The "Give my blocks" tick box's tooltip (the desk's Build tab shows it too). */
     static List<Component> giveTooltip() {
-        return List.of(Component.literal(GIVE_LABEL),
-                Component.literal("Also hands the Builder the blocks this").withStyle(ChatFormatting.GRAY),
-                Component.literal("order needs from your inventory.").withStyle(ChatFormatting.GRAY),
-                Component.literal("They stay yours. Take them back on its desk.").withStyle(ChatFormatting.GRAY));
+        return BuilderWords.tip(giveLabel(),
+                Tr.s("screen.dynamicvillages.builder_desk.give_mine_tip", "Also hands the Builder the blocks this\norder needs from your inventory, and wood\nor blocks it can make the others from.\nThey stay yours. Take them back on its desk."));
     }
 
     @Override
@@ -171,17 +228,21 @@ final class BuilderPlanScreen extends Screen {
             give = !give;
             return true;
         }
-        if (inside(mouseX, mouseY, buttonX(BUILD), buttonY(), buttonW(BUILD), BUTTON_H)) {
+        if (overAnother(mouseX, mouseY)) {
+            ghost.another = !ghost.another;
+            return true;
+        }
+        if (inside(mouseX, mouseY, buttonX(Button.BUILD), buttonY(), buttonW(Button.BUILD), BUTTON_H)) {
             if (!canBuild()) return true;
             order();
             return true;
         }
-        if (inside(mouseX, mouseY, buttonX(DESK), buttonY(), buttonW(DESK), BUTTON_H)) {
+        if (inside(mouseX, mouseY, buttonX(Button.DESK), buttonY(), buttonW(Button.DESK), BUTTON_H)) {
             onClose();
             BuilderPlanClient.act(BuilderPlanPayloads.CONFIRM);
             return true;
         }
-        if (inside(mouseX, mouseY, buttonX(MOVE), buttonY(), buttonW(MOVE), BUTTON_H)) {
+        if (inside(mouseX, mouseY, buttonX(Button.MOVE), buttonY(), buttonW(Button.MOVE), BUTTON_H)) {
             onClose();
             ghost.togglePin();
             return true;

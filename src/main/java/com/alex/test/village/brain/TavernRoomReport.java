@@ -68,10 +68,10 @@ public final class TavernRoomReport {
     public enum Instead { NOTHING, LIBRARY, VISIT }
 
     /**
-     * A villager on tonight's list. {@code job} is null when they are too far away to know it; {@code here}: in the room
+     * A villager on tonight's list; {@code entityId} is -1 when it is not loaded. {@code job} is null when they are too far away to know it; {@code here}: in the room
      * now; {@code instead}: for one turned away.
      */
-    public record Guest(String name, @Nullable Profession job, boolean here, Instead instead) {}
+    public record Guest(int entityId, String name, @Nullable Profession job, boolean here, Instead instead) {}
 
     /** Tonight's guest list of one tavern. Visitors and the bards who play are not on it. */
     public record Tonight(ListState state, List<Guest> coming, List<Guest> away) {}
@@ -118,7 +118,7 @@ public final class TavernRoomReport {
 
     private static Guest guest(VillagerModel model, Set<Integer> here, Instead instead) {
         NpcEntity npc = model.puppet();
-        return new Guest(VillageManager.displayName(model), npc == null ? null : npc.getProfession(),
+        return new Guest(npc == null ? -1 : npc.getId(), VillageManager.displayName(model), npc == null ? null : npc.getProfession(),
                 npc != null && here.contains(npc.getId()), instead);
     }
 

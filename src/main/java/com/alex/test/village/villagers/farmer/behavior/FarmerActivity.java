@@ -301,8 +301,7 @@ public final class FarmerActivity extends WorkActivity {
         if (!chooseGate.tryPass(ctx.level().getGameTime(), ctx.npc().getId())) return Status.RUNNING;
         FarmerSettings settings = FarmerSettings.of(ctx.npc());
         if (!settings.works()) return depositOrFinish(ctx, true);
-        if (DepositActivity.countPotentiallyDepositable(ctx)
-                >= FarmerBalance.carryItems(ctx.brain().farmerSkillLevel())) {
+        if (DepositActivity.countPotentiallyDepositable(ctx) >= carryLimit(ctx)) {
             if (DepositActivity.countDepositable(ctx) > 0) return depositOrFinish(ctx, false);
             diary(ctx, "FARM stop: carrying " + DepositActivity.countPotentiallyDepositable(ctx)
                     + " items and no storage will take them");
@@ -334,6 +333,7 @@ public final class FarmerActivity extends WorkActivity {
 
         // Spare items it can still pick up before the carry limit above sends
         // it to deposit; read now, after any seed crafting changed the pack.
+        // By his usual limit, also while a golem is on its way: with twice as much he would carry it all straight back once it has been.
         int supplyRoom = FarmerBalance.carryItems(ctx.brain().farmerSkillLevel()) - 1
                 - DepositActivity.countPotentiallyDepositable(ctx);
         FarmerManager.Job next = ctx.mgr().farmers().requestJob(ctx.level(), ctx.mgr(), ctx.npc(), supplyRoom);
@@ -1519,11 +1519,20 @@ public final class FarmerActivity extends WorkActivity {
         return workTimer <= 0;
     }
 
+    @Override
+    public boolean isBringingToStorage() {
+        return sub instanceof DepositActivity;
+    }
+
+    /** What it carries before it goes to storage; more while a copper golem is on its way for it. */
+    private static int carryLimit(Context ctx) {
+        return com.alex.test.village.golem.copper.errand.GolemCollect.carryLimit(ctx.npc(), FarmerBalance.carryItems(ctx.brain().farmerSkillLevel()));
+    }
+
     public static boolean hasWork(Context ctx) {
         FarmerSettings settings = FarmerSettings.of(ctx.npc());
         if (!settings.works()) return false;
-        if (DepositActivity.countPotentiallyDepositable(ctx)
-                >= FarmerBalance.carryItems(ctx.brain().farmerSkillLevel())) {
+        if (DepositActivity.countPotentiallyDepositable(ctx) >= carryLimit(ctx)) {
             return DepositActivity.countDepositable(ctx) > 0;
         }
         // Only tilling needs a hoe, and the manager counts bare soil as work only

@@ -16,7 +16,11 @@ public enum ShortWhy {
     FAR_STORAGE,
     OFF_SITE,
     FAR_STONECUTTER, FAR_TABLE, FAR_FURNACE,
-    BUSY_STONECUTTER, BUSY_TABLE, BUSY_FURNACE;
+    BUSY_STONECUTTER, BUSY_TABLE, BUSY_FURNACE,
+    /** It could be made of the last logs, coal or iron, which the village keeps. */
+    KEEPS_LAST,
+    /** There is a way to make it, but his setting for it is off. */
+    MAKING_OFF;
 
     public static ShortWhy of(MaterialPlanner.Why why) {
         return switch (why) {
@@ -60,11 +64,11 @@ public enum ShortWhy {
     public String words() {
         return switch (this) {
             case NONE -> "";
-            case NO_INPUTS -> Tr.s("screen.dynamicvillages.build_short.no_inputs", "nothing in storage to make it from");
+            case NO_INPUTS -> Tr.s("screen.dynamicvillages.build_short.no_inputs", "nothing to spare in storage to make it from");
             case NO_STONECUTTER -> Tr.s("screen.dynamicvillages.build_short.no_stonecutter", "no stonecutter in a storage room");
             case NO_TABLE -> Tr.s("screen.dynamicvillages.build_short.no_table", "no crafting table in a storage room");
             case NO_FURNACE -> Tr.s("screen.dynamicvillages.build_short.no_furnace", "no furnace in a storage room");
-            case NO_FUEL -> Tr.s("screen.dynamicvillages.build_short.no_fuel", "no spare fuel to smelt with");
+            case NO_FUEL -> Tr.s("screen.dynamicvillages.build_short.no_fuel", "no spare coal or wood for the furnace");
             case PACK_FULL -> Tr.s("screen.dynamicvillages.build_short.pack_full", "no room in the Builder's pack");
             case TOO_LITTLE -> Tr.s("screen.dynamicvillages.build_short.too_little", "storage had too little");
             case FAR_STORAGE -> Tr.s("screen.dynamicvillages.build_short.far_storage", "no way to the chest that has it");
@@ -75,6 +79,8 @@ public enum ShortWhy {
             case BUSY_STONECUTTER -> Tr.s("screen.dynamicvillages.build_short.busy_stonecutter", "the stonecutter was busy");
             case BUSY_TABLE -> Tr.s("screen.dynamicvillages.build_short.busy_table", "the crafting table was busy");
             case BUSY_FURNACE -> Tr.s("screen.dynamicvillages.build_short.busy_furnace", "the furnace was busy");
+            case KEEPS_LAST -> Tr.s("screen.dynamicvillages.build_short.keeps_last", "the village keeps its last 32 logs, 16 coal and 16 iron");
+            case MAKING_OFF -> Tr.s("screen.dynamicvillages.build_short.making_off", "Make Missing Blocks is off");
         };
     }
 }

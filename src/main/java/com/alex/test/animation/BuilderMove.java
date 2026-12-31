@@ -61,12 +61,13 @@ public enum BuilderMove {
         return this == HEAVE_R || this == HEAVE_L || this == TOSS_R || this == TOSS_L;
     }
 
-    /** Most ticks a throw flies longer than its clip shows. */
-    public static final int MOST_EXTRA = 12;
+    /** Most ticks a throw flies longer than its clip shows; the clip's time limit (VillagerAnimationState.getDuration) allows for it. */
+    public static final int MOST_EXTRA = 28;
 
     /**
      * Ticks a throw to a cell this far from his feet flies longer than its clip shows: about one a block past 5, so 16 blocks
-     * take a second and not the clip's 0.4. Server (when the block is set) and client (the drawn flight) both ask here.
+     * take a second and not the clip's 0.4, and 32 up to the top of a tower two. Server (when the block is set) and client (the
+     * drawn flight) both ask here.
      */
     public static int flightExtra(int dx, int dy, int dz) {
         double d = Math.sqrt(dx * dx + (dy - 1) * (dy - 1) + dz * dz);
@@ -75,7 +76,7 @@ public enum BuilderMove {
 
     /** Ticks a thrown tool takes back to his hand. */
     public static int backTicks(int extra) {
-        return 6 + extra * 5 / MOST_EXTRA;
+        return 6 + extra * 5 / 12;
     }
 
     /**

@@ -1,17 +1,21 @@
 package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
-import com.alex.test.entity.mayor.MayorEntity;
+import com.alex.test.Tr;
 import com.alex.test.ui.HouseRoomMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.brain.DiaryPlayer;
 import com.alex.test.village.building.HouseBuilding;
-import com.alex.test.village.building.TownHallBuilding;
+import com.alex.test.village.building.MageTowerBuilding;
+import com.alex.test.village.claims.ClaimLock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -57,19 +61,22 @@ public final class HouseRoomPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** The house as the server sees it after a change; {@code refusal} is empty when it went through. */
-    public record Sync(UUID frameId, HouseRoomMenu.Snapshot snapshot, String refusal)
+    /** The room as the server sees it now. {@code answer}: it follows a change this player asked for, refused for {@code refusal} unless that is null. */
+    public record Sync(UUID frameId, HouseRoomMenu.Snapshot snapshot, boolean answer, @Nullable Component refusal)
             implements CustomPacketPayload {
         public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "house_sync"));
-        public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
-            @Override public Sync decode(FriendlyByteBuf buf) {
-                return new Sync(buf.readUUID(), HouseRoomMenu.readSnapshot(buf), buf.readUtf(256));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
+            @Override public Sync decode(RegistryFriendlyByteBuf buf) {
+                return new Sync(buf.readUUID(), HouseRoomMenu.readSnapshot(buf), buf.readBoolean(),
+                        buf.readBoolean() ? ComponentSerialization.STREAM_CODEC.decode(buf) : null);
             }
-            @Override public void encode(FriendlyByteBuf buf, Sync payload) {
+            @Override public void encode(RegistryFriendlyByteBuf buf, Sync payload) {
                 buf.writeUUID(payload.frameId());
                 HouseRoomMenu.writeSnapshot(buf, payload.snapshot());
-                buf.writeUtf(payload.refusal(), 256);
+                buf.writeBoolean(payload.answer());
+                buf.writeBoolean(payload.refusal() != null);
+                if (payload.refusal() != null) ComponentSerialization.STREAM_CODEC.encode(buf, payload.refusal());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -77,88 +84,78 @@ public final class HouseRoomPayloads {
 
     public static void register(PayloadRegistrar registrar) {
         registrar.playToServer(Assign.TYPE, Assign.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
-            HouseRoomMenu menu = openMenu(ctx, payload.frameId(), true);
+            HouseRoomMenu menu = openMenu(ctx, payload.frameId());
             if (menu == null) return;
+            ServerPlayer player = (ServerPlayer) ctx.player();
             VillageManager village = menu.serverVillage();
-            String refusal = "";
             VillageManager.SavedBedAssignment had = village.bedClaimOf(payload.villagerId());
-            if (!mayManageBeds((ServerPlayer) ctx.player(), village)) {
-                refusal = manageRefusal(village);
-            } else if (menu.serverBuilding() instanceof TownHallBuilding hall) {
-                // The Mayor is not one of the village's villagers: the one the window names is checked instead.
-                MayorEntity mayor = HouseRoomMenu.mayorOf((ServerLevel) ctx.player().level(), village);
-                refusal = mayor == null || !mayor.getNpcId().equals(payload.villagerId())
-                        ? "The Mayor is not nearby, so its bed cannot be changed now."
-                        : village.assignHallBedByPlayer(mayor.getNpcId(), hall, payload.bed());
-            } else if (village.getModel(payload.villagerId()) == null) {
-                refusal = "That villager is no longer in the village.";
-            } else if (menu.serverBuilding() instanceof com.alex.test.village.building.MageTowerBuilding tower) {
-                refusal = village.assignTowerBedByPlayer(payload.villagerId(), tower, payload.bed());
-            } else if (menu.serverHouse() instanceof HouseBuilding house
-                    && !village.assignBedByPlayer(payload.villagerId(), house, payload.bed())) {
-                refusal = "The house is full: " + house.getCapacity() + " of " + house.getCapacity()
-                        + " beds are taken. Move one of its villagers instead.";
-            }
-            if (refusal.isEmpty()) com.alex.test.village.brain.DiaryPlayer.bedGiven(village, payload.villagerId(), ctx.player(), had);
-            sync((ServerPlayer) ctx.player(), menu, refusal);
+            Component refusal = give(player, menu, payload);
+            if (refusal == null) DiaryPlayer.bedGiven(village, payload.villagerId(), player, had);
+            menu.answer(player, refusal);
         }));
         registrar.playToServer(Unassign.TYPE, Unassign.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
-            HouseRoomMenu menu = openMenu(ctx, payload.frameId(), false);
+            HouseRoomMenu menu = openMenu(ctx, payload.frameId());
             if (menu == null) return;
+            ServerPlayer player = (ServerPlayer) ctx.player();
             VillageManager village = menu.serverVillage();
-            if (!mayManageBeds((ServerPlayer) ctx.player(), village)) {
-                sync((ServerPlayer) ctx.player(), menu, manageRefusal(village));
-                return;
-            }
+            Component refusal = mayManageBeds(player, village) ? null : manageRefusal(village);
             var claim = village.bedClaimOf(payload.villagerId());
-            if (claim != null && claim.buildingId().equals(payload.frameId())) {
+            if (refusal == null && claim != null && claim.buildingId().equals(payload.frameId())) {
                 village.releaseBedFor(payload.villagerId());
-                com.alex.test.village.brain.DiaryPlayer.bedTaken(village, payload.villagerId());
+                DiaryPlayer.bedTaken(village, payload.villagerId());
             }
-            sync((ServerPlayer) ctx.player(), menu, "");
+            menu.answer(player, refusal);
         }));
         registrar.playToClient(Sync.TYPE, Sync.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             // Runs on the client; the open menu is common code, so no client class is needed.
             if (ctx.player() != null && ctx.player().containerMenu instanceof HouseRoomMenu menu
                     && menu.frameId().equals(payload.frameId())) {
-                menu.applySnapshot(payload.snapshot(), payload.refusal());
+                menu.applySnapshot(payload.snapshot(), payload.answer(), payload.refusal());
             }
         }));
     }
 
+    /** Null when the villager got the bed, else why not. */
+    @Nullable
+    private static Component give(ServerPlayer player, HouseRoomMenu menu, Assign payload) {
+        VillageManager village = menu.serverVillage();
+        if (!mayManageBeds(player, village)) return manageRefusal(village);
+        if (village.getModel(payload.villagerId()) == null) {
+            return Tr.c("screen.dynamicvillages.beds.refused.villager_gone", "That villager is no longer in the village.");
+        }
+        if (menu.serverBuilding() instanceof MageTowerBuilding tower) {
+            return village.assignTowerBedByPlayer(payload.villagerId(), tower, payload.bed());
+        }
+        HouseBuilding house = menu.serverHouse();
+        if (house == null) return null;
+        if (!house.getAllBeds().contains(payload.bed())) {
+            return Tr.c("screen.dynamicvillages.beds.refused.no_part", "That bed is no longer part of the house.");
+        }
+        return village.assignBedByPlayer(payload.villagerId(), house, payload.bed()) ? null
+                : Tr.c("screen.dynamicvillages.beds.refused.house_full", "The house is full: %1$s of %1$s beds are taken. Move one of its villagers instead.", house.getCapacity());
+    }
+
     /** Village claims round 7a: who sleeps where is the Owner's and Officers' to change. */
     private static boolean mayManageBeds(ServerPlayer player, VillageManager village) {
-        return com.alex.test.village.claims.ClaimLock.mayIn(player, village,
-                com.alex.test.village.claims.ClaimLock.Act.MANAGE);
+        return ClaimLock.mayIn(player, village, ClaimLock.Act.MANAGE);
     }
 
-    private static String manageRefusal(VillageManager village) {
-        return com.alex.test.Tr.c("chat.dynamicvillages.claim.beds_locked",
-                "%s has not let you change beds here.", village.claim().ownerName()).getString();
-    }
-
-    private static void sync(ServerPlayer player, HouseRoomMenu menu, String refusal) {
-        HouseRoomMenu.Snapshot snapshot = HouseRoomMenu.snapshot((ServerLevel) player.level(),
-                menu.serverVillage(), menu.serverBuilding());
-        menu.applySnapshot(snapshot, refusal);
-        PacketDistributor.sendToPlayer(player, new Sync(menu.frameId(), snapshot, refusal));
+    private static Component manageRefusal(VillageManager village) {
+        return Tr.c("chat.dynamicvillages.claim.beds_locked", "%s has not let you change beds here.", village.claim().ownerName());
     }
 
     /**
-     * The house screen a payload edits, when the sender really has that house open. {@code hallGive}:
-     * the Town Hall takes this change (giving the Mayor a bed); it takes no other.
+     * The house screen a payload edits, when the sender really has that house open.
      */
     @Nullable
-    private static HouseRoomMenu openMenu(IPayloadContext ctx, UUID frameId, boolean hallGive) {
+    private static HouseRoomMenu openMenu(IPayloadContext ctx, UUID frameId) {
         if (!(ctx.player() instanceof ServerPlayer player)
                 || !(player.containerMenu instanceof HouseRoomMenu menu)
                 || !menu.frameId().equals(frameId)
                 || !menu.stillValid(player)
                 || menu.serverVillage() == null || menu.serverBuilding() == null
                 // A Barracks is only inspected: its beds are handed out by its own rules.
-                || menu.isBarracks()
-                // The Town Hall's beds are the Mayor's: a player may only give it one (10-24).
-                || menu.isTownHall() && !hallGive) return null;
+                || menu.isBarracks()) return null;
         return menu;
     }
 }

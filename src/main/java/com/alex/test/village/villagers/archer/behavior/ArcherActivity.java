@@ -235,6 +235,7 @@ public final class ArcherActivity extends WorkActivity {
     /** The practice session under way in quiet duty time, if any. */
     @Nullable private ArcheryPractice practice;
     private int patrolPause;
+    private final com.alex.test.village.villagers.guard.behavior.patrol.OffTheToller offTheToller = new com.alex.test.village.villagers.guard.behavior.patrol.OffTheToller();
 
     @Nullable private LivingEntity target;
     @Nullable private UUID targetId;
@@ -433,6 +434,11 @@ public final class ArcherActivity extends WorkActivity {
         // defense is handled unconditionally above this point.
         if (!workEnabled) return Status.DONE;
 
+        // Nothing to do about the Toller: away from him before any patrol, or it stood there and looked on.
+        if (offTheToller.isNeeded(ctx)) {
+            if (!offTheToller.isWalking()) cancelPatrol(ctx);
+            if (offTheToller.tick(ctx)) return Status.RUNNING;
+        }
         if (combatCooldown > 0) return Status.RUNNING;
 
         // Same night-patrol-or-emergency schedule as GuardActivity, reusing
@@ -1465,6 +1471,7 @@ public final class ArcherActivity extends WorkActivity {
     // =========================================================================
 
     private Status tickPatrol(Context ctx) {
+
         if (patrolPause > 0) {
             patrolPause--;
             return Status.RUNNING;
@@ -1483,6 +1490,7 @@ public final class ArcherActivity extends WorkActivity {
     }
 
     private void cancelPatrol(Context ctx) {
+        offTheToller.stop(ctx);
         postPatrol.cancel(ctx);
         if (patrolMove == null) return;
         patrolMove.stop(ctx);

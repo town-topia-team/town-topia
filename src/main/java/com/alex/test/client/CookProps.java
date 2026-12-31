@@ -29,6 +29,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.PotDecorations;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.IQuadTransformer;
 import net.neoforged.neoforge.client.model.data.ModelData;
@@ -59,7 +60,7 @@ import java.util.List;
 final class CookProps {
 
     /** The jobs with props, as {@link VillagerAnimationState#propJob} names them. */
-    static final List<String> JOBS = List.of("cook", "smith", "enchanter", "rancher", "butcher", "trade", "teacher", "library", "farmer", "cleric", "sculptor");
+    static final List<String> JOBS = List.of("cook", "smith", "enchanter", "rancher", "butcher", "trade", "teacher", "library", "farmer", "cleric", "sculptor", "relic");
 
     /** Every prop model ({@code models/<job>_prop/<name>.json}); a new one goes here. */
     private static final List<String> MODELS = List.of(
@@ -95,7 +96,9 @@ final class CookProps {
             "farmer_prop/water_bucket", "farmer_prop/lava_bucket", "farmer_prop/bone_meal",
             // the cleric's: Minecraft's own as well, the bandage is white wool pressed flat, the book the enchanter's
             "cleric_prop/wool", "cleric_prop/splash_potion", "cleric_prop/potion", "cleric_prop/totem",
-            "cleric_prop/book_spine", "cleric_prop/book_l", "cleric_prop/book_r", "cleric_prop/nether_wart");
+            "cleric_prop/book_spine", "cleric_prop/book_l", "cleric_prop/book_r", "cleric_prop/nether_wart",
+            // the Delver's: Minecraft's own; stone, sherds, pot and what else he makes are the prop "item" and the two below
+            "relic_prop/stick", "relic_prop/brick", "relic_prop/clay_ball");
 
     private static final int SCULPTOR_HAMMER = MODELS.indexOf("sculptor_prop/hammer");
     /** The farmer's clips fill the bucket with water; a miner scoops lava with them too. */
@@ -122,6 +125,13 @@ final class CookProps {
      * leather an old piece falls apart into; an ingot is itself), and the raw metal an ingot is smelted from ({@code raw}).
      */
     private static final int MATERIAL = ITEM + 6, RAW = ITEM + 7;
+    /**
+     * The Delver's pot while he makes it: {@code pot_0} to {@code pot_4} is his real one with so many of its sides on and brick for the
+     * rest, {@code piece_1} to {@code piece_4} the sherd or brick of each side, in the order he puts them on ({@link #SIDES}).
+     */
+    private static final int POT = ITEM + 8, PIECE = POT + 5;
+    /** The sides of a pot as he comes to them, right, front, left, back, by their place in {@link PotDecorations#ordered()}. */
+    private static final int[] SIDES = {2, 3, 1, 0};
     private static final ItemStack PAY = new ItemStack(Items.EMERALD);
     /** Ticks a good takes to grow into his hand when he takes one out in the middle of a talk. */
     private static final float GOOD_GROWS = 4f;
@@ -224,6 +234,8 @@ final class CookProps {
             case "emerald" -> EMERALD;
             case "material" -> MATERIAL;
             case "raw" -> RAW;
+            case "pot_0", "pot_1", "pot_2", "pot_3", "pot_4" -> POT + name.charAt(4) - '0';
+            case "piece_1", "piece_2", "piece_3", "piece_4" -> PIECE + name.charAt(6) - '1';
             default -> MODELS.indexOf(job + "_prop/" + name);
         };
     }
@@ -236,7 +248,7 @@ final class CookProps {
                        @Nullable GeoBone leftArm, MultiBufferSource buffers, int light, int overlay) {
         boolean teacher = worker.getAnimation().isTeacherWork();
         boolean library = "library".equals(worker.getAnimation().propJob());
-        boolean sculptor = worker.getAnimation().isSculptorProps();
+        boolean sculptor = worker.getAnimation().isSculptorProps() || worker.getAnimation().isRelicProps();     // the Delver's go over from move to move in his hands as well
         turnBookWith(worker, leftArm, partialTick);
         // a new move, but the bones still show the one before
         if (teacher && !worker.isTeacherMovePosed() || library && !worker.isLibraryMovePosed() || sculptor && !worker.isWorkMovePosed()) {
@@ -292,7 +304,7 @@ final class CookProps {
 
         readNewModels();
         ItemStack item = worker.getCookProp();
-        int[] food = library || worker.getAnimation().isRanchWork() ? WHITE
+        int[] food = library || worker.getAnimation().isRanchWork() || worker.getAnimation().isRelicProps() ? WHITE
                 : worker.getAnimation().isSmithProps() ? HOT_METAL
                 : worker.getAnimation().isButcherProps() ? meatColours(item)
                 : enchanter ? LETTERS : state.isClericWork() || state.isClericPatient() || state.isPatientInBed() ? bottleColours(item) : foodColours(item);
@@ -490,6 +502,8 @@ final class CookProps {
             else if (props[i].model() == LYING_BEFORE) drawLying(poseStack, before(item), worker, buffers, light, overlay);
             else if (props[i].model() == MATERIAL) drawLying(poseStack, material(item), worker, buffers, light, overlay);
             else if (props[i].model() == RAW) drawLying(poseStack, raw(item), worker, buffers, light, overlay);
+            else if (props[i].model() >= PIECE) drawItem(poseStack, side(item, props[i].model() - PIECE), worker, buffers, light, overlay);
+            else if (props[i].model() >= POT) drawItem(poseStack, unfinished(item, props[i].model() - POT), worker, buffers, light, overlay);
             else if (props[i].model() == EMERALD) drawItem(poseStack, PAY, worker, buffers, light, overlay);
             else drawItem(poseStack, item, worker, buffers, light, overlay);
             poseStack.popPose();
@@ -538,7 +552,8 @@ final class CookProps {
     static void drawItem(PoseStack poseStack, ItemStack item, net.minecraft.world.entity.LivingEntity worker, MultiBufferSource buffers,
                          int light, int overlay) {
         var items = Minecraft.getInstance().getItemRenderer();
-        if (items.getModel(item, worker.level(), null, worker.getId()).isCustomRenderer()) {
+        // (A decorated pot draws itself too, but as any block: in the middle, and a block wide.)
+        if (!item.is(Items.DECORATED_POT) && items.getModel(item, worker.level(), null, worker.getId()).isCustomRenderer()) {
             // A shield draws itself round a corner of the item's box, 22 px high: back to the middle and to a picture's size.
             poseStack.scale(SHIELD_SIZE, SHIELD_SIZE, SHIELD_SIZE);
             poseStack.translate(0.5f, 0.5f, 0.5f);
@@ -572,6 +587,25 @@ final class CookProps {
     /** See {@link #RAW}; the smith smelts these three. */
     private static ItemStack raw(ItemStack ingot) {
         return ingot.is(Items.IRON_INGOT) ? RAW_IRON : ingot.is(Items.GOLD_INGOT) ? RAW_GOLD : ingot.is(Items.COPPER_INGOT) ? RAW_COPPER : ingot;
+    }
+
+    /** The sherd or brick on the {@code n}-th side of this pot, from 0 ({@link #SIDES}). */
+    private static ItemStack side(ItemStack pot, int n) {
+        return new ItemStack(sides(pot).get(SIDES[n]));
+    }
+
+    /** This pot with only its first {@code n} sides on. */
+    private static ItemStack unfinished(ItemStack pot, int n) {
+        if (n >= SIDES.length) return pot;
+        List<net.minecraft.world.item.Item> on = new ArrayList<>(sides(pot));
+        for (int i = n; i < SIDES.length; i++) on.set(SIDES[i], Items.BRICK);
+        ItemStack made = new ItemStack(Items.DECORATED_POT);
+        made.set(DataComponents.POT_DECORATIONS, new PotDecorations(on.get(0), on.get(1), on.get(2), on.get(3)));
+        return made;
+    }
+
+    private static List<net.minecraft.world.item.Item> sides(ItemStack pot) {
+        return pot.getOrDefault(DataComponents.POT_DECORATIONS, PotDecorations.EMPTY).ordered();
     }
 
     /** See {@link #LYING}; {@code poseStack} is at the middle of its underside. */

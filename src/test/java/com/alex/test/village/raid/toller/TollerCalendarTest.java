@@ -37,6 +37,22 @@ class TollerCalendarTest {
     }
 
     @Test
+    void calledNowHeRisesAtAnyHourAndItCounts() {
+        for (long clock : new long[] {0, 5000, 8000, 23000}) for (long day : new long[] {0, 9, 30}) {
+            TollerCalendar calendar = due(40);
+            calendar.ask(at(day, clock, true), () -> 0);
+            calendar.comesNow(day);
+            assertEquals(RISE, calendar.ask(at(day, clock + 20, true), () -> 0), day + " " + clock);
+            assertEquals(1, calendar.step(10));
+            calendar.risen();
+            calendar.decided(day, true, 10, true, 0);
+            assertEquals(day + 10, calendar.nextDay());
+            assertEquals(2, calendar.step(10));
+            assertEquals(NOTHING, calendar.ask(at(day, clock + 40, true), () -> 0), "once only");
+        }
+    }
+
+    @Test
     void nobodyThereAtNoonIsADayLater() {
         TollerCalendar calendar = due(9);
         assertEquals(NOTHING, calendar.ask(at(9, 6500, false), () -> 0));

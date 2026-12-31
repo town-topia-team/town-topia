@@ -4,7 +4,6 @@ import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.MineRoomMenu;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -52,7 +51,7 @@ public final class MineRoomAccess {
         ServerLevel level = player.serverLevel();
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new MineRoomMenu(id, inventory, village, mine, level, mayor),
-                Component.literal(MineRoomMenu.titleFor(mine))),
+                com.alex.test.Tr.c("screen.dynamicvillages.mine.name", "Mine at Y %s", mine.mouth().getY())),
                 buffer -> new MineRoomMenu(0, player.getInventory(), village, mine, level, mayor)
                         .writeOpeningData(buffer));
     }

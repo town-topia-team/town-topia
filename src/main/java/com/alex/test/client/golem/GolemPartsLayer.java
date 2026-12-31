@@ -43,11 +43,16 @@ final class GolemPartsLayer extends GeoRenderLayer<VillageGolemAnimatable> {
             .map(plant -> BuiltInRegistries.BLOCK.get(ResourceLocation.withDefaultNamespace(plant.block())).defaultBlockState()).toArray(BlockState[]::new);
     private static final int[][] LOOKS = looks();
     private static final Map<GolemParts.On, ModelPart[]> BOXES = make();
+    /** One for each of {@link GolemParts#OLD}. */
+    private static final ModelPart[] OLD = Arrays.stream(GolemParts.OLD).map(b -> bake(CubeListBuilder.create()
+            .texOffs(b.u(), b.v()).addBox(b.x(), b.y(), b.z(), b.w(), b.h(), b.d(), new CubeDeformation(b.more())))).toArray(ModelPart[]::new);
 
     private final GeoReplacedEntityRenderer<IronGolem, VillageGolemAnimatable> golems;
     private final ModelPart bell, shield;
     /** The stack at the golem's own spot, before it is turned and posed: the renderer sets it for every golem. */
     private final Matrix4f spot = new Matrix4f();
+
+    Matrix4f spot() { return spot; }
 
     GolemPartsLayer(GeoReplacedEntityRenderer<IronGolem, VillageGolemAnimatable> renderer, EntityModelSet models) {
         super(renderer);
@@ -77,12 +82,15 @@ final class GolemPartsLayer extends GeoRenderLayer<VillageGolemAnimatable> {
                 boxes.texOffs(b.u(), b.v()).addBox(b.x(), b.y(), b.z(), b.w(), b.h(), b.d(), new CubeDeformation(b.more()));
                 any = true;
             }
-            if (!any) continue;
-            MeshDefinition mesh = new MeshDefinition();
-            mesh.getRoot().addOrReplaceChild("parts", boxes, PartPose.ZERO);
-            made.computeIfAbsent(on, x -> new ModelPart[LOOKS.length])[i] = LayerDefinition.create(mesh, GolemParts.WIDTH, GolemParts.HEIGHT).bakeRoot();
+            if (any) made.computeIfAbsent(on, x -> new ModelPart[LOOKS.length])[i] = bake(boxes);
         }
         return made;
+    }
+
+    private static ModelPart bake(CubeListBuilder boxes) {
+        MeshDefinition mesh = new MeshDefinition();
+        mesh.getRoot().addOrReplaceChild("parts", boxes, PartPose.ZERO);
+        return LayerDefinition.create(mesh, GolemParts.WIDTH, GolemParts.HEIGHT).bakeRoot();
     }
 
     /** How much of it is on: 0 none, 3 all. */
@@ -91,7 +99,7 @@ final class GolemPartsLayer extends GeoRenderLayer<VillageGolemAnimatable> {
     }
 
     static boolean hasAny(GolemStatePayload state) {
-        return state != null && (state.upgrades() != 0 || state.fitting() >= 0);
+        return state != null && (state.upgrades() != 0 || state.fitting() >= 0 || state.ancient());
     }
 
     @Override
@@ -126,10 +134,22 @@ final class GolemPartsLayer extends GeoRenderLayer<VillageGolemAnimatable> {
         ModelPart[] boxes = BOXES.get(on);
         if (boxes != null) for (int i = 0; i < LOOKS.length; i++)
             if (boxes[i] != null && stage(state, GolemUpgrade.byNumber(LOOKS[i][0])) >= LOOKS[i][1]) boxes[i].render(poseStack, buffers.getBuffer(TYPE), light, overlay);
+        if (state.ancient()) old(on, state, golem, poseStack, buffers, partialTick, light, overlay);
         if (on == GolemParts.On.HIPS && stage(state, GolemUpgrade.BELL) == 3) bell(golem, sway, poseStack, buffers, partialTick, light, overlay);
         if (on == GolemParts.On.BODY && stage(state, GolemUpgrade.SEAT) >= 2) seat(golem, poseStack);
         if (on == GolemParts.On.BODY && stage(state, GolemUpgrade.GARDEN) >= 2) garden(stage(state, GolemUpgrade.GARDEN), poseStack, buffers, light, overlay);
         if (on == GolemParts.On.LEFT_FOREARM && stage(state, GolemUpgrade.SHIELD) == 3) shield(poseStack, buffers, light, overlay);
+    }
+
+    /** Moss and vines of the old golem, the thick lumps only until they fall off it in its first waking. */
+    private static void old(GolemParts.On on, GolemStatePayload state, IronGolem golem, PoseStack poseStack, MultiBufferSource buffers, float partialTick, int light, int overlay) {
+        double woke = GolemMotion.of(golem).ticksInto("wake_ancient", golem.tickCount + partialTick);
+        for (int i = 0; i < OLD.length; i++) {
+            GolemParts.Box box = GolemParts.OLD[i];
+            if (box.on() != on || box.from() > 0 && (woke < 0 || woke >= GolemParts.FALLS[box.from()])) continue;
+            GolemUpgrade instead = box.of().isEmpty() ? null : GolemUpgrade.byName(box.of());
+            if (instead == null || stage(state, instead) == 0) OLD[i].render(poseStack, buffers.getBuffer(TYPE), light, overlay);
+        }
     }
 
     /** Minecraft's own flowers, small, rooted in the moss. */

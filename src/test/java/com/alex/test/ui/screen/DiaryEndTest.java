@@ -40,6 +40,14 @@ class DiaryEndTest {
     }
 
     @Test
+    void howItEndedForWhoWasHeldBefore() {
+        List<String> day = List.of("0\tPAST\tHELD\tKel\t1\tFRIEND", "20\tDO\tWAKE\tBED", "3000\tEVENT\tFREED\tFRIEND\tFarmer Kel\tSteve");
+        assertEquals(true, DiaryEnd.isOver(day, "Kel", name -> name));
+        assertEquals(false, DiaryEnd.isOver(day.subList(0, 2), "Kel", name -> name));
+        assertEquals(false, DiaryEnd.isOver(day, "Mikel", name -> name));
+    }
+
+    @Test
     void itHasABedFromWhereItWentToSleep() {
         List<String> day = List.of("10\tDO\tWAKE\tOUTSIDE", "11000\tCHOSE\tHOME\tMOOD\t-\tTHERE", "13000\tWHY\tNO_BED\t2\tHELD",
                 "14000\tDO\tSLEEP", "14400\tSORTED\tNO_BED");

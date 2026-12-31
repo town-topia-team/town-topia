@@ -3,10 +3,10 @@ package com.alex.test.village.building;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.TavernRoomMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.villagers.builder.project.BuildingNames;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.claims.RoomRights;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -55,7 +55,7 @@ public final class TavernRoomAccess {
         RoomRights rights = RoomRights.of(player, village, ClaimLock.Act.MANAGE);
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new TavernRoomMenu(id, inventory, village, tavern, snapshot, mayor),
-                Component.literal(tavern.getDisplayName())),
+                BuildingNames.of(tavern)),
                 buffer -> TavernRoomMenu.writeOpeningData(buffer, tavern, snapshot, mayor, rights));
     }
 }

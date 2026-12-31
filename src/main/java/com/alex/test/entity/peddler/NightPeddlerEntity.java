@@ -9,7 +9,6 @@ import com.alex.test.village.NavNode;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.visitors.NightPeddlerState;
 import com.alex.test.village.visitors.PeddlerShop;
 import com.alex.test.village.walk.OwnNavigation;
@@ -60,8 +59,7 @@ import java.util.UUID;
  * The Night Peddler (docs/features/visitors/2026-12-19-night-peddler.plan.md): a hooded stranger who comes some nights,
  * walks to a dark spot at the village edge, sits on his blanket and sells what the merchant won't. A guard who sees him
  * sends him running; he leaves before dawn anyway. When the village's own people dealt with him its next merchant pays
- * less, and a sour peddler may sell the village's whereabouts to raiders (the next raid a day sooner), unless a player
- * from elsewhere sent him off. Not a villager: a plain mob with
+ * less. He brings no raids any more (they are the Toller's). Not a villager: a plain mob with
  * his own model ({@code client.NightPeddlerRenderer}); {@link NightPeddlerSpawner} brings him.
  */
 public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
@@ -107,7 +105,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     private boolean dealt, chased, ended;
     /** One of the village's own people bought from him or sold to him tonight: the next merchant hears of it. */
     private boolean memberDealt;
-    /** A player from elsewhere hit him and sent him off: he leaves without telling raiders anything. */
+    /** A player from elsewhere hit him and sent him off. Only kept: nothing asks for it since the raids are the Toller's. */
     private boolean outsiderSentAway;
     /** Brought by the command: stays by day until sent off. */
     private boolean test;
@@ -147,9 +145,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     /** By the village's map and small ones of the ground round it, as everybody (12-30). */
     @Override
     protected PathNavigation createNavigation(Level level) {
-        return new OwnNavigation(this, level, () -> level() instanceof ServerLevel server && village(server) instanceof VillageManager village && !village.isAwaitingInitialize() ? village : null, walk -> WALKS) {
-            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkPeddler; }
-        };
+        return new OwnNavigation(this, level, () -> level() instanceof ServerLevel server && village(server) instanceof VillageManager village && !village.isAwaitingInitialize() ? village : null, walk -> WALKS);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -295,7 +291,6 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if (stateTicks % 40 == 1) {
-            if (!WalkFeel.ownWalkPeddler) com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.PEDDLER, this);
             getNavigation().moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, walkSpeed);
         }
     }
@@ -430,7 +425,6 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         if (stateTicks % 20 == 1) {
-            if (!WalkFeel.ownWalkPeddler) com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.PEDDLER, this);
             boolean runs = getNavigation().moveTo(away.getX() + 0.5, away.getY(), away.getZ() + 0.5, runSpeed);
             // No way there, or the ground out there is still being looked at: straight off, never into fire or down a cliff.
             if (!runs && getNavigation() instanceof OwnNavigation own && !own.isWading()) own.wadeTo(Vec3.atBottomCenterOf(away), runSpeed, 0);
@@ -454,11 +448,11 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         setState(State.LEAVING);
     }
 
-    /** The night's consequences, once: word gets round, raiders may hear of the village. */
+    /** The night's consequences, once: word gets round, and the diaries hear of him. */
     private void finish(ServerLevel level) {
         if (ended) return;
         ended = true;
-        if (test) return;                                     // brought by the command: no rumour, diary or raiders
+        if (test) return;                                     // brought by the command: no rumour, no diary
         VillageManager village = village(level);
         if (village == null) return;
         long day = visitDay >= 0 ? visitDay : level.getDayTime() / 24000L;
@@ -478,7 +472,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         boolean wasLeaving = state() == State.LEAVING;
         boolean hurt = super.hurt(source, amount);
         if (hurt && level() instanceof ServerLevel level) {
-            // The hit that sends him off decides: one from a player from elsewhere brings no raiders.
+            // The hit that sends him off decides whether it was somebody from elsewhere.
             if (!wasLeaving && !ended && source.getEntity() instanceof ServerPlayer player && !belongsHere(player))
                 outsiderSentAway = true;
             goAway(level);                                                    // he runs, he never fights
@@ -621,7 +615,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     /** Where he runs to: out of the village if a way leads there, else wherever one leads farthest off, and only without a map straight out. */
     private BlockPos runsTo(ServerLevel level) {
         BlockPos out = awayPoint(level), here = blockPosition();
-        NavGraph map = WalkFeel.ownWalkPeddler ? OwnNavigation.mapAt(level, village(level), here) : null;
+        NavGraph map = OwnNavigation.mapAt(level, village(level), here);
         if (map == null || !OwnNavigation.isWithin(map, out)) return out;
         Long2IntMap steps = AStarPathfinder.stepsTo(map, here, RouteRules.OPENS_NOTHING, LOOKED_AT);
         if (isWalk(map, steps, out, AWAY) && canRunTo(map, out)) return out;

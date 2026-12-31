@@ -763,6 +763,8 @@ public final class NomadSpawnManager {
             departure = level.getGameTime() + NEWCOMER_FIRST_STAY_TICKS;
             nomad.setDepartureAtGameTime(departure);
             nomad.arriveAs(who);
+        } else {
+            nomad.arriveForPosters(com.alex.test.village.letters.LettersData.get(level.getServer()).of(village).wanted());
         }
         if (!level.noCollision(nomad) || !level.addFreshEntity(nomad)) return null;
         // Every site already has a graph route to the gate (NomadArrivalSites.usable),

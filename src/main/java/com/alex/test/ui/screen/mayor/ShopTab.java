@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.town.MayorShop;
@@ -18,15 +19,18 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
 
 /**
  * The Shop tab: Buildings | Professions | Traversal on top with the emerald balance at the right end, and
  * two columns of tokens to buy. Traversal has nothing to sell yet. Only this village's emeralds pay
- * ({@link MayorShop#villageEmeralds}).
+ * ({@link MayorShop#villageEmeralds}). Tokens that come with somebody on the Village Board (village/letters) are not
+ * listed, only counted in the strip at the bottom.
  */
 final class ShopTab extends MayorPart {
 
@@ -42,11 +46,9 @@ final class ShopTab extends MayorPart {
     private static final int SHOP_BUY_W = 44;
     private static final int SHOP_BUY_H = 16;
 
-    /** "Sure?" on a waiting job waits this long for the second click. */
-    private static final long SURE_MS = 5000L;
-    /** The waiting job whose Open button was clicked once. */
-    private String sure = "";
-    private long sureUntil;
+    /** The line under the cards that says how many tokens are still to come. */
+    private static final int STRIP_H = 20;
+    private static final int NEW_ROW = 0xFF2B3228;
 
     private Section section = Section.BUILDINGS;
     /**
@@ -55,12 +57,18 @@ final class ShopTab extends MayorPart {
      * place. The order is kept until the Mayor's window is closed (this tab is made fresh each time it opens).
      */
     private final Map<String, Integer> shownOrder = new HashMap<>();
-
+    /** What was new when this window first showed it: marked until the window closes, though the server is told at once. */
+    private final Set<String> fresh = new HashSet<>();
+    /** The server's list whose new buildings it was already told are seen. */
+    private List<TradeOfferEntry> seenIn;
 
     /** The cards. */
     final CardList list = new CardList(COLUMNS, ROW_STEP) {
         @Override public boolean shown() { return screen.tab() == MayorStatsScreen.Tab.SHOP; }
-        @Override Box area() { return belowBox(barBox()); }
+        @Override Box area() {
+            Box all = belowBox(barBox());
+            return waiting() == 0 ? all : new Box(all.x(), all.y(), all.w(), all.h() - STRIP_H - blockGap());
+        }
         @Override int size() { return offers().size(); }
     };
 
@@ -96,10 +104,12 @@ final class ShopTab extends MayorPart {
         boolean profession = section == Section.PROFESSIONS;
         List<TradeOfferEntry> filtered = new ArrayList<>();
         for (TradeOfferEntry offer : menu.snapshot().offers()) {
-            if (offer.profession() == profession) filtered.add(offer);
+            if (offer.profession() != profession || offer.waits()) continue;
+            if (offer.fresh()) fresh.add(offer.itemId());
+            filtered.add(offer);
         }
-        // What is for sale first, then the jobs that still wait. Cheapest first, by the price shown; equal prices keep the catalogue's order (sort is stable).
-        filtered.sort(Comparator.comparing(TradeOfferEntry::waits).thenComparingInt(ShopTab::asked));
+        // What is new first. Then the cheapest, by the price shown; equal prices keep the catalogue's order (sort is stable).
+        filtered.sort(Comparator.comparing((TradeOfferEntry offer) -> !fresh.contains(offer.itemId())).thenComparingInt(TradeOfferEntry::price));
         // ...as it was when the window opened: a token keeps its place while prices change. One shown for the first
         // time (a Captain row coming back) goes after the others.
         for (TradeOfferEntry offer : filtered) shownOrder.putIfAbsent(offer.itemId(), shownOrder.size());
@@ -107,13 +117,25 @@ final class ShopTab extends MayorPart {
         return filtered;
     }
 
-    /** What its button costs: the token, or opening the job. */
-    private static int asked(TradeOfferEntry offer) {
-        return offer.waits() ? offer.opensFor() : offer.price();
+    /** How many tokens of this section still wait for somebody on the Village Board. */
+    private int waiting() {
+        if (section == Section.TRAVERSAL) return 0;
+        boolean profession = section == Section.PROFESSIONS;
+        return (int) menu.snapshot().offers().stream().filter(offer -> offer.waits() && offer.profession() == profession).count();
     }
 
-    private boolean asksSure(TradeOfferEntry offer) {
-        return sure.equals(offer.itemId()) && net.minecraft.Util.getMillis() < sureUntil;
+    private Box stripBox() {
+        Box all = belowBox(barBox());
+        return new Box(all.x(), all.bottom() - STRIP_H, all.w(), STRIP_H);
+    }
+
+    private static String takeLabel() { return Tr.s("screen.dynamicvillages.mayor.shop.take_board", "Take it"); }
+
+    /** The free Village Board, right in the strip: without one nobody writes. */
+    private Box takeButton() {
+        Box strip = stripBox();
+        int w = Math.min(font.width(takeLabel()) + 14, strip.w() / 3);
+        return new Box(strip.right() - w - 3, strip.y() + 3, w, STRIP_H - 6);
     }
 
     private int emeralds() {
@@ -150,6 +172,15 @@ final class ShopTab extends MayorPart {
             renderCard(graphics, entries.get(i), list.card(i), held, mouseX, mouseY);
         }
         list.drawBar(graphics);
+        if (section == Section.BUILDINGS && entries.stream().anyMatch(TradeOfferEntry::fresh)) {
+            // Seen now. The marks on this window's copy stay, so it is only told once for each list the server sends.
+            List<TradeOfferEntry> sent = menu.snapshot().offers();
+            if (sent != seenIn) PacketDistributor.sendToServer(new MayorTradePayloads.ShopSeen(menu.mayorId(),
+                    entries.stream().filter(TradeOfferEntry::fresh).map(TradeOfferEntry::itemId).toList()));
+            seenIn = sent;
+        }
+        int waiting = waiting();
+        if (waiting > 0) drawStrip(graphics, waiting, mouseX, mouseY);
         int hoveredCard = list.at(mouseX, mouseY);
         String hoveredDescription = hoveredCard < 0 ? null : description(entries.get(hoveredCard));
 
@@ -158,16 +189,26 @@ final class ShopTab extends MayorPart {
             List<net.minecraft.util.FormattedCharSequence> lines =
                     new ArrayList<>(font.split(Component.literal(hoveredDescription), SHOP_TOOLTIP_W));
             TradeOfferEntry offer = entries.get(hoveredCard);
-            if (offer.waits()) {
-                lines.addAll(font.split(Tr.c("screen.dynamicvillages.mayor.shop.waits.tip",
-                        "Nobody here knows this job yet. Invite somebody on the Village Board, or pay the Mayor %s emeralds once and the token is for sale right away.",
-                        offer.opensFor()).withStyle(ChatFormatting.GOLD), SHOP_TOOLTIP_W));
+            if (!offer.asker().isEmpty()) {
+                lines.addAll(font.split(Tr.c("screen.dynamicvillages.mayor.shop.asker.tip",
+                        "%s asks for this building on the Village Board.", offer.asker()).withStyle(ChatFormatting.GOLD), SHOP_TOOLTIP_W));
             }
-            if (menu.byBook()) {
+            if (menu.remote()) {
                 lines.addAll(font.split(Tr.c("screen.dynamicvillages.mayor.shop.by_book",
                         "Visit the Mayor to buy.").withStyle(ChatFormatting.GOLD), SHOP_TOOLTIP_W));
             }
             graphics.renderTooltip(font, lines, mouseX, mouseY);
+        } else if (waiting > 0 && inside(mouseX, mouseY, stripBox())) {
+            List<Component> lines = new ArrayList<>(List.of(linesOf(section == Section.PROFESSIONS
+                    ? Tr.s("screen.dynamicvillages.mayor.shop.more.jobs.tip",
+                    "Each of these jobs comes with somebody.\nInvite them on the Village Board.\nTokens you already have still work.")
+                    : Tr.s("screen.dynamicvillages.mayor.shop.more.buildings.tip",
+                    "Each of these buildings comes with somebody.\nIt is for sale once they write to you or you invite them.\nTokens you already have still work."))));
+            if (section == Section.PROFESSIONS && !menu.allSeen()) {
+                lines.addAll(List.of(linesOf(Tr.s("screen.dynamicvillages.mayor.shop.more.far",
+                        "Some villagers are far away right now.\nThe jobs they do are for sale once you were near them."), ChatFormatting.GRAY)));
+            }
+            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
         } else if (inside(mouseX, mouseY, balance)) {
             // Only this village's emeralds pay: say which ones, and how many others are ignored.
             List<Component> lines = new ArrayList<>(List.of(join(
@@ -183,6 +224,25 @@ final class ShopTab extends MayorPart {
             }
             graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
         }
+    }
+
+    private void drawStrip(GuiGraphics graphics, int waiting, int mouseX, int mouseY) {
+        Box strip = stripBox();
+        graphics.fill(strip.x(), strip.y(), strip.right(), strip.bottom(), PANEL_BORDER);
+        graphics.fill(strip.x() + 1, strip.y() + 1, strip.right() - 1, strip.bottom() - 1, 0xFF1B1E1B);
+        graphics.renderFakeItem(new ItemStack(ModItems.VILLAGE_BOARD.get()), strip.x() + 5, strip.y() + 2);
+        boolean free = OverviewTab.boardOffered(menu);
+        String line = free ? Tr.s("screen.dynamicvillages.mayor.shop.more.free_board", "People bring %s more. Put up the Village Board.", waiting)
+                : menu.boardStands() ? Tr.s("screen.dynamicvillages.mayor.shop.more", "The people on the Village Board bring %s more.", waiting)
+                : Tr.s("screen.dynamicvillages.mayor.shop.more.no_board", "People bring %s more. They write once a Village Board stands.", waiting);
+        int right = free ? takeButton().x() - 6 : strip.right() - 6;
+        BoardPaint.text(graphics, line, strip.x() + 26, strip.y() + 6, right - strip.x() - 26, MUTED);
+        if (!free) return;
+        Box take = takeButton();
+        graphics.fill(take.x(), take.y(), take.right(), take.bottom(), ACCENT);
+        graphics.fill(take.x() + 1, take.y() + 1, take.right() - 1, take.bottom() - 1, inside(mouseX, mouseY, take) ? 0xFF4E6F53 : 0xFF3B4E3E);
+        String label = trim(takeLabel(), take.w() - 4);
+        graphics.drawString(font, label, take.x() + (take.w() - font.width(label)) / 2, take.y() + 3, TEXT, false);
     }
 
     private static String sectionLabel(Section target) {
@@ -228,36 +288,39 @@ final class ShopTab extends MayorPart {
     }
 
     private void renderCard(GuiGraphics graphics, TradeOfferEntry offer, Box card, int held, int mouseX, int mouseY) {
-        boolean affordable = held >= asked(offer);
+        boolean affordable = held >= offer.price(), isNew = fresh.contains(offer.itemId());
         // By book the shop is to look at: you buy from the Mayor in person.
-        boolean buyable = affordable && !menu.byBook();
+        boolean buyable = affordable && !menu.remote();
         boolean hovered = inside(mouseX, mouseY, card);
-        graphics.fill(card.x(), card.y(), card.right(), card.bottom(), hovered ? ROW_HOVER : ROW);
+        graphics.fill(card.x(), card.y(), card.right(), card.bottom(), hovered ? ROW_HOVER : isNew ? NEW_ROW : ROW);
+        if (isNew) graphics.fill(card.x(), card.y(), card.x() + 2, card.bottom(), GOLD);
         if (hovered && buyable) graphics.fill(card.x(), card.y(), card.x() + 2, card.bottom(), ACCENT);
         graphics.renderFakeItem(icon(offer.itemId()), card.x() + 5, card.y() + (card.h() - 16) / 2);
 
         Box buy = buyButton(card);
         int textY = twoLinesY(card, 11);
-        graphics.drawString(font, trim(offer.displayName(), buy.x() - card.x() - 26 - 5), card.x() + 26, textY,
-                offer.waits() ? MUTED : TEXT, false);
+        String tag = Tr.s("screen.dynamicvillages.mayor.shop.new", "New");
+        int tagW = isNew ? font.width(tag) + 5 : 0;
+        String name = trim(offer.displayName(), buy.x() - card.x() - 26 - 5 - (isNew ? tagW + 5 : 0));
+        graphics.drawString(font, name, card.x() + 26, textY, TEXT, false);
+        if (isNew) {
+            int tagX = card.x() + 26 + font.width(name) + 5;
+            graphics.fill(tagX, textY - 1, tagX + tagW, textY + 9, GOLD);
+            graphics.drawString(font, tag, tagX + 3, textY, 0xFF202020, false);
+        }
         graphics.renderFakeItem(new ItemStack(Items.EMERALD), card.x() + 24, textY + 7);
-        graphics.drawString(font, Integer.toString(asked(offer)), card.x() + 41, textY + 11, affordable ? GOLD : MUTED, false);
+        graphics.drawString(font, Integer.toString(offer.price()), card.x() + 41, textY + 11, affordable ? GOLD : MUTED, false);
         int have = carried(offer);
-        if (have > 0 || offer.waits()) {
-            int haveX = card.x() + 41 + font.width(Integer.toString(asked(offer))) + 8;
+        if (have > 0 || !offer.asker().isEmpty()) {
+            int haveX = card.x() + 41 + font.width(Integer.toString(offer.price())) + 8;
             String beside = have > 0 ? Tr.s("screen.dynamicvillages.mayor.shop.carried", "%s in your bag", have)
-                    : Tr.s("screen.dynamicvillages.mayor.shop.waits", "to open it");
+                    : Tr.s("screen.dynamicvillages.mayor.shop.asker", "for %s", offer.asker());
             graphics.drawString(font, trim(beside, buy.x() - 5 - haveX), haveX, textY + 11, DIM, false);
         }
 
         boolean buyHover = buyable && inside(mouseX, mouseY, buy);
         graphics.fill(buy.x(), buy.y(), buy.right(), buy.bottom(), !buyable ? 0xFF242824 : buyHover ? 0xFF4E6F53 : 0xFF3B4E3E);
-        boolean asking = offer.waits() && asksSure(offer);
-        if (asking) graphics.renderOutline(buy.x(), buy.y(), buy.w(), buy.h(), GOLD);
-        String label = asking ? Tr.s("screen.dynamicvillages.mayor.shop.sure", "Sure?")
-                : offer.waits() ? Tr.s("screen.dynamicvillages.mayor.shop.open", "Open")
-                : Tr.s("screen.dynamicvillages.mayor.buy", "Buy");
-        label = trim(label, buy.w() - 4);
+        String label = trim(Tr.s("screen.dynamicvillages.mayor.buy", "Buy"), buy.w() - 4);
         graphics.drawString(font, label, buy.x() + (buy.w() - font.width(label)) / 2, buy.y() + 4, buyable ? TEXT : MUTED, false);
     }
 
@@ -273,6 +336,10 @@ final class ShopTab extends MayorPart {
                 return true;
             }
         }
+        if (waiting() > 0 && OverviewTab.boardOffered(menu) && inside(mouseX, mouseY, takeButton())) {
+            OverviewTab.takeBoard(menu);
+            return true;
+        }
         return clickCards(mouseX, mouseY);
     }
 
@@ -282,14 +349,8 @@ final class ShopTab extends MayorPart {
         int hit = list.at(mouseX, mouseY);
         if (hit >= 0 && inside(mouseX, mouseY, buyButton(list.card(hit)))) {
             TradeOfferEntry offer = offers().get(hit);
-            if (menu.byBook() || emeralds() < asked(offer)) return true;
-            if (offer.waits() && !asksSure(offer)) {
-                sure = offer.itemId();
-                sureUntil = net.minecraft.Util.getMillis() + SURE_MS;
-            } else {
-                sure = "";
-                PacketDistributor.sendToServer(new MayorTradePayloads.Buy(menu.mayorId(), offer.itemId(), offer.waits()));
-            }
+            if (menu.remote() || emeralds() < offer.price()) return true;
+            PacketDistributor.sendToServer(new MayorTradePayloads.Buy(menu.mayorId(), offer.itemId()));
         }
         return true;
     }

@@ -156,7 +156,7 @@ final class VillagerPreview {
      * Model pixels from the feet to the top of the job's highest hat (geo/base_villager.json, measured 10-22). The
      * villager's box is only 30.4 high (1.9 blocks); sized by that, every hat was cut off at the top of the frame.
      */
-    private static float drawnHeightPx(Entry entry) {
+    static float drawnHeightPx(Entry entry) {
         if (entry.armor()) return 40.5F;  // the Victorian captains' plume
         return switch (entry.job()) {
             case ENCHANTER -> 48F;        // the cone hat's tip
@@ -166,12 +166,15 @@ final class VillagerPreview {
         };
     }
 
+    /** The same for {@link #drawPerson}. */
+    static final float PERSON_PX = 37.6F;
+
     /** Ids for the villagers made here: negative, never a server entity's, so GeckoLib cannot mix one up with a real villager. */
     private static int nextId = -1_000_000;
 
     private final Map<Entry, NpcEntity> made = new HashMap<>();
-    /** Nomads by their own UUID, which picks their clothes: the Village Board's Hire page. */
-    private final Map<UUID, NpcEntity> nomads = new HashMap<>();
+    /** Nomads and villagers without a job by their own UUID, which picks their clothes: the Village Board's Hire page. */
+    private final Map<UUID, NpcEntity> people = new HashMap<>();
     /** What the armor is shown in now. */
     private Material material = Material.IRON;
     @Nullable private ClientLevel madeIn;
@@ -203,7 +206,7 @@ final class VillagerPreview {
     void tick() {
         ticks++;
         for (NpcEntity npc : made.values()) npc.tickCount++;
-        for (NpcEntity npc : nomads.values()) npc.tickCount++;
+        for (NpcEntity npc : people.values()) npc.tickCount++;
     }
 
     /** The world the villagers are made in; a new world drops the old ones. Null without a world. */
@@ -212,7 +215,7 @@ final class VillagerPreview {
         ClientLevel level = Minecraft.getInstance().level;
         if (level != madeIn) {
             made.clear();
-            nomads.clear();
+            people.clear();
             probe = null;
             probeFailed = false;
             madeIn = level;
@@ -423,7 +426,7 @@ final class VillagerPreview {
      */
     boolean drawTurned(GuiGraphics graphics, Entry entry, VillagerTheme set, int x1, int y1, int x2, int y2,
                        float turn, float tilt) {
-        return draw(graphics, entry, set, set, x1, y1, x2, y2, turn, tilt);
+        return draw(graphics, entry, false, set, set, x1, y1, x2, y2, turn, tilt);
     }
 
     /**
@@ -432,35 +435,46 @@ final class VillagerPreview {
      */
     boolean drawWorn(GuiGraphics graphics, Entry entry, int x1, int y1, int x2, int y2, float turn, float tilt) {
         VillagerTheme worn = entry.armor() ? null : worn(entry);
-        return draw(graphics, entry, worn, worn, x1, y1, x2, y2, turn, tilt);
+        return draw(graphics, entry, false, worn, worn, x1, y1, x2, y2, turn, tilt);
     }
 
-    private boolean draw(GuiGraphics graphics, Entry entry, @Nullable VillagerTheme set, @Nullable VillagerTheme armor,
+    /** {@link #drawWorn}, standing still: many small faces side by side would all breathe in step. */
+    boolean drawStill(GuiGraphics graphics, Entry entry, int x1, int y1, int x2, int y2, float turn) {
+        VillagerTheme worn = entry.armor() ? null : worn(entry);
+        return draw(graphics, entry, true, worn, worn, x1, y1, x2, y2, turn, 0F);
+    }
+
+    private boolean draw(GuiGraphics graphics, Entry entry, boolean still, @Nullable VillagerTheme set, @Nullable VillagerTheme armor,
                          int x1, int y1, int x2, int y2, float turn, float tilt) {
         NpcEntity npc = villager(entry);
-        return npc != null && draw(graphics, npc, drawnHeightPx(entry), set, armor, x1, y1, x2, y2, turn, tilt);
+        return npc != null && draw(graphics, npc, drawnHeightPx(entry), still, set, armor, x1, y1, x2, y2, turn, tilt);
     }
 
-    /** The nomad with this UUID as they look in the world, standing still. False when nothing was drawn. */
-    boolean drawNomad(GuiGraphics graphics, UUID id, int x1, int y1, int x2, int y2, float turn) {
+    /** The nomad with this UUID, or the villager without a job, as they look in the world, standing still. False when nothing was drawn. */
+    boolean drawPerson(GuiGraphics graphics, UUID id, boolean nomad, int x1, int y1, int x2, int y2, float turn) {
         ClientLevel level = broken ? null : level();
         if (level == null) return false;
-        NpcEntity npc = nomads.get(id);
+        NpcEntity npc = people.get(id);
         if (npc == null) {
             try {
-                npc = new com.alex.test.entity.visitor.NomadEntity(DynamicVillages.NOMAD.get(), level);
+                npc = nomad ? new com.alex.test.entity.visitor.NomadEntity(DynamicVillages.NOMAD.get(), level)
+                        : new NpcEntity(DynamicVillages.NPC.get(), level);
             } catch (RuntimeException e) {
                 fail(e);
                 return false;
             }
             npc.setId(nextId--);
+            // The UUID also says where in the idle loop somebody starts, for some with the face turned away: build that with a
+            // UUID that starts at the front, then give them their own, which picks their clothes.
+            npc.setUUID(new UUID(0L, 0L));
+            npc.getAnimatableInstanceCache().getManagerForId(npc.getId());
             npc.setUUID(id);
-            nomads.put(id, npc);
+            people.put(id, npc);
         }
-        return draw(graphics, npc, 37.6F, null, null, x1, y1, x2, y2, turn, 0F);
+        return draw(graphics, npc, PERSON_PX, true, null, null, x1, y1, x2, y2, turn, 0F);
     }
 
-    private boolean draw(GuiGraphics graphics, NpcEntity npc, float heightPx, @Nullable VillagerTheme set,
+    private boolean draw(GuiGraphics graphics, NpcEntity npc, float heightPx, boolean still, @Nullable VillagerTheme set,
                          @Nullable VillagerTheme armor, int x1, int y1, int x2, int y2, float turn, float tilt) {
         Minecraft minecraft = Minecraft.getInstance();
         // A pixel of air over the highest hat, and a little room for the tilt.
@@ -470,7 +484,7 @@ final class VillagerPreview {
         float yOffset = (drawn - npc.getBbHeight()) / 2F;
         // Vanilla passes a whole tick: the frame's part of a tick goes in the villager's own clock instead
         // (true: still moving while /tick freeze holds the world).
-        npc.setPreviewClock(ticks + minecraft.getTimer().getGameTimeDeltaPartialTick(true) - 1F);
+        npc.setPreviewClock(still ? 0.0 : ticks + minecraft.getTimer().getGameTimeDeltaPartialTick(true) - 1F);
         PoseStack.Pose before = graphics.pose().last();
         GraphicsStatus graphicsMode = minecraft.options.graphicsMode().get();
         VillagerTheme.drawAs(set, armor);
@@ -538,7 +552,7 @@ final class VillagerPreview {
     private void fail(RuntimeException e) {
         broken = true;
         made.clear();
-        nomads.clear();
+        people.clear();
         LOGGER.warn("[Theme tab] A preview villager could not be made or drawn; previews are off in this window", e);
     }
 }

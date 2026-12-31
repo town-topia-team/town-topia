@@ -26,20 +26,22 @@ public record TradeOfferEntry(
          * to sell.
          */
         String hint,
-        /** The job waits to be opened (village/letters): what the Mayor asks for that, once. 0: the token is for sale. */
-        int opensFor
+        /** Not for sale yet: it comes with somebody on the Village Board (village/letters). The shop only counts these. */
+        boolean waits,
+        /** A building that went on sale since this player last looked at the shop. */
+        boolean fresh,
+        /** Who asks for this building right now, by the name the village calls them; empty for nobody. */
+        String asker
 ) {
-    public boolean waits() {
-        return opensFor > 0;
-    }
-
     public void write(RegistryFriendlyByteBuf buffer) {
         buffer.writeUtf(itemId);
         buffer.writeUtf(displayName);
         buffer.writeVarInt(price);
         buffer.writeBoolean(profession);
         buffer.writeUtf(hint);
-        buffer.writeVarInt(opensFor);
+        buffer.writeBoolean(waits);
+        buffer.writeBoolean(fresh);
+        buffer.writeUtf(asker);
     }
 
     public static TradeOfferEntry read(RegistryFriendlyByteBuf buffer) {
@@ -48,6 +50,6 @@ public record TradeOfferEntry(
         int price = buffer.readVarInt();
         boolean profession = buffer.readBoolean();
         String hint = buffer.readUtf();
-        return new TradeOfferEntry(itemId, displayName, price, profession, hint, buffer.readVarInt());
+        return new TradeOfferEntry(itemId, displayName, price, profession, hint, buffer.readBoolean(), buffer.readBoolean(), buffer.readUtf());
     }
 }

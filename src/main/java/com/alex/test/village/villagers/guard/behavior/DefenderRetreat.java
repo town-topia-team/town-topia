@@ -4,8 +4,6 @@ import com.alex.test.animation.HurryGait;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
-import com.alex.test.village.RouteDoorHandler;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.walk.Footing;
@@ -18,7 +16,6 @@ import com.alex.test.village.villagers.cleric.behavior.Tending;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -40,17 +37,14 @@ import java.util.List;
  * there). The best few are tried in order, and the defender never stands still
  * for want of a plan:
  * <ol>
- *   <li><b>Village route</b> to the first building the nav graph can reach.</li>
- *   <li><b>Straight run</b> with vanilla navigation to the closest building
- *       when the graph cannot be used, opening the doors on its way -- a
- *       defender chasing a skeleton across open ground is often off the
- *       graph altogether. With {@link WalkFeel#retreatMap} (leftovers step 8)
- *       only when the village has no map: a villager too far from every map
- *       tile for a route to start steps straight onto the nearest one first
- *       (no drop over 3 blocks on the way) and plans again from there, and a
- *       building the map cannot reach is passed over like a failed route.</li>
- *   <li><b>Away</b> from the mob, re-aimed every second, when there is no
- *       building to run to.</li>
+ *   <li><b>Village route</b> to the first building the nav graph can reach. A
+ *       villager too far from every map tile for a route to start steps straight
+ *       onto the nearest one first (no drop over 3 blocks on the way) and plans
+ *       again from there; a building the map cannot reach is passed over like a
+ *       failed route.</li>
+ *   <li><b>Away</b> from the mob on the village map when there is no building to
+ *       run to; while the village has no map yet, step by step over floor that
+ *       carries.</li>
  * </ol>
  * A building whose route fails or stalls is struck off for this retreat and the
  * next is tried at once.
@@ -75,7 +69,7 @@ public final class DefenderRetreat {
         DONE
     }
 
-    private enum Mode { NONE, GRAPH, DIRECT, AWAY, JOIN }
+    private enum Mode { NONE, GRAPH, AWAY, JOIN }
 
     /**
      * Speed of a defender falling back hurt: about 4.2 blocks a second, the
@@ -106,18 +100,12 @@ public final class DefenderRetreat {
     private static final int REPLAN_TICKS = 40;
     /** How often a holding defender checks it has not been knocked out of the room. */
     private static final int HOLD_CHECK_TICKS = 10;
-    /** A straight run counts as arrived this close to its goal. */
-    private static final double DIRECT_ARRIVE_DIST_SQ = 2.0 * 2.0;
-    /** Ticks between checks that a straight run is still getting somewhere. */
+    /** Ticks between checks that a straight walk onto the map is still getting somewhere. */
     private static final int PROGRESS_CHECK_TICKS = 20;
     /** Less than this far moved in a check counts as no progress. */
     private static final double PROGRESS_MIN_DIST_SQ = 0.6 * 0.6;
-    /** Checks without progress before a straight run gives its building up. */
+    /** Checks without progress before it is given up. */
     private static final int PROGRESS_CHECKS_TO_GIVE_UP = 2;
-    /** How far each leg of running away from the mob goes. */
-    private static final int AWAY_LEG = 12;
-    /** Ticks between re-aiming a run away from the mob. */
-    private static final int AWAY_REAIM_TICKS = 20;
     /** Running away on the village map: legs tried, longest first, in blocks. */
     private static final int[] AWAY_MAP_LEGS = {12, 7};
     /** Directions tried, in degrees off straight away from the mob. */
@@ -128,7 +116,7 @@ public final class DefenderRetreat {
     private static final int AWAY_MAP_CHECK_TICKS = 40;
     /** No tile to run to (cornered), or the walk failed: looked for again after this long. */
     private static final int AWAY_MAP_LOOK_AGAIN_TICKS = 20;
-    /** Stepping onto the map ({@link WalkFeel#retreatMap}): map tiles looked for this far round, across... */
+    /** Stepping onto the map: map tiles looked for this far round, across... */
     private static final int JOIN_SEARCH_XZ = 8;
     /** ...and this far up or down... */
     private static final int JOIN_SEARCH_Y = 4;
@@ -216,12 +204,6 @@ public final class DefenderRetreat {
     private long lastRelocateAt = Long.MIN_VALUE;
     /** The walk under way is {@link #moveWithin}: one that fails just holds again. */
     private boolean movingWithin;
-    /**
-     * Doors on a straight run or a run away (vanilla navigation, off the
-     * village route, which opens its own): opened on the way, shut behind.
-     */
-    private final RouteDoorHandler straightDoors = new RouteDoorHandler();
-    private static final java.util.function.Predicate<BlockPos> NO_ROUTE_DOORS = pos -> false;
     /** Game times of recent hits from afar while hiding in the current building. */
     private final java.util.ArrayDeque<Long> rangedHits = new java.util.ArrayDeque<>();
     /**
@@ -289,8 +271,11 @@ public final class DefenderRetreat {
     /**
      * Whether a cleric's aid post is open for this hurt defender: it goes there
      * long before it would run for a building ({@link AidPosts#callsBack}).
+     * One a cleric has just got up from the ground goes at any rate, into a
+     * house when no post is open: he used to turn round and fight on.
      */
     public boolean postCalls(Activity.Context ctx) {
+        if (com.alex.test.village.villagers.cleric.behavior.KnockedDown.isSavedAndWeak(ctx.npc())) return true;
         long now = ctx.level().getGameTime();
         if (now < noPostBefore) return false;
         if (now >= postAskAt && now - postAskAt < POST_ASK_TICKS) return postAnswer;
@@ -361,7 +346,6 @@ public final class DefenderRetreat {
 
         switch (mode) {
             case GRAPH -> tickGraph(ctx);
-            case DIRECT -> tickDirect(ctx);
             case AWAY -> tickAway(ctx);
             case JOIN -> tickJoin(ctx);
             case NONE -> {
@@ -371,6 +355,8 @@ public final class DefenderRetreat {
         // The run on the way (the injured run for a hurt defender), standing once inside.
         if (holding) npc.stopHurry();
         else npc.hurry(gait);
+        // Nowhere to run to: a defender at least strikes what is in reach.
+        if (!civilian && mode == Mode.AWAY && move == null) return Phase.HOLDING;
         return holding ? Phase.HOLDING : Phase.RUNNING;
     }
 
@@ -698,40 +684,6 @@ public final class DefenderRetreat {
         giveUpShelter(ctx);
     }
 
-    private void tickDirect(Activity.Context ctx) {
-        NpcEntity npc = ctx.npc();
-        if (goal == null) {
-            giveUpShelter(ctx);
-            return;
-        }
-        // Vanilla navigation walks into a closed door; open the ones on its path.
-        straightDoors.tick(npc, NO_ROUTE_DOORS);
-        if (npc.position().distanceToSqr(goal) <= DIRECT_ARRIVE_DIST_SQ
-                || (shelter != null && shelter.isInRoom(npc.blockPosition())
-                && npc.position().distanceToSqr(goal) <= SPOT_MAX_DOOR_DIST_SQ)) {
-            npc.getNavigation().stop();
-            straightDoors.closeAllOpenedDoors(npc);
-            holding = true;
-            holdTicks = 0;
-            return;
-        }
-        if (npc.getNavigation().isDone()) {
-            VanillaNavCount.note(VanillaNavCount.Site.RETREAT_STRAIGHT, npc);
-            npc.getNavigation().moveTo(goal.x, goal.y, goal.z, speed);
-        }
-        if (++legTicks % PROGRESS_CHECK_TICKS != 0) return;
-        if (lastProgressPos != null
-                && npc.position().distanceToSqr(lastProgressPos) < PROGRESS_MIN_DIST_SQ) {
-            if (++progressMisses >= PROGRESS_CHECKS_TO_GIVE_UP) {
-                giveUpShelter(ctx);
-                return;
-            }
-        } else {
-            progressMisses = 0;
-        }
-        lastProgressPos = npc.position();
-    }
-
     private void tickAway(Activity.Context ctx) {
         NpcEntity npc = ctx.npc();
         if (threat == null || npc.distanceToSqr(threat) > AWAY_SAFE_DIST_SQ) {
@@ -741,25 +693,13 @@ public final class DefenderRetreat {
                 move = null;
             }
             npc.getNavigation().stop();
-            straightDoors.closeAllOpenedDoors(npc);
             holding = true;
             holdTicks = 0;
             return;
         }
         NavGraph graph = ctx.mgr().getGraph();
-        if (WalkFeel.fleeMap) {
-            if (graph != null && !graph.isEmpty()) tickAwayOnMap(ctx, npc, graph, threat);
-            else tickAwayInTheOpen(npc, threat);
-            return;
-        }
-        straightDoors.tick(npc, NO_ROUTE_DOORS);
-        if (--legTicks > 0 && !npc.getNavigation().isDone()) return;
-        legTicks = AWAY_REAIM_TICKS;
-        Vec3 away = awayPoint(ctx, npc, threat);
-        if (away != null) {
-            VanillaNavCount.note(VanillaNavCount.Site.RETREAT_AWAY, npc);
-            npc.getNavigation().moveTo(away.x, away.y, away.z, speed);
-        }
+        if (graph != null && !graph.isEmpty()) tickAwayOnMap(ctx, npc, graph, threat);
+        else tickAwayInTheOpen(npc, threat);
     }
 
     /** The village was loaded a moment ago and its map is still being made (12-30): away from it step by step, over floor that carries. */
@@ -772,7 +712,7 @@ public final class DefenderRetreat {
     }
 
     /**
-     * Leftovers step 6 ({@link WalkFeel#fleeMap}): running away is a village-map walk
+     * Running away is a village-map walk
      * to a tile well away from the mob, through gates and doors the route opens, and
      * never past the border (where the model would put the villager back on the map).
      * On arrival the next tile is picked at once; on the way, a tile the mob has got
@@ -851,18 +791,6 @@ public final class DefenderRetreat {
         return dx * dx + dz * dz;
     }
 
-    /** A point {@link #AWAY_LEG} blocks off, away from {@code from}, kept inside the village when it can be. */
-    @Nullable
-    private static Vec3 awayPoint(Activity.Context ctx, NpcEntity npc, LivingEntity from) {
-        NavGraph graph = ctx.mgr().getGraph();
-        Vec3 spot = DefaultRandomPos.getPosAway(npc, AWAY_LEG, 4, from.position());
-        if (spot != null && (graph == null || graph.isInsideBounds(BlockPos.containing(spot)))) return spot;
-        Vec3 dir = new Vec3(npc.getX() - from.getX(), 0.0D, npc.getZ() - from.getZ());
-        if (dir.lengthSqr() < 1.0e-4) dir = new Vec3(1.0D, 0.0D, 0.0D);
-        Vec3 straight = npc.position().add(dir.normalize().scale(AWAY_LEG));
-        return straight;
-    }
-
     /** The current building can't be reached: strike it off and plan again at once. */
     private void giveUpShelter(Activity.Context ctx) {
         if (shelter != null) failed.add(shelter);
@@ -878,7 +806,6 @@ public final class DefenderRetreat {
 
     private void stopMovers(Activity.Context ctx) {
         if (move != null) move.stop(ctx);
-        straightDoors.closeAllOpenedDoors(ctx.npc());
         move = null;
         goal = null;
         lastProgressPos = null;
@@ -886,7 +813,7 @@ public final class DefenderRetreat {
         progressMisses = 0;
         legTicks = 0;
         awayLookIn = 0;
-        if (mode == Mode.DIRECT || mode == Mode.AWAY) ctx.npc().getNavigation().stop();
+        if (mode == Mode.AWAY) ctx.npc().getNavigation().stop();
         mode = Mode.NONE;
     }
 
@@ -915,17 +842,15 @@ public final class DefenderRetreat {
         // Chased out of a second building by the same player: no more buildings, the run goes away from it.
         if (civilian && openGroundFromPlayer()) return false;
         if (civilian && planStayInside(ctx, npc, graph, now)) return true;
-        // Leftovers step 8: with a map, every run is a map route, never a straight Minecraft one.
-        boolean mapOnly = WalkFeel.retreatMap;
         // A village only just loaded, its map still being made (12-30): it waits for that.
-        if (mapOnly && (graph == null || graph.isEmpty())) return false;
-        if (mapOnly && graph.nearestOnFloor(NavGraph.feetCell(npc), ON_MAP_RADIUS, ON_MAP_RADIUS) == null) {
+        if (graph == null || graph.isEmpty()) return false;
+        if (graph.nearestOnFloor(NavGraph.feetCell(npc), ON_MAP_RADIUS, ON_MAP_RADIUS) == null) {
             // Too far from every map tile for a route to start: onto the map, then plan again.
             return startJoin(ctx, npc, graph);
         }
 
         // A cleric is out with bandages near by: to its aid post.
-        if (!civilian && now >= noPostBefore && graph != null) {
+        if (!civilian && now >= noPostBefore) {
             post = AidPosts.book(ctx);
             if (post != null) {
                 move = new MoveActivity(post.tile(), speed);
@@ -961,39 +886,18 @@ public final class DefenderRetreat {
         }
         ranked.sort(Comparator.comparingDouble(Scored::score));
 
-        Building straight = null;
-        BlockPos straightSpot = null;
         int checked = 0;
         for (Scored candidate : ranked) {
             if (checked++ >= MAX_CANDIDATES) break;
             // One with a monster inside right now is marked overrun by the look, and skipped.
             if (ShelterWatch.look(ctx.mgr(), ctx.level(), candidate.building()).inside() != null) continue;
-            // With mapOnly a building no spot of which the map reaches (another map island,
+            // A building no spot of which the map reaches (another map island,
             // or every spot tried ruled out by a failed walk) is passed over.
-            BlockPos inside = mapOnly ? reachableSpot(ctx, npc, graph, candidate.building())
-                    : pickSpot(npc, candidate.building());
+            BlockPos inside = reachableSpot(ctx, npc, graph, candidate.building());
             if (inside == null) continue;
-            if (graph != null && ctx.model().canReach(graph, inside)) {
-                shelter = candidate.building();
-                move = new MoveActivity(inside, speed);
-                mode = Mode.GRAPH;
-                return true;
-            }
-            if (straight == null) {
-                straight = candidate.building();
-                straightSpot = inside;
-            }
-        }
-        if (straight != null && !mapOnly) {
-            // The graph has no route (the defender may be off it): head straight there.
-            shelter = straight;
-            goal = Vec3.atBottomCenterOf(straightSpot);
-            mode = Mode.DIRECT;
-            legTicks = 0;
-            lastProgressPos = null;
-            progressMisses = 0;
-            VanillaNavCount.note(VanillaNavCount.Site.RETREAT_STRAIGHT, npc);
-            npc.getNavigation().moveTo(goal.x, goal.y, goal.z, speed);
+            shelter = candidate.building();
+            move = new MoveActivity(inside, speed);
+            mode = Mode.GRAPH;
             return true;
         }
         return false;

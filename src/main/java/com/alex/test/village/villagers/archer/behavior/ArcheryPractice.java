@@ -258,6 +258,9 @@ final class ArcheryPractice {
         return Status.RUNNING;
     }
 
+    /** An arrow has left the bow in this round. */
+    boolean hasShot() { return shotsThisEnd > 0; }
+
     private void startEnd() {
         phase = Phase.SHOOT;
         shotsThisEnd = 0;

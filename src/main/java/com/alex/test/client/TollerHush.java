@@ -154,24 +154,23 @@ public final class TollerHush {
     /** Every picture, and also while the game is paused or a menu is open. */
     @SubscribeEvent
     public static void onFrame(RenderFrameEvent.Pre event) {
-        if (!on) {
-            if (told >= 0) giveBack();
-            return;
-        }
+        if (on) sinks();
+        // Ringing ears take some of the sound as well ({@link TollerEars}): whichever of the two leaves less, never one on top of the other.
+        float left = Math.min(1 - (1 - REST) * share, TollerEars.heard());
+        // In a menu the sound is the player's own: the sliders there must do what they say.
+        Minecraft mc = Minecraft.getInstance();
+        if (left >= 1 || mc.level == null || mc.isPaused() || isMenu(mc.screen)) giveBack();
+        else tell(own(mc) * left);
+    }
+
+    private static void sinks() {
         long now = System.nanoTime();
         if (!back && now >= ends) end();
         double gone = (now - turned) / 1e9;
         if (back) {
             share = from * (1 - soft(gone / BACK));
-            if (gone >= BACK || now - began > LONGEST * 1e9) {
-                stop();
-                return;
-            }
+            if (gone >= BACK || now - began > LONGEST * 1e9) stop();
         } else share = from + (1 - from) * soft(gone / DOWN);
-        // In a menu the sound is the player's own: the sliders there must do what they say.
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.isPaused() || isMenu(mc.screen)) giveBack();
-        else tell(own(mc) * (1 - (1 - REST) * share));
     }
 
     private static boolean isMenu(@Nullable Screen screen) {

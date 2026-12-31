@@ -72,6 +72,16 @@ public final class TollerPayloads {
         @Override public Type<Film> type() { return TYPE; }
     }
 
+    /**
+     * Land far from a player is lent to their game for a film (chunks follow this): it has to hold as much as with a view distance of
+     * {@code wide}. 0: the film is over, as much as with {@code usual} again.
+     */
+    public record Land(int wide, int usual) implements CustomPacketPayload {
+        public static final Type<Land> TYPE = named("film_land");
+        public static final StreamCodec<FriendlyByteBuf, Land> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Land::wide, ByteBufCodecs.VAR_INT, Land::usual, Land::new);
+        @Override public Type<Land> type() { return TYPE; }
+    }
+
     static void register(PayloadRegistrar registrar) {
         registrar.playToServer(Strike.TYPE, Strike.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player && player.level().getEntity(payload.toller()) instanceof Toller toller) {
@@ -89,6 +99,8 @@ public final class TollerPayloads {
                 com.alex.test.client.TollerLine.slow(payload.ms())));
         registrar.playToClient(Film.TYPE, Film.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
                 com.alex.test.client.TollerSight.isFilmed(payload.toller())));
+        registrar.playToClient(Land.TYPE, Land.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
+                com.alex.test.client.cinema.CameraShot.lends(payload.wide(), payload.usual())));
         registrar.playToClient(Music.TYPE, Music.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
                 com.alex.test.client.TollerMarch.choose(payload.third(), payload.musicians())));
     }

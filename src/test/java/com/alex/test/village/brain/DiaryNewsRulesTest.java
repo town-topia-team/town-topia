@@ -84,6 +84,9 @@ class DiaryNewsRulesTest {
 
     // --- A week after a loss ---
 
+    /** What the eighth page says when there is nothing sadder: it looks back at the seven before it (diary polish round 7). */
+    private static final String ONLY_THE_WEEK = "0\tPAST\tWEEK\tPAGES";
+
     private static List<String> book(int from, int to, String... more) {
         List<String> lines = new ArrayList<>();
         for (int day = from; day <= to; day++) lines.add(day + "\t0\tDO\tWAKE\tBED");
@@ -120,6 +123,55 @@ class DiaryNewsRulesTest {
         List<String> lines = book(5, 10, "10\t7000\tEVENT\tDEATH\tPARENT\t\"Kel\"");
         lines.add("17\t0\tDO\tWAKE\tBED");
         assertNull(DiaryPast.of(lines, 17));
+    }
+
+    // --- The days after (diary polish round 3) ---
+
+    @Test
+    void theThreePagesAfterALossAreQuiet() {
+        String died = "10\t7000\tEVENT\tDEATH\tFRIEND\t\"Kel Miller\"";
+        assertNull(DiaryPast.of(book(5, 10, died), 10));
+        assertEquals("0\tPAST\tLOST\t\"Kel Miller\"\t1\tFRIEND", DiaryPast.of(book(5, 11, died), 11));
+        assertEquals("0\tPAST\tLOST\t\"Kel Miller\"\t3\tFRIEND", DiaryPast.of(book(5, 13, died), 13));
+        assertNull(DiaryPast.of(book(5, 14, died), 14));
+        assertEquals("0\tPAST\tGRIEF\t\"Kel Miller\"\t7", DiaryPast.of(book(5, 17, died), 17));
+        // An old book does not say that it was a friend, but its chats do.
+        String chat = "8\t5000\tTALKED\tKel Miller\tFRIEND", old = "10\t7000\tEVENT\tTAKEN\t-\t{\"translate\":\"x\",\"with\":[\"Farmer\",\"Kel Miller\"]}";
+        assertEquals("0\tPAST\tAWAY\t\"Kel Miller\"\t2\tFRIEND", DiaryPast.of(book(5, 12, chat, old), 12));
+        assertEquals(ONLY_THE_WEEK, DiaryPast.of(book(5, 12, old), 12));
+    }
+
+    @Test
+    void theClosestOneAndThenTheLatest() {
+        String friend = "11\t9000\tEVENT\tDEATH\tFRIEND\t\"Kel\"", child = "10\t7000\tEVENT\tTAKEN\tCHILD\t\"Bo\"";
+        assertEquals("0\tPAST\tAWAY\t\"Bo\"\t2\tCHILD", DiaryPast.of(book(5, 12, friend, child), 12));
+        assertEquals("0\tPAST\tLOST\t\"Kel\"\t3\tFRIEND", DiaryPast.of(book(5, 14, friend, child), 14));
+        String later = "11\t9500\tEVENT\tDEATH\tFRIEND\t\"Mia\"", before = "10\t9500\tEVENT\tDEATH\tFRIEND\t\"Ann\"";
+        assertEquals("0\tPAST\tLOST\t\"Mia\"\t1\tFRIEND", DiaryPast.of(book(5, 12, before, friend, later), 12));
+        // Somebody of its house comes before a friend.
+        String home = "10\t9500\tEVENT\tDEATH\tHOUSEMATE\t\"Ann\"";
+        assertEquals("0\tPAST\tLOST\t\"Ann\"\t2\tHOUSEMATE", DiaryPast.of(book(5, 12, home, friend), 12));
+    }
+
+    @Test
+    void whomTheKidnappersStillHave() {
+        String caught = "10\t15000\tEVENT\tCAUGHT\tHOUSEMATE\t\"Kel\"";
+        assertNull(DiaryPast.of(book(5, 10, caught), 10));
+        assertEquals("0\tPAST\tHELD\t\"Kel\"\t1\tHOUSEMATE", DiaryPast.of(book(5, 11, caught), 11));
+        // One night at most, whether the news came or not.
+        assertEquals(ONLY_THE_WEEK, DiaryPast.of(book(5, 12, caught), 12));
+        // Free the same evening, or the news is there when it wakes up.
+        assertNull(DiaryPast.of(book(5, 11, caught, "10\t16000\tEVENT\tFREED\tHOUSEMATE\t\"Kel\"\t\"Steve\""), 11));
+        assertNull(DiaryPast.of(book(5, 11, caught, "11\t20\tEVENT\tTAKEN\tHOUSEMATE\t\"Kel\""), 11));
+        assertNull(DiaryPast.of(book(5, 11, caught, "11\t20\tEVENT\tFREED\t-\t{\"with\":[\"Farmer\",\"Kel\"]}"), 11));
+        // Hours later: until then it did not know.
+        assertEquals("0\tPAST\tHELD\t\"Kel\"\t1\tHOUSEMATE", DiaryPast.of(book(5, 11, caught, "11\t4000\tEVENT\tFREED\tHOUSEMATE\t\"Kel\""), 11));
+        // The end of somebody else's.
+        assertEquals("0\tPAST\tHELD\t\"Kel\"\t1\tHOUSEMATE", DiaryPast.of(book(5, 11, caught, "10\t16000\tEVENT\tFREED\tHOUSEMATE\t\"Mia\""), 11));
+        // Somebody who is no friend.
+        assertNull(DiaryPast.of(book(5, 11, "10\t15000\tEVENT\tCAUGHT\t-\t\"Kel\""), 11));
+        // Caught, and gone the next morning: from then on a loss.
+        assertEquals("0\tPAST\tAWAY\t\"Kel\"\t1\tHOUSEMATE", DiaryPast.of(book(5, 12, caught, "11\t20\tEVENT\tTAKEN\tHOUSEMATE\t\"Kel\""), 12));
     }
 
     @Test

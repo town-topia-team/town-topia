@@ -12,14 +12,12 @@ import net.minecraft.world.entity.LivingEntity;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animation.AnimationState;
 import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.constant.DataTickets;
 import software.bernie.geckolib.model.GeoModel;
-import software.bernie.geckolib.model.data.EntityModelData;
 
 /**
  * A merchant's model ({@code geo/entity/<model>.geo.json}, its texture and clips), by his kind: one model for the test
  * figures and the real merchant alike. GeckoLib's own head turning is off: it would replace the head's keyed turn.
- * Here the look at the player is added on top of the clip's head, eased out while he acts (a beat, unpack, pack-up,
+ * Here the look at the player ({@link com.alex.test.entity.merchant.MerchantGaze}) is added on top of the clip's head, eased out while he acts (a beat, unpack, pack-up,
  * a night clip, an answer to a seller: the clip's head wins) and back in after ({@link HeadLook}). The {@code x_}
  * pieces (flat rugs, open lids, item spots, the watch) draw only as {@link MerchantShow} says, every render: models
  * of one geo share their bones.
@@ -70,6 +68,9 @@ public final class MerchantGeoModel<T extends LivingEntity & GeoEntity & Merchan
                     : !MerchantShow.visible(bone.getName(), phase, beat, m.kind(), m.layout()));
         }
 
+        // his eyes shut under a lid coming down, as the villagers' do
+        Eyelids.apply(getAnimationProcessor().getBone(Eyelids.EYES));
+
         boolean acting = beat != null || answering || m.restClip() != null || switch (phase) {
             case UNPACK, PACK_UP, SIGN_UP, SIGN_DOWN -> true;   // the clip's head wins: he looks at his hands, his sign
             default -> false;
@@ -81,9 +82,9 @@ public final class MerchantGeoModel<T extends LivingEntity & GeoEntity & Merchan
         }
         float w = HeadLook.lookWeight(acting, clock.since < 0 ? -1 : m.tickCount - clock.since);
         GeoBone head = getAnimationProcessor().getBone("head");
-        EntityModelData data = state.getData(DataTickets.ENTITY_MODEL_DATA);
-        if (head == null || data == null) return;
-        head.setRotX(head.getRotX() + w * data.headPitch() * Mth.DEG_TO_RAD);
-        head.setRotY(head.getRotY() + w * data.netHeadYaw() * Mth.DEG_TO_RAD);
+        if (head == null) return;
+        float partial = state.getPartialTick();                 // his own soft look, never Minecraft's number (it has no limit)
+        head.setRotX(head.getRotX() + w * clock.gaze.pitch(partial) * Mth.DEG_TO_RAD);
+        head.setRotY(head.getRotY() - w * clock.gaze.yaw(partial) * Mth.DEG_TO_RAD);
     }
 }

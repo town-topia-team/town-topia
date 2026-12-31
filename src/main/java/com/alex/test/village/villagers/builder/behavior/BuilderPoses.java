@@ -48,6 +48,9 @@ final class BuilderPoses {
     /** When his knuckles meet the wall in builder_knock (0.75, 0.95 and 1.35 s), after the 4 ticks it takes to blend in. */
     private static final int[] RAPS = {19, 23, 31};
 
+    /** The clips of a block and a dig are made for this many ticks; quicker or slower hands play them so much faster. */
+    private static final float MADE_FOR = 20f;
+
     /** Poses waiting for the one that plays now. */
     private final Deque<VillagerAnimationState> then = new ArrayDeque<>();
     /** Ticks the pose playing now still needs before anything else may happen. */
@@ -55,6 +58,8 @@ final class BuilderPoses {
     /** The clip of the block or dig being worked on, to notice when something else took it away. */
     @Nullable private VillagerAnimationState working;
     private boolean startedAgain;
+    /** How much faster than they were made his clips of a block play ({@link #pace}). */
+    private float pace = 1f;
     /** Ticks this block needs longer than its clip, for a long throw; and whether it is his tool that he throws. */
     private int extra;
     private boolean toolOut, comingBack;
@@ -119,6 +124,11 @@ final class BuilderPoses {
         float to = BuilderMove.yawTo(dx, dz), now = Mth.approachDegrees(npc.getYRot(), to, TURN);
         npc.setYRot(now);
         npc.setYBodyRot(Mth.approachDegrees(npc.yBodyRot, to, TURN));
+    }
+
+    /** The next block takes him this many ticks: its clip keeps step, and with it the block the client draws in his hands. */
+    void pace(int ticks) {
+        pace = MADE_FOR / ticks;
     }
 
     /** Starts putting {@code wanted} into {@code pos}; false when he has to get down or up first ({@link #busy}). */
@@ -226,7 +236,7 @@ final class BuilderPoses {
         // From the knee he would have to go down again: that is the next look's business, this block goes in as it is.
         startedAgain = true;
         if (working.isBuilderKneeling()) return false;
-        npc.startWorkAnimation(working, FIRST_SPEED);
+        npc.startWorkAnimation(working, FIRST_SPEED * pace);
         return true;
     }
 
@@ -335,7 +345,7 @@ final class BuilderPoses {
         working = pose;
         startedAgain = false;
         toolOut = comingBack = false;
-        npc.startWorkAnimation(pose, speed);
+        npc.startWorkAnimation(pose, speed * pace);
     }
 
     /** Turned to his work, and off the edge of his tile: beside a cell he would otherwise stand in it a little. */

@@ -202,9 +202,11 @@ public final class MerchantShop {
         final java.util.UUID buyer;
         final ExplorerMapSearch search;
         int paid;
+        /** The very emeralds paid, to give back if there is no map. */
+        final List<ItemStack> paidWith;
 
         MapBuy(VisitorEntity merchant, ServerLevel level, int index, Ware ware, MapKind kind, java.util.UUID buyer,
-               ExplorerMapSearch search, int paid) {
+               ExplorerMapSearch search, int paid, List<ItemStack> paidWith) {
             this.merchant = merchant;
             this.level = level;
             this.index = index;
@@ -213,6 +215,7 @@ public final class MerchantShop {
             this.buyer = buyer;
             this.search = search;
             this.paid = paid;
+            this.paidWith = paidWith;
         }
 
         /** The merchant still here, with this same ware on his list. */
@@ -252,9 +255,9 @@ public final class MerchantShop {
                     "He could not draw the map. You keep your emeralds."));
         }
         int paid = player.getAbilities().instabuild ? 0 : w.price;
-        pay(player, w.price);
+        List<ItemStack> paidWith = pay(player, w.price);
         sendInventory(player);
-        SEARCHING.put(key, new MapBuy(merchant, level, index, w, k, player.getUUID(), search, paid));
+        SEARCHING.put(key, new MapBuy(merchant, level, index, w, k, player.getUUID(), search, paid, paidWith));
         var line = com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_drawing",
                 "The merchant takes your emeralds and looks for the place. The map is yours when he finds it.");
         player.sendSystemMessage(line.copy().withStyle(net.minecraft.ChatFormatting.GRAY));
@@ -335,7 +338,7 @@ public final class MerchantShop {
     private static void refund(net.minecraft.server.MinecraftServer server, MapBuy b) {
         int owed = b.paid;
         b.paid = 0;
-        if (owed > 0) MerchantParcels.giveEmeralds(server, b.buyer, owed);
+        if (owed > 0) MerchantParcels.giveBack(server, b.buyer, owed, b.paidWith);
     }
 
     /** A buyer logging off gets the emeralds for a map still searched for back, before the player is saved ({@link #refund}). */
@@ -483,17 +486,19 @@ public final class MerchantShop {
      */
     private static void sendInventory(ServerPlayer player) { player.inventoryMenu.sendAllDataToRemote(); }
 
-    /** Takes {@code price} emeralds from the player (nothing in creative). */
-    private static void pay(ServerPlayer player, int price) {
-        if (player.getAbilities().instabuild) return;
+    /** Takes {@code price} emeralds from the player (nothing in creative); copies of the very ones taken. */
+    private static List<ItemStack> pay(ServerPlayer player, int price) {
+        List<ItemStack> taken = new ArrayList<>();
+        if (player.getAbilities().instabuild) return taken;
         var inv = player.getInventory();
         int owed = price;
         for (int i = 0; i < inv.getContainerSize() && owed > 0; i++) {
             ItemStack s = inv.getItem(i);
             if (!s.is(Items.EMERALD)) continue;
             int take = Math.min(owed, s.getCount());
-            s.shrink(take);
+            taken.add(s.split(take));
             owed -= take;
         }
+        return taken;
     }
 }

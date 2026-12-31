@@ -29,19 +29,28 @@ public record HeldUp(BuildProjects.Project order, WorkReason reason) {
             BuildStatus.Kind kind = order.status.kind();
             if (order.status.atWork() || kind == BuildStatus.Kind.AWAY || kind == BuildStatus.Kind.WAITING) return null;
             WorkReason reason = reason(order.status);
-            if (first == null && reason != WorkReason.NONE) first = new HeldUp(order, reason);
+            // One that goes on by itself is told only when none waits for the player.
+            if (reason != WorkReason.NONE && (first == null || grey(first.reason) && !grey(reason))) first = new HeldUp(order, reason);
         }
         if (first != null) return first;
         return paused == null || open ? null : new HeldUp(paused, WorkReason.BUILD_PAUSED);
     }
 
-    /** What an order's status is to the Builder; NONE when it is nothing a player could help with. */
+    private static boolean grey(WorkReason reason) {
+        return reason.tone() == WorkReason.Tone.DOING;
+    }
+
+    /** What an order's status is to the Builder; NONE when nothing keeps him from it. */
     public static WorkReason reason(BuildStatus status) {
         return switch (status.kind()) {
-            case NEEDS, LATER -> !status.missing().isEmpty() ? WorkReason.BUILD_NEEDS_BLOCKS
-                    : status.ask() != null ? WorkReason.BUILD_IN_THE_WAY : WorkReason.NONE;
+            case NEEDS, LATER, DOWN_LATER -> !status.missing().isEmpty() ? WorkReason.BUILD_NEEDS_BLOCKS
+                    : status.ask() != null ? WorkReason.BUILD_IN_THE_WAY
+                    : status.kind() == BuildStatus.Kind.NEEDS ? WorkReason.NONE : WorkReason.BUILD_LATER;
             case NO_WAY -> WorkReason.WORK_UNREACHABLE;
             case FULL -> WorkReason.STORAGE_FULL;
+            case NO_STORAGE -> WorkReason.BUILD_NO_STORAGE;
+            case FAR -> WorkReason.BUILD_FAR;
+            case UNREADABLE, NO_FILE -> WorkReason.BUILD_NO_FILE;
             case PAUSED -> WorkReason.BUILD_PAUSED;
             default -> WorkReason.NONE;
         };

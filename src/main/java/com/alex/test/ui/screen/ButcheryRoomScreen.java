@@ -2,29 +2,29 @@ package com.alex.test.ui.screen;
 
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
+import com.alex.test.network.ButcheryRoomPayloads;
 import com.alex.test.ui.ButcheryRoomMenu;
 import com.alex.test.ui.ButcheryRoomMenu.Snapshot;
-import com.alex.test.network.ButcheryRoomPayloads;
-import com.alex.test.network.MayorBuildingPayloads;
-import com.alex.test.ui.screen.mayor.MayorStatsScreen;
+import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.building.ButcheryBuilding;
 import com.alex.test.village.building.ButcheryTrouble;
 import com.alex.test.village.villagers.butcher.ButcheryChecks;
 import com.alex.test.village.villagers.butcher.behavior.ButcherActivity;
 import com.alex.test.village.villagers.butcher.lead.LeadDoorways;
-import net.minecraft.ChatFormatting;
+import com.alex.test.village.villagers.core.Profession;
+import com.alex.test.village.villagers.rancher.RanchAnimals;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -35,7 +35,7 @@ import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
@@ -43,199 +43,141 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * One Butchery, looked at: a rotatable cutaway of the room with its chopping blocks and grindstone
- * as they stand, and coloured tiles for where the butcher stands (blue), where the led animal waits
- * (pink) and the first tile inside the door (green). Hovering names each. Look only.
- * The last give-ups (round 2) are crosses where the animal stood, in the room or by the door, and
- * a "Recent trouble" list on the side; hovering either says what helps.
+ * A Butchery (10-24; since 12-29 as {@link WorkRoomScreen} shows a room): coloured tiles for where the butcher stands, where the
+ * led animal waits and where it comes in, and crosses where animals were given up. Its tabs: what happens here, what is worth
+ * mending, and the animals of the pens that come here. A click on a pale tile picks where the butcher stands.
  */
-public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRoomMenu> {
-    private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 176, CARD_H = 40;
-    private static String resetLabel() { return Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"); }
-    private static String mayorLabel() { return Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"); }
-    private static String tryAgainLabel() { return Tr.s("screen.dynamicvillages.butchery.try_again", "Try again now"); }
-    private static String automaticLabel() { return Tr.s("screen.dynamicvillages.butchery.automatic", "Automatic"); }
-
-    /** Village claims round 7b: the note a player below Officer sees instead of the controls. */
-    private String lookOnlyNote() {
-        return Tr.s("screen.dynamicvillages.butchery.claim_look_only", "Look only: %s has not let you change this Butchery.",
-                menu.rights().ownerName());
-    }
-
-    /** Village claims round 7b: a greyed button's tooltip says who may press it. */
-    private void addLookOnlyTip(List<FormattedCharSequence> tip) {
-        if (menu.rights().mayChange()) return;
-        tip.addAll(font.split(Tr.c("screen.dynamicvillages.butchery.claim_locked", "%s has not let you press this.",
-                menu.rights().ownerName()).withStyle(ChatFormatting.RED), TIP_W));
-    }
-
-    /** Tile and key colours. The chopping block's swatch is stripped oak, as it is drawn as itself. */
-    private static final int BUTCHER = 0xFF3AB3DA;
-    private static final int ANIMAL = 0xFFF38BAA;
-    private static final int WAY_IN = 0xFF80C71F;
-    /** Another tile the butcher could stand on: click it to pick it (round 8). */
-    private static final int CAN_STAND = 0xFFA9DDEE;
-    private static final int CHOPPING = 0xFFB8945F;
-    private static final int GRINDSTONE = 0xFF8B8B8B;
-    private static final int NOT_READY = 0xFFC7342B;
-    /** Give-up crosses: the room can help (red), or nothing to fix there (grey). */
-    private static final int TROUBLE = 0xFFE5392B;
-    private static final int TROUBLE_OTHER = 0xFF9A9A9A;
-    /** Tooltip text wraps at this width. */
-    private static final int TIP_W = 200;
-
-    private static final float[] HOVER_TINT = {1f, 0.95f, 0.8f};
-    private static final float[] UNUSABLE_TINT = {1f, 0.5f, 0.45f};
-    private static final float[] UNUSABLE_HOVER_TINT = {1f, 0.68f, 0.6f};
-    /** Stairs or slabs under a tile: an orange frame round it. */
+public final class ButcheryRoomScreen extends WorkRoomScreen<ButcheryRoomMenu> {
+    private static final int TAB_ROOM = 0, TAB_TIPS = 1;
+    private static final int BUTCHER = 0xFF3B73D9, ANIMAL = 0xFFE889B0, WAY_IN = 0xFF6BAF72;
+    /** Another tile the butcher could stand on: a click picks it. */
+    private static final int CAN_STAND = 0xFFA9C4EE;
+    /** Crosses of animals given up: the room can help (red), or nothing to mend there (grey). */
+    private static final int TROUBLE = 0xFFE5392B, TROUBLE_OTHER = 0xFF9A9A9A;
+    /** Stairs or slabs under a tile: a frame round it. */
     private static final int SNAG = 0xFFF9801D;
-    /** Check list markers: fine, needs fixing, a tip. */
-    private static final int CHECK_OK = StorageUi.ACCENT;
-    private static final int CHECK_BAD = NOT_READY;
-    private static final int CHECK_TIP = 0xFFE6B84A;
-    /** Nothing wrong, nothing to do (grey text). */
-    private static final int CHECK_NONE = 0xFF6E6E6E;
-    private static final int TAB_H = 16;
+    private static final int HERD_H = 27;
 
-    /** The way in, as the client's world shows it; UNKNOWN when it is not loaded. */
+    /** The way in, as this game shows it; UNKNOWN when it is not loaded. */
     private enum DoorKind { UNKNOWN, OPENING, SINGLE, DOUBLE, GATE }
 
-    /** One line of the check list; {@code color} 0 is a heading. */
-    private record Check(int color, String text) {}
-
-    private final RoomSchematicView view = new RoomSchematicView(new RoomSchematicView.Styler() {
-        @Override public float[] tint(BlockPos target, boolean hovered) {
-            // A chopping block with no free floor beside it is drawn red (round 4).
-            if (unusableBlocks.contains(target)) return hovered ? UNUSABLE_HOVER_TINT : UNUSABLE_TINT;
-            return hovered ? HOVER_TINT : RoomSchematicView.NO_TINT;
-        }
-        @Override public int boxColor(BlockPos target, int base, boolean hovered) {
-            return hovered ? RoomSchematicView.lighten(base) : base;
-        }
-    });
-
-    private int seenVersion;
-
-    /** A "Recent trouble" row as drawn last frame, for hovering. */
-    private record TroubleRow(int x, int y, int width, int height, ButcheryTrouble trouble) {}
-    private final List<TroubleRow> troubleRows = new ArrayList<>();
-    /** Where "Try again now" was drawn last frame; -1 when it is not shown. */
-    private int tryAgainY = -1;
-    /** Where "Automatic" was drawn last frame (round 8); -1 when it is not shown. */
-    private int automaticY = -1;
-    /** The side panel's tab: the room's notes, the check list (round 4), the pens' animals (round 5). */
-    private static final int TAB_ROOM = 0, TAB_CHECKS = 1, TAB_ANIMALS = 2, TABS = 3;
-    private int tab = TAB_ROOM;
-    /** From the client's world at the last rebuild: stair or slab tiles (room floor and outside the door), the door. */
-    private final Set<BlockPos> snags = new HashSet<>();
-    private final Set<BlockPos> unusableBlocks = new HashSet<>();
+    /** From this game's world at the last look: half steps in the room and outside the door, and the door. */
+    private final Set<BlockPos> snags = new LinkedHashSet<>();
     private DoorKind doorKind = DoorKind.UNKNOWN;
 
-    public ButcheryRoomScreen(ButcheryRoomMenu menu, Inventory inventory, Component title) {
-        super(menu, inventory, title);
-        imageWidth = 600;
-        imageHeight = 350;
-        titleLabelY = -1000;
-        inventoryLabelY = -1000;
-        seenVersion = menu.version();
-        buildRoom();
-    }
+    public ButcheryRoomScreen(ButcheryRoomMenu menu, Inventory inventory, Component title) { super(menu, inventory, title); }
 
-    @Override protected void init() {
-        imageWidth = Math.min(600, width - 16);
-        imageHeight = Math.min(350, height - 16);
-        super.init();
+    private Snapshot room() { return menu.snapshot(); }
+
+    private void send(CustomPacketPayload payload) {
+        PacketDistributor.sendToServer(payload);
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
     }
 
     // =========================================================================
-    // Room model
+    // The room
     // =========================================================================
 
-    private Snapshot room() {
-        return menu.snapshot();
+    @Override Item token() { return ModItems.BUTCHERY.get(); }
+    @Override Item jobToken() { return ModItems.BUTCHER_TOKEN.get(); }
+
+    @Override void drawWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        RoomWalls.butchery(graphics, x, y, width, height, headH);
     }
 
-    private void buildRoom() {
-        view.clear();
+    @Override String placeName() { return Tr.s("screen.dynamicvillages.butchery.key.butcher", "Butcher"); }
+
+    @Override List<Key> keys() {
+        List<Key> keys = new ArrayList<>();
+        if (room().killSpot() != null) keys.add(new Key(BUTCHER, placeName()));
+        if (room().animalSpot() != null) keys.add(new Key(ANIMAL, Tr.s("screen.dynamicvillages.butchery.key.animal", "Animal")));
+        if (room().entry() != null) keys.add(new Key(WAY_IN, Tr.s("screen.dynamicvillages.butchery.key.way_in", "Way in")));
+        if (crosses().containsValue(true)) keys.add(new Key(TROUBLE, Tr.s("screen.dynamicvillages.butchery.key.trouble", "Given up")));
+        if (room().standSpots().size() > 1) keys.add(new Key(CAN_STAND, Tr.s("screen.dynamicvillages.butchery.key.can_stand", "Could stand")));
+        return keys;
+    }
+
+    /** Chopping blocks with no free floor beside them are red: nobody can work there. */
+    @Override Model model() {
         Snapshot room = room();
+        List<Place> places = new ArrayList<>();
+        for (BlockPos block : room.choppingBlocks()) places.add(new Place(block, null));
+        if (room.grindstone() != null) places.add(new Place(room.grindstone(), null));
+        Set<BlockPos> useless = new HashSet<>(room.choppingBlocks());
+        room.checks().usableBlocks().forEach(useless::remove);
+        return new Model(room.floor(), places, useless);
+    }
+
+    @Override Set<BlockPos> used() { return Set.of(); }
+    @Override List<Worker> workers() { return List.of(); }
+
+    /** One colour a tile: the butcher's spot first, then the animal's, then the way in. */
+    @Override Map<BlockPos, Integer> morePads() {
+        Map<BlockPos, Integer> pads = new LinkedHashMap<>();
+        if (room().killSpot() != null) pads.put(room().killSpot(), BUTCHER);
+        if (room().animalSpot() != null) pads.putIfAbsent(room().animalSpot(), ANIMAL);
+        if (room().entry() != null) pads.putIfAbsent(room().entry(), WAY_IN);
+        for (BlockPos tile : room().standSpots()) pads.putIfAbsent(tile, CAN_STAND);
+        return pads;
+    }
+
+    /** The butchers and animals that are in the room now, as this game shows them. */
+    @Override Map<Integer, List<Component>> others() {
+        Map<Integer, List<Component>> here = new LinkedHashMap<>();
+        for (ButcheryChecks.Butcher butcher : room().checks().butchers()) {
+            if (isHere(butcher)) here.put(butcher.entityId(), wordsOf(butcher));
+        }
+        for (Animal animal : animalsHere()) here.put(animal.getId(), List.of(animal.getDisplayName()));
+        return here;
+    }
+
+    private boolean isHere(ButcheryChecks.Butcher butcher) {
         ClientLevel world = Minecraft.getInstance().level;
-        ClientLevel source = world != null && world.isLoaded(menu.doorPos()) ? world : null;
+        return world != null && world.getEntity(butcher.entityId()) != null && inRoom(world.getEntity(butcher.entityId()).blockPosition());
+    }
 
-        Set<BlockPos> objects = new HashSet<>(room.choppingBlocks());
-        if (room.grindstone() != null) objects.add(room.grindstone());
-        List<BlockPos> doors = RoomSchematicView.doorCells(source, menu.doorPos());
-        Set<BlockPos> floor = RoomSchematicView.fillFloor(room.floor(), objects);
-        Set<BlockPos> inside = new HashSet<>(floor);
-        inside.addAll(objects);
-        inside.addAll(doors);
-        view.centerOn(inside);
-        view.addShell(source, floor, inside, doors, menu.doorPos(), "D");
+    private boolean inRoom(BlockPos at) {
+        return room().floor().contains(at) || room().floor().contains(at.above());
+    }
 
-        // Carpets and other flat coverings lie in the cells villagers stand in.
-        if (source != null) {
-            for (BlockPos tile : floor) {
-                if (objects.contains(tile)) continue;
-                BlockState state = source.getBlockState(tile);
-                if (state.isAir() || state.getShape(source, tile).isEmpty()
-                        || state.getShape(source, tile).max(Direction.Axis.Y) > 0.25) continue;
-                view.addDraw(source, tile, 0, null);
-            }
-        }
+    private List<Animal> animalsHere() {
+        ClientLevel world = Minecraft.getInstance().level;
+        if (world == null || room().floor().isEmpty()) return List.of();
+        AABB all = null;
+        for (BlockPos tile : room().floor()) all = all == null ? new AABB(tile) : all.minmax(new AABB(tile));
+        return world.getEntitiesOfClass(Animal.class, all.inflate(0.5), animal -> animal.isAlive() && inRoom(animal.blockPosition()));
+    }
 
-        for (BlockPos block : objects) {
-            if (source != null && view.addDraw(source, block, 0, block)) {
-                view.addBlockBox(block, 0, 1, block, null);
-            } else {
-                boolean chopping = room.choppingBlocks().contains(block);
-                view.addBox(block.getX() + 0.1, block.getY(), block.getZ() + 0.1, block.getX() + 0.9,
-                        block.getY() + 0.8, block.getZ() + 0.9, chopping ? CHOPPING : GRINDSTONE, block,
-                        null, 0, true);
-            }
-        }
-
-        // One pad a tile: the butcher's spot first, then the animal's, then the way in.
-        Set<BlockPos> padded = new HashSet<>();
-        addPad(source, room.killSpot(), BUTCHER, padded);
-        addPad(source, room.animalSpot(), ANIMAL, padded);
-        addPad(source, room.entry(), WAY_IN, padded);
-        // Round 8: every other tile the butcher could stand on, to click.
-        for (BlockPos tile : room.standSpots()) addPad(source, tile, CAN_STAND, padded);
-
-        // A cross where an animal was given up, in the room or by the door: red when the room
-        // or the way in can help, grey when not (danger came first, a player's pet).
+    /** Where an animal was given up, in the room or by the door, and whether the room or the way in can help. */
+    private Map<BlockPos, Boolean> crosses() {
         Map<BlockPos, Boolean> crosses = new LinkedHashMap<>();
-        for (ButcheryTrouble trouble : room.troubles()) {
-            if (trouble.place() == ButcheryTrouble.Place.WAY) continue;
-            crosses.merge(trouble.where(), trouble.kind().roomTrouble(), Boolean::logicalOr);
+        for (ButcheryTrouble trouble : room().troubles()) {
+            if (trouble.place() != ButcheryTrouble.Place.WAY) crosses.merge(trouble.where(), trouble.kind().roomTrouble(), Boolean::logicalOr);
         }
-        crosses.forEach((tile, red) -> addCross(source, tile, red ? TROUBLE : TROUBLE_OTHER));
+        return crosses;
+    }
 
-        // Round 4: what the client's world shows of the check list.
-        unusableBlocks.clear();
-        unusableBlocks.addAll(room.choppingBlocks());
-        unusableBlocks.removeAll(room.checks().usableBlocks());
+    @Override void addMarks(RoomSchematicView view, @Nullable ClientLevel world) {
         snags.clear();
         doorKind = DoorKind.UNKNOWN;
-        if (source != null) {
-            for (BlockPos tile : room.floor()) {
-                if (isSnag(source, tile)) snags.add(tile);
-            }
-            for (BlockPos tile : room.checks().outside()) {
-                if (source.isLoaded(tile) && isSnag(source, tile)) snags.add(tile);
-            }
-            BlockState door = source.getBlockState(menu.doorPos());
+        if (world != null) {
+            for (BlockPos tile : room().floor()) if (isSnag(world, tile)) snags.add(tile);
+            for (BlockPos tile : room().checks().outside()) if (world.isLoaded(tile) && isSnag(world, tile)) snags.add(tile);
+            BlockState door = world.getBlockState(menu.doorPos());
             doorKind = door.getBlock() instanceof FenceGateBlock ? DoorKind.GATE
-                    : doors.size() > 1 ? DoorKind.DOUBLE
-                    : door.getBlock() instanceof DoorBlock ? DoorKind.SINGLE
-                    : DoorKind.OPENING;
+                    : RoomSchematicView.doorCells(world, menu.doorPos()).size() > 1 ? DoorKind.DOUBLE
+                    : door.getBlock() instanceof DoorBlock ? DoorKind.SINGLE : DoorKind.OPENING;
         }
-        for (BlockPos tile : snags) addFrame(source, tile, SNAG);
-        view.finish();
+        crosses().forEach((tile, red) -> {
+            if (shown(tile)) addCross(view, world, tile, red ? TROUBLE : TROUBLE_OTHER);
+        });
+        for (BlockPos tile : snags) if (shown(tile)) addFrame(view, world, tile);
     }
 
     /** A stair or a bottom slab in the tile or under it: led animals snag on half steps. */
@@ -249,385 +191,438 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
     }
 
     /** A thin frame round the edge of a tile, outside any pad on it. */
-    private void addFrame(@Nullable ClientLevel world, BlockPos tile, int color) {
+    private static void addFrame(RoomSchematicView view, @Nullable ClientLevel world, BlockPos tile) {
         double top = standTop(world, tile) + 0.01, y1 = top + 0.05;
         double x = tile.getX(), z = tile.getZ(), w = 0.07;
-        view.addBox(x, top, z, x + 1, y1, z + w, color, tile, null, 0, true);
-        view.addBox(x, top, z + 1 - w, x + 1, y1, z + 1, color, tile, null, 0, true);
-        view.addBox(x, top, z + w, x + w, y1, z + 1 - w, color, tile, null, 0, true);
-        view.addBox(x + 1 - w, top, z + w, x + 1, y1, z + 1 - w, color, tile, null, 0, true);
+        view.addBox(x, top, z, x + 1, y1, z + w, SNAG, tile, null, 0, true);
+        view.addBox(x, top, z + 1 - w, x + 1, y1, z + 1, SNAG, tile, null, 0, true);
+        view.addBox(x, top, z + w, x + w, y1, z + 1 - w, SNAG, tile, null, 0, true);
+        view.addBox(x + 1 - w, top, z + w, x + 1, y1, z + 1 - w, SNAG, tile, null, 0, true);
     }
 
-    /** A pixel cross just above any pad on what a body stands on in {@code tile}. */
-    private void addCross(@Nullable ClientLevel world, BlockPos tile, int color) {
+    /** A pixel cross just above any pad: five squares down each diagonal, the middle one shared. */
+    private static void addCross(RoomSchematicView view, @Nullable ClientLevel world, BlockPos tile, int color) {
         double top = standTop(world, tile) + 0.08;
-        // Five squares down each diagonal, the middle one shared.
         for (int i = 0; i < 5; i++) {
             double a = 0.1 + i * 0.16, b = 0.1 + (4 - i) * 0.16;
-            view.addBox(tile.getX() + a, top, tile.getZ() + a, tile.getX() + a + 0.16, top + 0.05,
-                    tile.getZ() + a + 0.16, color, tile, null, 0, true);
+            view.addBox(tile.getX() + a, top, tile.getZ() + a, tile.getX() + a + 0.16, top + 0.05, tile.getZ() + a + 0.16, color, tile, null, 0, true);
             if (i == 2) continue;
-            view.addBox(tile.getX() + a, top, tile.getZ() + b, tile.getX() + a + 0.16, top + 0.05,
-                    tile.getZ() + b + 0.16, color, tile, null, 0, true);
+            view.addBox(tile.getX() + a, top, tile.getZ() + b, tile.getX() + a + 0.16, top + 0.05, tile.getZ() + b + 0.16, color, tile, null, 0, true);
         }
     }
 
-    /** A thin coloured pad on what a body stands on in {@code tile}; hovering it names the tile. */
-    private void addPad(@Nullable ClientLevel world, @Nullable BlockPos tile, int color, Set<BlockPos> padded) {
-        if (tile == null || !padded.add(tile)) return;
-        double top = standTop(world, tile);
-        view.addBox(tile.getX() + 0.08, top + 0.01, tile.getZ() + 0.08, tile.getX() + 0.92, top + 0.07,
-                tile.getZ() + 0.92, color, tile, null, 0, true);
-    }
-
-    /**
-     * The top of what a body stands on in {@code tile}: a carpet in the tile itself, else the block
-     * under it (a bottom slab is half a block lower than the tile). The flat slab drawn when the
-     * world is not loaded tops out just under the tile.
-     */
-    private static double standTop(@Nullable ClientLevel world, BlockPos tile) {
-        if (world == null) return tile.getY() - 0.03;
-        VoxelShape here = world.getBlockState(tile).getCollisionShape(world, tile);
-        if (!here.isEmpty() && here.max(Direction.Axis.Y) <= 0.25) return tile.getY() + here.max(Direction.Axis.Y);
-        BlockPos below = tile.below();
-        VoxelShape floor = world.getBlockState(below).getCollisionShape(world, below);
-        return floor.isEmpty() ? tile.getY() : below.getY() + Math.min(1.0, floor.max(Direction.Axis.Y));
+    /** A tile the butcher can stand on becomes its spot. */
+    @Override void clicked(@Nullable BlockPos at, boolean shift) {
+        // Somebody in the way: the tile under their feet is meant.
+        BlockPos target = at == null ? null : tileUnder(at);
+        if (target != null && room().valid() && room().standSpots().contains(target) && !target.equals(room().chosen()) && menu.rights().mayChange()) {
+            send(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), target));
+        }
     }
 
     // =========================================================================
-    // Layout
+    // Hover texts of the room
     // =========================================================================
 
-    private int viewLeft() { return leftPos + PAD + 1; }
-    private int viewTop() { return topPos + HEADER_H + 1; }
-    private int viewRight() { return sideLeft() - 7; }
-    private int viewBottom() { return topPos + imageHeight - PAD - FOOTER_H - 1; }
-    private int sideLeft() { return leftPos + imageWidth - PAD - SIDE_W; }
-    private int sideTop() { return topPos + HEADER_H; }
-    private int sideBottom() { return topPos + imageHeight - PAD; }
-    private int contentX() { return sideLeft() + 6; }
-    private int contentWidth() { return SIDE_W - 12; }
-    private int resetWidth() { return 26 + font.width(resetLabel()); }
-    private int resetX() { return leftPos + imageWidth - PAD - resetWidth(); }
-    /** Round 7: opened from the Mayor's Buildings page, so Back to Mayor shows left of Reset view. */
-    private boolean fromMayor() { return menu.mayorId() >= 0; }
-    private int mayorWidth() { return 26 + font.width(mayorLabel()); }
-    private int mayorX() { return resetX() - 6 - mayorWidth(); }
-    private int headerY() { return topPos + 4; }
-    private int tabY() { return sideTop() + 6 + CARD_H + 8; }
-    private int tabWidth() { return (contentWidth() - 2 * (TABS - 1)) / TABS; }
-    private int tabX(int tab) { return contentX() + tab * (tabWidth() + 2); }
-
-    private static boolean inside(double mouseX, double mouseY, int x, int y, int width, int height) {
-        return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+    @Override List<Component> doorWords() {
+        return List.of(Tr.c("screen.dynamicvillages.room.door", "Door"),
+                Tr.c("screen.dynamicvillages.butchery.tip.door", "Animals are led in through here").withColor(StorageUi.MUTED));
     }
 
-    // =========================================================================
-    // Rendering
-    // =========================================================================
-
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int x = leftPos, y = topPos;
-        graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
-        graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
-        graphics.renderFakeItem(new ItemStack(ModItems.BUTCHERY.get()), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
-        headerButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(),
-                inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20));
-        if (fromMayor()) {
-            headerButton(graphics, mayorX(), mayorWidth(), Items.WRITABLE_BOOK, mayorLabel(),
-                    inside(mouseX, mouseY, mayorX(), headerY(), mayorWidth(), 20));
-        }
-
-        view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        view.render(graphics, font);
-        renderKey(graphics);
-
-        graphics.fill(sideLeft(), sideTop(), sideLeft() + SIDE_W, sideBottom(), StorageUi.PANEL_DARK);
-        renderSidePanel(graphics, mouseX, mouseY);
-    }
-
-    /** The colour key under the view, with the camera controls when there is room. */
-    private void renderKey(GuiGraphics graphics) {
-        int x = viewLeft(), y = viewBottom() + 5;
-        x = keyEntry(graphics, x, y, BUTCHER, Tr.s("screen.dynamicvillages.butchery.key.butcher", "Butcher stands"));
-        x = keyEntry(graphics, x, y, ANIMAL, Tr.s("screen.dynamicvillages.butchery.key.animal", "Animal waits"));
-        x = keyEntry(graphics, x, y, WAY_IN, Tr.s("screen.dynamicvillages.butchery.key.way_in", "Way in"));
-        x = keyEntry(graphics, x, y, CHOPPING, Tr.s("screen.dynamicvillages.butchery.key.chopping", "Chopping block"));
-        if (room().standSpots().size() > 1) {
-            x = keyEntry(graphics, x, y, CAN_STAND, Tr.s("screen.dynamicvillages.butchery.key.can_stand", "Could stand"));
-        }
-        if (room().troubles().stream().anyMatch(t -> t.place() != ButcheryTrouble.Place.WAY)) {
-            x = keyEntry(graphics, x, y, TROUBLE, Tr.s("screen.dynamicvillages.butchery.key.trouble", "Given up"));
-        }
-        String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate • Right-drag: pan • Scroll: zoom");
-        if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
-        }
-    }
-
-    private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
-        graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
-        return x + 11 + font.width(label) + 10;
-    }
-
-    /** Header controls: bordered, icon and label centred. */
-    private void headerButton(GuiGraphics graphics, int x, int width, @Nullable Item icon, String label, boolean hover) {
-        button(graphics, x, headerY(), width, icon, label, hover);
-    }
-
-    /** A 20 px button: bordered, icon and label centred. */
-    private void button(GuiGraphics graphics, int x, int y, int width, @Nullable Item icon, String label, boolean hover) {
-        button(graphics, x, y, width, icon, label, hover, true);
-    }
-
-    /** Village claims round 7b: a greyed button (no hover, muted label) when {@code enabled} is false. */
-    private void button(GuiGraphics graphics, int x, int y, int width, @Nullable Item icon, String label, boolean hover,
-                        boolean enabled) {
-        hover = hover && enabled;
-        graphics.fill(x, y, x + width, y + 20, hover ? StorageUi.BUTTON_HOVER_BORDER : StorageUi.PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + width - 1, y + 19, hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
-        int iconWidth = icon == null ? 0 : 20;
-        int content = x + (width - iconWidth - font.width(label)) / 2;
-        if (icon != null) graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + iconWidth, y + 6, enabled ? StorageUi.TEXT : StorageUi.MUTED, false);
-    }
-
-    private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
+    @Override void describe(@Nullable ClientLevel world) {
         Snapshot room = room();
-        troubleRows.clear();
-        int x = contentX(), width = contentWidth(), y = sideTop() + 6;
-        boolean paused = room.valid() && room.paused();
-        String detail = !room.valid() ? Tr.s("screen.dynamicvillages.room.unavailable", "Room unavailable now")
-                : paused ? Tr.s("screen.dynamicvillages.butchery.paused", "Paused until tomorrow")
+        Set<BlockPos> tiles = new LinkedHashSet<>(morePads().keySet());
+        tiles.addAll(room.choppingBlocks());
+        if (room.grindstone() != null) tiles.add(room.grindstone());
+        tiles.addAll(snags);
+        tiles.addAll(crosses().keySet());
+        // The door's own words come with describeShared.
+        for (BlockPos tile : tiles) if (!tile.equals(menu.doorPos())) tip(tile, usesOf(world, tile));
+        describeShared(Map.of(), List.of());
+        for (BlockPos tile : tiles) tip(tile, marksOf(tile));
+    }
+
+    /** What the tile or block is for. */
+    private List<Component> usesOf(@Nullable ClientLevel world, BlockPos at) {
+        Snapshot room = room();
+        List<Component> lines = new ArrayList<>();
+        if (at.equals(room.killSpot())) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.butcher", "Butcher's spot"));
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.butcher.desc", "The butcher stands here to strike").withColor(StorageUi.MUTED));
+        } else if (at.equals(room.animalSpot())) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.animal", "Animal's spot"));
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.animal.desc", "The led animal waits here, beside the butcher").withColor(StorageUi.MUTED));
+            if (at.equals(room.entry())) lines.add(Tr.c("screen.dynamicvillages.butchery.tip.animal.doorway", "It is the first tile inside the door").withColor(StorageUi.GOLD));
+        } else if (at.equals(room.entry())) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.way_in", "Way in"));
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.way_in.desc", "The first tile inside the door").withColor(StorageUi.MUTED));
+        } else if (room.choppingBlocks().contains(at)) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.chopping", "Chopping block"));
+            for (Component name : named(world, at, null)) lines.add(name.copy().withColor(StorageUi.MUTED));
+            lines.add(room.checks().usableBlocks().contains(at)
+                    ? Tr.c("screen.dynamicvillages.butchery.tip.chopping.desc", "The butcher strikes on it").withColor(StorageUi.MUTED)
+                    : Tr.c("screen.dynamicvillages.butchery.tip.chopping.unused", "No free floor beside it, so it is not used").withColor(StorageUi.DENIED));
+        } else if (at.equals(room.grindstone())) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.grindstone", "Grindstone"));
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.grindstone.desc", "The butcher sharpens its sword here").withColor(StorageUi.MUTED));
+        } else if (room.standSpots().contains(at)) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.can_stand", "Another place to stand"));
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.can_stand.desc", "Beside a chopping block, with room for the animal").withColor(StorageUi.MUTED));
+        } else if (!room.floor().contains(at)) {
+            // A mark outside the room: the lines below say what it is.
+            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.outside", "Just outside the room"));
+        }
+        return lines;
+    }
+
+    /** What is the matter there, and what a click does. */
+    private List<Component> marksOf(BlockPos at) {
+        Snapshot room = room();
+        List<Component> lines = new ArrayList<>();
+        if (snags.contains(at)) lines.add(Tr.c("screen.dynamicvillages.butchery.tip.snag", "Stairs or a slab here: animals on a lead can snag on it").withColor(StorageUi.GOLD));
+        if (at.equals(room.chosen())) lines.add(Tr.c("screen.dynamicvillages.butchery.tip.picked", "You picked this spot").withColor(StorageUi.ACCENT));
+        else if (room.valid() && room.standSpots().contains(at)) {
+            lines.add(menu.rights().mayChange() ? Tr.c("screen.dynamicvillages.butchery.tip.click_stand", "Click: the butcher stands here from now on").withColor(StorageUi.ACCENT) : lockedLine());
+        }
+        List<ButcheryTrouble> here = room.troubles().stream()
+                .filter(trouble -> trouble.place() != ButcheryTrouble.Place.WAY && trouble.where().equals(at)).toList();
+        for (ButcheryTrouble trouble : here) {
+            lines.add(Tr.c("screen.dynamicvillages.butchery.trouble.title_age", "%s, %s", title(trouble), age(trouble))
+                    .withColor(trouble.kind().roomTrouble() ? StorageUi.DENIED : StorageUi.TEXT));
+        }
+        Set<ButcheryTrouble.Kind> told = EnumSet.noneOf(ButcheryTrouble.Kind.class);
+        for (ButcheryTrouble trouble : here) if (told.add(trouble.kind())) lines.addAll(wrapped(fix(trouble), StorageUi.GOLD));
+        return lines;
+    }
+
+    /** Village claims: a player who may only look is told whose say it is. */
+    private Component lockedLine() {
+        return Tr.c("screen.dynamicvillages.butchery.claim_locked", "%s has not let you press this.", menu.rights().ownerName()).withColor(StorageUi.DENIED);
+    }
+
+    /** What a button does, and who may press it. */
+    private List<Component> buttonWords(String words) {
+        List<Component> lines = wrapped(words, StorageUi.TEXT);
+        if (!menu.rights().mayChange()) lines.add(lockedLine());
+        return lines;
+    }
+
+    // =========================================================================
+    // Tips: what keeps animals from getting here, and what would be easier for them
+    // =========================================================================
+
+    @Override List<Tip> tips() {
+        Snapshot room = room();
+        ButcheryChecks.Checks server = room.checks();
+        List<Tip> tips = new ArrayList<>();
+        if (!room.valid()) {
+            tips.add(new Tip(true, Items.OAK_DOOR, Tr.s("screen.dynamicvillages.butchery.tips.room", "The room is not closed"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.room.how", "Check the walls, the roof and the door next to the token."), List.of()));
+            return tips;
+        }
+        if (room.choppingBlocks().isEmpty()) {
+            tips.add(new Tip(true, Items.STRIPPED_OAK_LOG, Tr.s("screen.dynamicvillages.butchery.tips.no_block", "No chopping block"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.no_block.how", "Put a stripped log or stripped wood inside the room. The butcher strikes on it."), List.of()));
+        } else if (server.usableBlocks().isEmpty()) {
+            tips.add(new Tip(true, Items.STRIPPED_OAK_LOG, Tr.s("screen.dynamicvillages.butchery.tips.no_floor", "No room beside the chopping block"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.no_floor.how", "Keep one tile beside it free for the butcher, and one more next to that for the animal."), room.choppingBlocks()));
+        }
+        int most = (int) ButcherActivity.MAX_BUTCHERY_DIST;
+        if (server.ranch() == ButcheryChecks.RanchLink.NONE) {
+            tips.add(new Tip(true, ModItems.RANCH.get(), Tr.s("screen.dynamicvillages.butchery.tips.no_ranch", "No Ranch in the village"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.no_ranch.how", "The butcher takes its animals from a Ranch. If the Mayor sells none yet, invite Nessa on the Village Board."), List.of()));
+        } else if (server.ranch() == ButcheryChecks.RanchLink.TOO_FAR) {
+            tips.add(new Tip(true, ModItems.RANCH.get(), Tr.s("screen.dynamicvillages.butchery.tips.ranch_far", "The Ranch is too far away"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.ranch_far.how", "Its gate is %1$s blocks from here. %2$s is the most a butcher walks.", server.distance(), most), List.of()));
+        }
+        if (server.path() == ButcheryChecks.Path.NONE) {
+            tips.add(new Tip(true, Items.OAK_FENCE_GATE, Tr.s("screen.dynamicvillages.butchery.tips.no_path", "No way here from the Ranch"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.no_path.how", "Look for closed iron doors, fences or high steps between its gate and the butcher's tile."), List.of()));
+        }
+        for (ButcheryChecks.Butcher butcher : server.butchers()) {
+            if (!butcher.workOn() || butcher.status() == WorkReason.NONE) continue;
+            tips.add(new Tip(true, jobToken(), Tr.s("screen.dynamicvillages.butchery.check.butcher_status", "%s: %s", butcher.name(), WorkReasonText.title(butcher.status(), Profession.BUTCHER)),
+                    said(WorkReasonText.fix(butcher.status(), Profession.BUTCHER)), List.of()));
+        }
+        // From here on nothing is wrong, only easier.
+        if (server.butchers().isEmpty()) {
+            tips.add(new Tip(false, jobToken(), Tr.s("screen.dynamicvillages.butchery.tips.no_butcher", "No butcher nearby"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.no_butcher.how", "Give a villager the Butcher job. Butchers far away are not listed."), List.of()));
+        }
+        for (ButcheryChecks.Butcher butcher : server.butchers()) {
+            if (!butcher.workOn()) {
+                tips.add(new Tip(false, Items.COMPARATOR, Tr.s("screen.dynamicvillages.butchery.tips.work_off", "%s does not work", butcher.name()),
+                        Tr.s("screen.dynamicvillages.butchery.tips.work_off.how", "Work is switched off on the villager's Settings page."), List.of()));
+            }
+        }
+        if (server.ranch() == ButcheryChecks.RanchLink.OTHER_NEARER && room.ready()) {
+            tips.add(new Tip(false, ModItems.RANCH.get(), Tr.s("screen.dynamicvillages.butchery.tips.other_nearer", "Not used now"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.other_nearer.how", "Another Butchery is nearer the Ranch, so its animals go there."), List.of()));
+        }
+        int idle = room.choppingBlocks().size() - server.usableBlocks().size();
+        if (idle > 0 && !server.usableBlocks().isEmpty()) {
+            tips.add(new Tip(false, Items.STRIPPED_OAK_LOG, Tr.s("screen.dynamicvillages.butchery.tips.unused", "Chopping blocks not in use: %s", idle),
+                    Tr.s("screen.dynamicvillages.butchery.tips.unused.how", "They are red in the room: there is no free floor beside them."),
+                    room.choppingBlocks().stream().filter(block -> !server.usableBlocks().contains(block)).toList()));
+        }
+        if (room.animalSpot() != null && room.animalSpot().equals(room.entry())) {
+            tips.add(new Tip(false, Items.OAK_DOOR, Tr.s("screen.dynamicvillages.butchery.tips.doorway", "The animal waits in the doorway"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.doorway.how", "The door stays open while it is there. A free tile further in works better."), List.of(room.animalSpot())));
+        }
+        if (doorKind == DoorKind.SINGLE) {
+            tips.add(new Tip(false, Items.OAK_DOOR, Tr.s("screen.dynamicvillages.butchery.tips.single_door", "Only a single door"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.single_door.how", "Animals squeeze through slowly. A double door or a fence gate is easier."), List.of(menu.doorPos())));
+        }
+        if (!snags.isEmpty()) {
+            tips.add(new Tip(false, Items.OAK_STAIRS, Tr.s("screen.dynamicvillages.butchery.tips.snags", "Stairs or slabs on the way: %s", snags.size()),
+                    Tr.s("screen.dynamicvillages.butchery.tips.snags.how", "Animals on a lead can snag on half steps. They have an orange frame."), List.copyOf(snags)));
+        }
+        if (room.grindstone() == null) {
+            tips.add(new Tip(false, Items.GRINDSTONE, Tr.s("screen.dynamicvillages.butchery.tips.grindstone", "No grindstone"),
+                    Tr.s("screen.dynamicvillages.butchery.tips.grindstone.how", "With one in the room, the butcher sharpens its sword once a day."), List.of()));
+        }
+        return tips;
+    }
+
+    private static String said(List<Component> lines) {
+        return String.join(" ", lines.stream().map(Component::getString).toList());
+    }
+
+    /** What is as it should be, one short line each. */
+    private List<String> fine() {
+        Snapshot room = room();
+        ButcheryChecks.Checks server = room.checks();
+        List<String> fine = new ArrayList<>();
+        if (!server.usableBlocks().isEmpty()) fine.add(Tr.s("screen.dynamicvillages.butchery.fine.block", "Chopping block with room"));
+        if (server.ranch() == ButcheryChecks.RanchLink.USED) {
+            fine.add(server.ranchesUsing() > 1 ? Tr.s("screen.dynamicvillages.butchery.fine.ranches", "%1$s Ranches, nearest %2$s blocks", server.ranchesUsing(), server.distance())
+                    : Tr.s("screen.dynamicvillages.butchery.fine.ranch", "Ranch %s blocks away", server.distance()));
+        } else if (server.ranch() == ButcheryChecks.RanchLink.OTHER_NEARER && !room.ready()) {
+            fine.add(Tr.s("screen.dynamicvillages.butchery.fine.ranch", "Ranch %s blocks away", server.distance()));
+        }
+        if (server.path() == ButcheryChecks.Path.OK) fine.add(Tr.s("screen.dynamicvillages.butchery.fine.path", "The way from the Ranch is open"));
+        if (doorKind == DoorKind.DOUBLE) fine.add(Tr.s("screen.dynamicvillages.butchery.fine.double_door", "Double door"));
+        if (doorKind == DoorKind.GATE) fine.add(Tr.s("screen.dynamicvillages.butchery.fine.gate", "Fence gate"));
+        if (doorKind != DoorKind.UNKNOWN && snags.isEmpty()) fine.add(Tr.s("screen.dynamicvillages.butchery.fine.flat", "Flat floor inside and outside"));
+        for (ButcheryChecks.Butcher butcher : server.butchers()) {
+            if (butcher.workOn() && butcher.status() == WorkReason.NONE) fine.add(Tr.s("screen.dynamicvillages.butchery.check.butcher_ok", "%s: ready to work", butcher.name()));
+        }
+        return fine;
+    }
+
+    // =========================================================================
+    // The panel
+    // =========================================================================
+
+    @Override List<Tab> tabs(List<Tip> tips) {
+        return List.of(new Tab(Items.STRIPPED_OAK_LOG, Tr.s("screen.dynamicvillages.butchery.tab.room", "Room"), null),
+                new Tab(Items.BELL, Tr.s("screen.dynamicvillages.tavern.tab.tips", "Tips"), tips.isEmpty() ? null : tips.size() + ""),
+                new Tab(Items.LEAD, Tr.s("screen.dynamicvillages.butchery.tab.animals", "Animals"), null));
+    }
+
+    private boolean paused() { return room().valid() && room().paused(); }
+
+    @Override void renderStatus(GuiGraphics graphics, int x, int y, int width) {
+        Snapshot room = room();
+        String status = !room.valid() ? Tr.s("screen.dynamicvillages.butchery.tips.room", "The room is not closed")
+                : paused() ? Tr.s("screen.dynamicvillages.butchery.paused", "Paused until tomorrow")
                 : room.ready() ? Tr.s("screen.dynamicvillages.butchery.ready", "Ready for the butcher")
                 : room.choppingBlocks().isEmpty() ? Tr.s("screen.dynamicvillages.butchery.needs_log", "Needs a stripped log")
                 : Tr.s("screen.dynamicvillages.butchery.needs_floor", "Needs open floor beside it");
+        List<Animal> animals = animalsHere();
         int blocks = room.choppingBlocks().size();
+        String now = animals.isEmpty() ? Tr.s("screen.dynamicvillages.butchery.card.none", "No animal here now")
+                : animals.size() == 1 ? Tr.s("screen.dynamicvillages.butchery.card.one", "%s is here now", animals.getFirst().getDisplayName().getString())
+                : Tr.s("screen.dynamicvillages.butchery.card.some", "%s animals here now", animals.size());
         String extra = blocks == 0 ? Tr.s("screen.dynamicvillages.butchery.no_blocks", "No chopping block")
                 : blocks == 1 ? Tr.s("screen.dynamicvillages.butchery.one_block", "1 chopping block")
                 : Tr.s("screen.dynamicvillages.butchery.blocks", "%s chopping blocks", blocks);
-        StorageUi.row(graphics, x, y, width, CARD_H, false, false);
-        graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, room.ready() && !paused ? StorageUi.ACCENT : NOT_READY);
-        graphics.renderFakeItem(new ItemStack(Items.IRON_SWORD), x + 8, y + 12);
-        graphics.drawString(font, trim(title.getString(), width - 36), x + 30, y + 6, StorageUi.TEXT, false);
-        graphics.drawString(font, trim(detail, width - 36), x + 30, y + 17,
-                room.ready() && !paused ? StorageUi.MUTED : StorageUi.DENIED, false);
-        graphics.drawString(font, trim(extra, width - 36), x + 30, y + 28, StorageUi.MUTED, false);
+        tokenCard(graphics, status, room.ready() && !paused() ? StorageUi.TEXT : StorageUi.DENIED, now, animals.isEmpty() ? StorageUi.MUTED : StorageUi.ACCENT, extra, Tr.lines("screen.dynamicvillages.butchery.card.tip",
+                "The butcher leads an animal in through the door.\nIt waits on the pink tile, and the butcher\nstrikes from the blue one beside the chopping block."), x, y, width);
+    }
 
-        y += CARD_H + 8;
-        tryAgainY = -1;
-        automaticY = -1;
-        if (room.valid()) {
-            List<Check> checks = checks(room);
-            long problems = checks.stream().filter(check -> check.color() == CHECK_BAD).count();
-            String checksLabel = problems > 0
-                    ? Tr.s("screen.dynamicvillages.butchery.tab.checks_count", "Checks (%s)", problems)
-                    : Tr.s("screen.dynamicvillages.butchery.tab.checks", "Checks");
-            String[] labels = {Tr.s("screen.dynamicvillages.butchery.tab.room", "Room"), checksLabel,
-                    Tr.s("screen.dynamicvillages.butchery.tab.animals", "Animals")};
-            for (int i = 0; i < TABS; i++) {
-                StorageUi.segment(graphics, font, tabX(i), tabY(), tabWidth(), TAB_H, trim(labels[i], tabWidth() - 4),
-                        tab == i, tab != i && inside(mouseX, mouseY, tabX(i), tabY(), tabWidth(), TAB_H));
-            }
-            y = tabY() + TAB_H + 6;
-            if (tab == TAB_CHECKS) {
-                renderChecks(graphics, checks, x, y, width);
-                return;
-            }
-            if (tab == TAB_ANIMALS) {
-                renderChecks(graphics, animals(room), x, y, width);
-                return;
-            }
-        }
-        if (paused) {
+    @Override int renderPage(GuiGraphics graphics, int tab, List<Tip> tips, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
+        return switch (tab) {
+            case TAB_ROOM -> renderRoom(graphics, x, y + 1, width, mouseX, mouseY, hoverY);
+            case TAB_TIPS -> renderChecks(graphics, tips, x, y, width);
+            default -> renderAnimals(graphics, x, y, width, mouseX, hoverY);
+        };
+    }
+
+    /** What was given up lately, what the butchers did today, where they stand and what the room has. */
+    private int renderRoom(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
+        Snapshot room = room();
+        if (paused()) {
             y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.paused", "%s animals were given up here within %s minutes, so the butcher brings no more until tomorrow morning. Fix what the crosses show, then try again.",
-                    ButcheryBuilding.PAUSE_GIVE_UPS, ButcheryBuilding.PAUSE_WINDOW_TICKS / 1200), x, y, width, StorageUi.TEXT);
-            if (y + 4 + 20 <= sideBottom() - 4) {
-                tryAgainY = y + 4;
-                button(graphics, x, tryAgainY, width, Items.LEAD, tryAgainLabel(),
-                        inside(mouseX, mouseY, x, tryAgainY, width, 20), menu.rights().mayChange());
-                y = tryAgainY + 20;
-            }
-            y += 8;
+                    ButcheryBuilding.PAUSE_GIVE_UPS, ButcheryBuilding.PAUSE_WINDOW_TICKS / 1200), x + 2, y, width - 4, StorageUi.TEXT);
+            bigButton(graphics, new ItemStack(Items.LEAD), Tr.s("screen.dynamicvillages.butchery.try_again", "Try again now"), menu.rights().mayChange(), x, y + 3, width, mouseX, hoverY,
+                    () -> send(new ButcheryRoomPayloads.TryAgain(menu.frameId())),
+                    buttonWords(Tr.s("screen.dynamicvillages.butchery.try_again.desc", "The butcher takes animals here again right away. Fix the room first, or they may get stuck again.")));
+            y += BIG_BUTTON_H + 10;
         }
-        // First, so a short window cuts the notes, not these.
-        if (!room.troubles().isEmpty()) y = renderTroubles(graphics, room, x, y, width, mouseX, mouseY) + 6;
+        if (!room.troubles().isEmpty()) y = renderTroubles(graphics, x, y, width) + 5;
         if (!room.valid()) {
-            drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.unavailable", "The room is not recognised right now. Check its door and walls, then right-click the token again."),
-                    x, y, width, StorageUi.MUTED);
-            return;
+            return drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.unavailable", "The room is not recognised right now. Check its door and walls, then right-click the token again."),
+                    x + 2, y, width - 4, StorageUi.MUTED);
         }
-        if (!room.checks().butchers().isEmpty()) y = renderToday(graphics, room, x, y, width) + 6;
-        y = renderChoice(graphics, room, x, y, width, mouseX, mouseY);
-        if (!room.ready()) {
-            y = drawNote(graphics, room.choppingBlocks().isEmpty()
-                    ? Tr.s("screen.dynamicvillages.butchery.note.no_log", "The butcher strikes on a chopping block: any stripped log or stripped wood inside the room.")
-                    : Tr.s("screen.dynamicvillages.butchery.note.no_floor", "A chopping block needs a free floor tile beside it for the butcher, and one more free tile next to that for the animal."),
-                    x, y, width, StorageUi.TEXT);
-            drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.until_ready", "Until then the butcher does not take animals here."),
-                    x, y + 4, width, StorageUi.MUTED);
-            return;
-        }
-        y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.how", "The butcher leads an animal in through the door and over the green tile. The animal waits on the pink tile, and the butcher strikes from the blue tile beside the chopping block."),
-                x, y, width, StorageUi.TEXT);
-        if (room.animalSpot() != null && room.animalSpot().equals(room.entry())) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.doorway", "The animal waits in the doorway, so the door stays open while it is there. A free tile further in works better."),
-                    x, y + 4, width, StorageUi.GOLD);
-        }
-        if (room.workSpots() > 1) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.spare", "Spare places to work: %s. They are used when someone stands on the first one or an item lies there.", room.workSpots() - 1),
-                    x, y + 4, width, StorageUi.MUTED);
-        }
-        drawNote(graphics, room.grindstone() != null
-                        ? Tr.s("screen.dynamicvillages.butchery.note.grindstone", "Grindstone: the butcher sharpens its sword here once a day.")
-                        : Tr.s("screen.dynamicvillages.butchery.note.no_grindstone", "No grindstone. With one in the room, the butcher sharpens its sword once a day."),
-                x, y + 4, width, StorageUi.MUTED);
-    }
-
-    /**
-     * Round 6: each butcher nearby since the village morning, wherever it culled: the animals culled
-     * and strays brought home, then how much of its sword is left and its last grindstone visit.
-     * Returns the y below it.
-     */
-    private int renderToday(GuiGraphics graphics, Snapshot room, int x, int y, int width) {
-        if (y + font.lineHeight > sideBottom() - 4) return y;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.butchery.today.header", "Today"), x, y, StorageUi.TEXT, false);
-        y += font.lineHeight + 3;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.butchery.today.header", "Today"), x, y);
+        if (room.checks().butchers().isEmpty()) y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.tips.no_butcher", "No butcher nearby"), x + 2, y, width - 4, StorageUi.MUTED);
         for (ButcheryChecks.Butcher butcher : room.checks().butchers()) {
-            String work = Tr.s("screen.dynamicvillages.butchery.today.culled", "%s: %s culled", butcher.name(), butcher.kills());
-            if (butcher.strays() == 1) {
-                work += Tr.s("screen.dynamicvillages.butchery.today.stray", ", 1 stray brought home");
-            } else if (butcher.strays() > 1) {
-                work += Tr.s("screen.dynamicvillages.butchery.today.strays", ", %s strays brought home", butcher.strays());
-            }
-            y = drawNote(graphics, work, x, y, width, StorageUi.TEXT);
-            String sword = switch (butcher.sword()) {
-                case ButcheryChecks.Butcher.NO_SWORD -> Tr.s("screen.dynamicvillages.butchery.today.no_sword", "No sword yet");
-                case ButcheryChecks.Butcher.NO_WEAR -> Tr.s("screen.dynamicvillages.butchery.today.no_wear", "Sword does not wear");
-                default -> Tr.s("screen.dynamicvillages.butchery.today.sword", "Sword %s%% left", butcher.sword());
-            };
-            String sharpened = switch (butcher.sharpened()) {
-                case ButcheryChecks.Butcher.NEVER -> Tr.s("screen.dynamicvillages.butchery.today.never", "not sharpened yet");
-                case 0 -> Tr.s("screen.dynamicvillages.butchery.today.sharp_today", "sharpened today");
-                case 1 -> Tr.s("screen.dynamicvillages.butchery.today.sharp_yesterday", "sharpened yesterday");
-                default -> Tr.s("screen.dynamicvillages.butchery.today.sharp_days", "sharpened %s days ago", butcher.sharpened());
-            };
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.today.gear", "%s, %s", sword, sharpened),
-                    x + 6, y, width - 6, butcher.sword() == ButcheryChecks.Butcher.NO_SWORD ? StorageUi.GOLD : StorageUi.MUTED) + 2;
+            boolean works = butcher.workOn() && butcher.status() == WorkReason.NONE;
+            y = personRow(graphics, butcher.entityId(), jobToken(), butcher.name(), doneBy(butcher), works ? StorageUi.ACCENT : StorageUi.MUTED, wordsOf(butcher),
+                    isHere(butcher) ? List.of(targetOf(butcher.entityId())) : List.of(), x, y, width, mouseX, mouseY);
+            boolean none = butcher.sword() == ButcheryChecks.Butcher.NO_SWORD;
+            y = thing(graphics, Items.IRON_SWORD, Tr.s("screen.dynamicvillages.butchery.row.sword", "Sword"), swordOf(butcher), false, none,
+                    List.of(Component.literal(sharpenedOf(butcher))), List.of(), x, y, width, mouseX, hoverY) + 2;
         }
-        return y;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.butchery.section.stands", "Where the butcher stands"), x, y + 5);
+        y = renderChoice(graphics, x, y, width, mouseX, hoverY);
+        y = heading(graphics, Tr.s("screen.dynamicvillages.butchery.section.room", "In the room"), x, y + 5);
+        y = piece(graphics, Items.STRIPPED_OAK_LOG, Tr.s("screen.dynamicvillages.butchery.row.blocks", "Chopping blocks"), false,
+                Tr.lines("screen.dynamicvillages.butchery.row.blocks.tip", "Any stripped log or stripped wood.\nThe butcher strikes on it."), room.choppingBlocks(), x, y, width, mouseX, hoverY);
+        int spare = Math.max(0, room.workSpots() - 1);
+        y = thing(graphics, Items.LEATHER_BOOTS, Tr.s("screen.dynamicvillages.butchery.row.spare", "Spare places to work"), spare + "", spare == 0, false,
+                Tr.lines("screen.dynamicvillages.butchery.row.spare.tip", "Used when someone stands on the first one\nor an item lies there."),
+                room.standSpots().stream().filter(tile -> !tile.equals(room.killSpot())).toList(), x, y, width, mouseX, hoverY);
+        return thing(graphics, Items.GRINDSTONE, Tr.s("screen.dynamicvillages.butchery.tip.grindstone", "Grindstone"),
+                room.grindstone() == null ? Tr.s("screen.dynamicvillages.tavern.no", "No") : Tr.s("screen.dynamicvillages.tavern.yes", "Yes"), room.grindstone() == null, false,
+                Tr.lines("screen.dynamicvillages.butchery.row.grindstone.tip", "The butcher sharpens its sword\nhere once a day."),
+                room.grindstone() == null ? List.of() : List.of(room.grindstone()), x, y, width, mouseX, hoverY);
     }
 
-    /**
-     * Round 8: the butcher's spot the player picked, or how to pick one. A picked spot the room no
-     * longer allows says why (the butcher uses the automatic one until it works again), and both show
-     * the Automatic button. Returns the y below it.
-     */
-    private int renderChoice(GuiGraphics graphics, Snapshot room, int x, int y, int width, int mouseX, int mouseY) {
-        // Village claims round 7b: below Officer the window is look only.
-        if (!menu.rights().mayChange()) y = drawNote(graphics, lookOnlyNote(), x, y, width, StorageUi.DENIED) + 6;
+    /** What a butcher did since the morning, wherever it worked. */
+    private static String doneBy(ButcheryChecks.Butcher butcher) {
+        if (!butcher.workOn()) return Tr.s("screen.dynamicvillages.butchery.today.off", "Work is switched off");
+        String culled = Tr.s("screen.dynamicvillages.butchery.today.kills", "%s culled", butcher.kills());
+        return butcher.strays() == 0 ? culled : Tr.s("screen.dynamicvillages.butchery.today.kills_strays", "%1$s, %2$s brought home", culled, butcher.strays());
+    }
+
+    private List<Component> wordsOf(ButcheryChecks.Butcher butcher) {
+        List<Component> lines = new ArrayList<>(List.of(Component.literal(butcher.name()), Component.literal(Profession.BUTCHER.shownName()).withColor(StorageUi.MUTED)));
+        if (!butcher.workOn()) lines.add(Tr.c("screen.dynamicvillages.butchery.today.off", "Work is switched off").withColor(StorageUi.GOLD));
+        else if (butcher.status() != WorkReason.NONE) lines.add(Component.literal(WorkReasonText.title(butcher.status(), Profession.BUTCHER)).withColor(StorageUi.DENIED));
+        lines.add(Tr.c("screen.dynamicvillages.butchery.today.kills.tip", "Animals culled today: %s", butcher.kills()));
+        lines.add(Tr.c("screen.dynamicvillages.butchery.today.strays.tip", "Strays brought home today: %s", butcher.strays()));
+        return lines;
+    }
+
+    private static String swordOf(ButcheryChecks.Butcher butcher) {
+        return switch (butcher.sword()) {
+            case ButcheryChecks.Butcher.NO_SWORD -> Tr.s("screen.dynamicvillages.butchery.sword.none", "None yet");
+            case ButcheryChecks.Butcher.NO_WEAR -> Tr.s("screen.dynamicvillages.butchery.sword.no_wear", "Does not wear");
+            default -> Tr.s("screen.dynamicvillages.butchery.sword.left", "%s%% left", butcher.sword());
+        };
+    }
+
+    private static String sharpenedOf(ButcheryChecks.Butcher butcher) {
+        return switch (butcher.sharpened()) {
+            case ButcheryChecks.Butcher.NEVER -> Tr.s("screen.dynamicvillages.butchery.sharpened.never", "Not sharpened yet");
+            case 0 -> Tr.s("screen.dynamicvillages.butchery.sharpened.today", "Sharpened today");
+            case 1 -> Tr.s("screen.dynamicvillages.butchery.sharpened.yesterday", "Sharpened yesterday");
+            default -> Tr.s("screen.dynamicvillages.butchery.sharpened.days", "Sharpened %s days ago", butcher.sharpened());
+        };
+    }
+
+    /** The spot the player picked, or how to pick one; one the room no longer allows says why. Both show the way back. */
+    private int renderChoice(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        Snapshot room = room();
+        boolean may = menu.rights().mayChange();
+        if (!may) y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.claim_look_only", "Look only: %s has not let you change this Butchery.", menu.rights().ownerName()), x + 2, y, width - 4, StorageUi.DENIED) + 2;
         if (room.chosen() == null) {
-            if (!room.ready() || room.standSpots().size() < 2 || !menu.rights().mayChange()) return y;
-            return drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.choice.hint", "Click a pale blue tile to pick where the butcher stands."),
-                    x, y, width, StorageUi.MUTED) + 6;
+            String note = !room.ready() ? Tr.s("screen.dynamicvillages.butchery.note.until_ready", "Until the room is ready the butcher does not take animals here.")
+                    : room.standSpots().size() < 2 ? Tr.s("screen.dynamicvillages.butchery.choice.only", "There is one place to stand: the blue tile.")
+                    : may ? Tr.s("screen.dynamicvillages.butchery.choice.hint", "The game chose the blue tile. Click a pale one to move the butcher.")
+                    : Tr.s("screen.dynamicvillages.butchery.choice.auto", "The game chose the blue tile.");
+            return drawNote(graphics, note, x + 2, y, width - 4, StorageUi.MUTED);
         }
         String note = switch (room.choiceTrouble()) {
-            case NONE -> Tr.s("screen.dynamicvillages.butchery.choice.picked", "You picked where the butcher stands (the blue tile).");
+            case NONE -> room.standSpots().size() > 1 && may ? Tr.s("screen.dynamicvillages.butchery.choice.picked", "You picked the blue tile. Click a pale one to move the butcher.")
+                    : Tr.s("screen.dynamicvillages.butchery.choice.picked_only", "The blue tile was picked by hand.");
             case NOT_FLOOR -> Tr.s("screen.dynamicvillages.butchery.choice.not_floor", "The spot you picked is not room floor now, so the butcher uses another one until it is.");
             case NO_BLOCK -> Tr.s("screen.dynamicvillages.butchery.choice.no_block", "The spot you picked has no chopping block beside it now, so the butcher uses another one until it has.");
             case NO_ROOM_FOR_ANIMAL -> Tr.s("screen.dynamicvillages.butchery.choice.no_room", "The spot you picked has no free tile beside it for the animal now, so the butcher uses another one until it has.");
             case DOORWAY -> Tr.s("screen.dynamicvillages.butchery.choice.doorway", "The spot you picked is the first tile inside the door. With another place in the room, the butcher stands there instead, so the animal can come in.");
         };
-        y = drawNote(graphics, note, x, y, width, room.choiceTrouble() == ButcheryBuilding.ChoiceTrouble.NONE ? StorageUi.TEXT : StorageUi.DENIED);
-        if (y + 4 + 20 <= sideBottom() - 4) {
-            automaticY = y + 4;
-            button(graphics, x, automaticY, width, null, automaticLabel(), inside(mouseX, mouseY, x, automaticY, width, 20),
-                    menu.rights().mayChange());
-            y = automaticY + 20;
-        }
-        return y + 8;
+        y = drawNote(graphics, note, x + 2, y, width - 4, room.choiceTrouble() == ButcheryBuilding.ChoiceTrouble.NONE ? StorageUi.MUTED : StorageUi.DENIED);
+        bigButton(graphics, new ItemStack(Items.STRIPPED_OAK_LOG), Tr.s("screen.dynamicvillages.tavern.stage.again", "Choose for me again"), may, x, y + 3, width, mouseX, mouseY,
+                () -> send(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), null)),
+                buttonWords(Tr.s("screen.dynamicvillages.butchery.automatic.desc", "The butcher picks its own spot again: the free tile nearest the door.")));
+        return y + BIG_BUTTON_H + 5;
     }
 
-    /** The check list: a coloured square, then the line (green fine, red to fix, gold a tip). */
-    private void renderChecks(GuiGraphics graphics, List<Check> checks, int x, int y, int width) {
-        for (Check check : checks) {
-            if (y + font.lineHeight > sideBottom() - 4) break;
-            if (check.color() == 0) {
-                graphics.drawString(font, trim(check.text(), width), x, y + 3, StorageUi.TEXT, false);
-                y += font.lineHeight + 6;
-                continue;
-            }
-            graphics.fill(x, y + 1, x + 6, y + 7, check.color());
-            int text = check.color() == CHECK_BAD ? StorageUi.DENIED : check.color() == CHECK_TIP ? StorageUi.GOLD
-                    : check.color() == CHECK_NONE ? StorageUi.MUTED : StorageUi.TEXT;
-            y = drawNote(graphics, check.text(), x + 10, y, width - 10, text) + 3;
-        }
+    private int renderChecks(GuiGraphics graphics, List<Tip> tips, int x, int y, int width) {
+        if (tips.isEmpty()) y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.tips.none", "Nothing is missing. Animals get here without trouble."), x + 1, y, width - 2, StorageUi.MUTED);
+        else y = renderTips(graphics, tips, x, y, width);
+        return room().valid() ? renderFine(graphics, fine(), x, y, width) : y;
     }
+
+    // ------------------------------------------------------------- the pens' animals
 
     /**
-     * The Animals tab (round 5): each pen that brings its animals here, one line per kind, counted as
-     * the butcher's pick counts (babies and players' animals left out, led and taken ones too). Each
-     * butcher keeps its own number of adults and culls only the kinds it is allowed: butchers set
-     * alike share a line, ones set differently get a line each.
+     * Each pen that brings its animals here, a card per kind, counted as the butcher's pick counts (babies and players' animals
+     * left out, led and taken ones too). Butchers set alike share a card, ones set differently get one each.
      */
-    private List<Check> animals(Snapshot room) {
-        ButcheryChecks.Checks server = room.checks();
-        List<Check> out = new ArrayList<>();
+    private int renderAnimals(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+        ButcheryChecks.Checks server = room().checks();
         if (server.pens().isEmpty()) {
-            out.add(new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.animals.no_pen", "No pen brings its animals here now. The Checks tab says why.")));
-            return out;
+            return drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.animals.no_pen", "No pen brings its animals here now. The Tips say why."), x + 1, y, width - 2, StorageUi.GOLD);
         }
         List<ButcheryChecks.Butcher> rules = server.butchers().stream().filter(ButcheryChecks.Butcher::workOn).toList();
         if (rules.isEmpty()) {
-            out.add(new Check(CHECK_NONE, Tr.s("screen.dynamicvillages.butchery.animals.default", "No working butcher nearby: counted with the usual setting, keeping %s of each.", server.defaultKeep())));
-            rules = List.of(new ButcheryChecks.Butcher("", com.alex.test.village.brain.WorkReason.NONE, true, server.defaultKeep(), List.of("*"), 0, 0,
-                    ButcheryChecks.Butcher.NO_SWORD, ButcheryChecks.Butcher.NEVER));
+            y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.animals.default", "No working butcher nearby: counted with the usual setting, keeping %s of each.", server.defaultKeep()), x + 1, y, width - 2, StorageUi.MUTED) + 4;
+            rules = List.of(new ButcheryChecks.Butcher(-1, "", WorkReason.NONE, true, server.defaultKeep(), List.of("*"), 0, 0, ButcheryChecks.Butcher.NO_SWORD, ButcheryChecks.Butcher.NEVER));
         }
         for (ButcheryChecks.Pen pen : server.pens()) {
-            out.add(new Check(0, Tr.s("screen.dynamicvillages.butchery.animals.pen", "Ranch, %s blocks from here", pen.distance())));
-            if (pen.herds().isEmpty()) {
-                out.add(new Check(CHECK_NONE, Tr.s("screen.dynamicvillages.butchery.animals.empty", "No grown animals with meat in the pen")));
-            }
+            y = heading(graphics, Tr.s("screen.dynamicvillages.butchery.animals.pen", "Ranch, %s blocks from here", pen.distance()), x, y);
+            if (pen.herds().isEmpty()) y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.animals.empty", "No grown animals with meat in the pen"), x + 2, y, width - 4, StorageUi.MUTED) + 2;
             for (ButcheryChecks.Herd herd : pen.herds()) {
-                // Butchers set alike for this kind share one line.
-                Map<String, List<String>> groups = new LinkedHashMap<>();
-                Map<String, ButcheryChecks.Butcher> firstOf = new LinkedHashMap<>();
+                Map<Integer, List<String>> groups = new LinkedHashMap<>();
                 for (ButcheryChecks.Butcher butcher : rules) {
                     boolean allowed = butcher.allowed().contains("*") || butcher.allowed().contains(herd.type());
-                    String key = allowed ? "keep " + butcher.keep() : "off";
-                    groups.computeIfAbsent(key, k -> new ArrayList<>()).add(butcher.name());
-                    firstOf.putIfAbsent(key, butcher);
+                    groups.computeIfAbsent(allowed ? butcher.keep() : -1, keep -> new ArrayList<>()).add(butcher.name());
                 }
-                for (Map.Entry<String, List<String>> group : groups.entrySet()) {
-                    String label = herdName(herd.type());
-                    if (groups.size() > 1) label = Tr.s("screen.dynamicvillages.butchery.animals.who", "%s (%s)", label, String.join(", ", group.getValue()));
-                    out.add(herdLine(herd, label, group.getKey().equals("off") ? -1 : firstOf.get(group.getKey()).keep()));
+                for (Map.Entry<Integer, List<String>> group : groups.entrySet()) {
+                    y = renderHerd(graphics, herd, group.getKey(), groups.size() > 1 ? String.join(", ", group.getValue()) : null, x, y, width, mouseX, mouseY);
                 }
             }
             if (pen.neverCulled() > 0) {
-                out.add(new Check(CHECK_NONE, Tr.s("screen.dynamicvillages.butchery.animals.never", "%s babies or players' animals, never culled", pen.neverCulled())));
+                y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.animals.never", "%s babies or players' animals, never culled", pen.neverCulled()), x + 2, y + 1, width - 4, StorageUi.MUTED);
             }
+            y += 6;
         }
-        return out;
+        return y;
     }
 
-    /** "Pigs: 3 adults, keeping 2, 1 to cull"; {@code keep} -1: the kind is not on the butcher's list. */
-    private Check herdLine(ButcheryChecks.Herd herd, String label, int keep) {
-        if (keep < 0) {
-            return new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.animals.off", "%s: not on the Livestock to cull list", label));
-        }
-        String line = Tr.s("screen.dynamicvillages.butchery.animals.count", "%s: %s adults, keeping %s", label, herd.adults(), keep);
-        if (herd.busy() > 0) line += Tr.s("screen.dynamicvillages.butchery.animals.busy", ", %s already taken", herd.busy());
-        int toCull = herd.toCull(keep);
-        if (toCull == 0) {
-            return new Check(CHECK_NONE, line + Tr.s("screen.dynamicvillages.butchery.animals.nothing", ", nothing to cull"));
-        }
-        if (!herd.pickable()) {
-            return new Check(CHECK_TIP, line + Tr.s("screen.dynamicvillages.butchery.animals.waiting", ", %s to cull once one is not breeding or tied up", toCull));
-        }
-        return new Check(CHECK_OK, line + Tr.s("screen.dynamicvillages.butchery.animals.cull", ", %s to cull", toCull));
+    /** {@code keep} -1: the kind is not on the butcher's list; {@code who}: whose rule it is, when they differ. */
+    private int renderHerd(GuiGraphics graphics, ButcheryChecks.Herd herd, int keep, @Nullable String who, int x, int y, int width, int mouseX, int mouseY) {
+        int cull = keep < 0 ? 0 : herd.toCull(keep);
+        boolean waits = cull > 0 && !herd.pickable();
+        String value = keep < 0 ? Tr.s("screen.dynamicvillages.butchery.herd.off", "Left alone") : cull == 0 ? Tr.s("screen.dynamicvillages.butchery.herd.none", "None to cull")
+                : Tr.s("screen.dynamicvillages.butchery.herd.cull", "%s to cull", cull);
+        String line = keep < 0 ? Tr.s("screen.dynamicvillages.butchery.herd.adults", "%s adults", herd.adults())
+                : Tr.s("screen.dynamicvillages.butchery.herd.keeping", "%1$s adults, keeping %2$s", herd.adults(), keep);
+        List<Component> words = new ArrayList<>();
+        words.add(Component.literal(herdName(herd.type())));
+        if (who != null) words.add(Tr.c("screen.dynamicvillages.butchery.herd.who", "For: %s", who).withColor(StorageUi.MUTED));
+        if (keep < 0) words.addAll(wrapped(Tr.s("screen.dynamicvillages.butchery.herd.off.tip", "Not on the butcher's list of livestock to cull."), StorageUi.MUTED));
+        else words.addAll(wrapped(Tr.s("screen.dynamicvillages.butchery.herd.keep.tip", "How many adults stay is set on the butcher's Settings page."), StorageUi.MUTED));
+        if (herd.busy() > 0) words.add(Tr.c("screen.dynamicvillages.butchery.herd.busy", "Already taken: %s", herd.busy()).withColor(StorageUi.MUTED));
+        if (waits) words.addAll(wrapped(Tr.s("screen.dynamicvillages.butchery.herd.waits", "It has to wait until one is not breeding or tied up."), StorageUi.GOLD));
+
+        WorkRoomLook.band(graphics, x, y, width, HERD_H - 1, StorageUi.inside(mouseX, mouseY, x, y, width, HERD_H));
+        Item meat = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.tryParse(herd.type())).map(ButcheryRoomScreen::meatOf).orElse(Items.LEAD);
+        graphics.renderFakeItem(new ItemStack(meat), x + 3, y + 5);
+        int valueX = x + width - 4 - font.width(value);
+        graphics.drawString(font, trim(herdName(herd.type()), valueX - x - 30), x + 24, y + 4, StorageUi.TEXT, false);
+        graphics.drawString(font, value, valueX, y + 4, waits ? StorageUi.GOLD : cull > 0 ? StorageUi.ACCENT : StorageUi.MUTED, false);
+        graphics.drawString(font, trim(who == null ? line : Tr.s("screen.dynamicvillages.butchery.animals.who", "%s (%s)", line, who), width - 28), x + 24, y + 14, StorageUi.MUTED, false);
+        hit(x, y, width, HERD_H, null, words, List.of());
+        return y + HERD_H;
+    }
+
+    private static Item meatOf(EntityType<?> type) {
+        Item meat = RanchAnimals.meatFor(type);
+        return meat == null ? Items.LEAD : meat;
     }
 
     /** "Pigs", "Sheep": a kind as a herd. */
@@ -641,90 +636,22 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         };
     }
 
-    /**
-     * Everything that decides whether animals get here and in: the chopping block, the Ranch and
-     * the way from its gate (the server's), the door and stairs or slabs (the client's world), and
-     * each butcher near a player.
-     */
-    private List<Check> checks(Snapshot room) {
-        ButcheryChecks.Checks server = room.checks();
-        List<Check> out = new ArrayList<>();
-        if (room.choppingBlocks().isEmpty()) {
-            out.add(new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.butchery.check.no_block", "No chopping block. Put a stripped log or stripped wood inside the room.")));
-        } else if (server.usableBlocks().isEmpty()) {
-            out.add(new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.butchery.check.no_floor", "No free floor beside the chopping block. The butcher needs a tile beside it, and the animal one more.")));
-        } else {
-            out.add(new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.block_ok", "Chopping block with free floor beside it")));
-            int left = room.choppingBlocks().size() - server.usableBlocks().size();
-            if (left == 1) {
-                out.add(new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.one_unused", "1 chopping block has no free floor beside it (red in the view).")));
-            } else if (left > 1) {
-                out.add(new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.some_unused", "%s chopping blocks have no free floor beside them (red in the view).", left)));
-            }
-        }
+    // ------------------------------------------------------------- animals given up
 
-        int most = (int) ButcherActivity.MAX_BUTCHERY_DIST;
-        switch (server.ranch()) {
-            case NONE -> out.add(new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.butchery.check.no_ranch", "No Ranch in the village yet. The butcher takes its animals from a Ranch.")));
-            case TOO_FAR -> out.add(new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.butchery.check.ranch_far", "The Ranch is too far: %s blocks from its gate, at most %s.", server.distance(), most)));
-            case OTHER_NEARER -> out.add(room.ready()
-                    ? new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.other_nearer", "Not used now: another Butchery is nearer the Ranch, so its animals go there."))
-                    : new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.ranch_near", "A Ranch %s blocks from here", server.distance())));
-            case USED -> out.add(new Check(CHECK_OK, server.ranchesUsing() > 1
-                    ? Tr.s("screen.dynamicvillages.butchery.check.used_many", "Used by %s Ranches, the nearest %s blocks away", server.ranchesUsing(), server.distance())
-                    : Tr.s("screen.dynamicvillages.butchery.check.used", "Used by the Ranch, %s blocks from its gate", server.distance())));
-        }
-        if (server.path() == ButcheryChecks.Path.OK) {
-            out.add(new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.path_ok", "A way from the Ranch gate to the butcher's tile")));
-        } else if (server.path() == ButcheryChecks.Path.NONE) {
-            out.add(new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.butchery.check.no_path", "No way from the Ranch gate to the butcher's tile. Look for closed iron doors, fences or high steps on the way.")));
-        }
-
-        switch (doorKind) {
-            case DOUBLE -> out.add(new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.double_door", "Double door: animals walk in easily")));
-            case GATE -> out.add(new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.gate", "Fence gate: animals walk in easily")));
-            case SINGLE -> out.add(new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.single_door", "Single door: animals squeeze through slowly. A double door or a fence gate is easier.")));
-            default -> { }
-        }
-        if (doorKind != DoorKind.UNKNOWN) {
-            out.add(snags.isEmpty()
-                    ? new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.flat", "Flat floor inside and outside the door"))
-                    : new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.snags", "Stairs or slabs on %s tiles (orange): animals on a lead can snag on half steps.", snags.size())));
-        }
-
-        out.add(new Check(0, Tr.s("screen.dynamicvillages.butchery.check.butchers", "Butchers")));
-        if (server.butchers().isEmpty()) {
-            out.add(new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.no_butcher", "No butcher nearby. Give a villager the Butcher job; ones far away are not listed.")));
-        }
-        for (ButcheryChecks.Butcher butcher : server.butchers()) {
-            if (!butcher.workOn()) {
-                out.add(new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.butchery.check.work_off", "%s: work is switched off", butcher.name())));
-            } else if (butcher.status() != com.alex.test.village.brain.WorkReason.NONE) {
-                out.add(new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.butchery.check.butcher_status", "%s: %s", butcher.name(), WorkReasonText.title(butcher.status(), com.alex.test.village.villagers.core.Profession.BUTCHER))));
-            } else {
-                out.add(new Check(CHECK_OK, Tr.s("screen.dynamicvillages.butchery.check.butcher_ok", "%s: ready to work", butcher.name())));
-            }
-        }
-        return out;
-    }
-
-    /** The "Recent trouble" list, newest first: what went wrong, where and how long ago. Returns the y below it. */
-    private int renderTroubles(GuiGraphics graphics, Snapshot room, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.butchery.trouble.header", "Recent trouble"),
-                x, y, StorageUi.TEXT, false);
-        y += font.lineHeight + 3;
-        int height = 2 * (font.lineHeight + 1) + 3;
-        for (ButcheryTrouble trouble : room.troubles()) {
-            if (y + height > sideBottom() - 4) break;
-            boolean roomTrouble = trouble.kind().roomTrouble();
-            StorageUi.row(graphics, x, y, width, height, false, inside(mouseX, mouseY, x, y, width, height));
-            graphics.fill(x + 1, y + 1, x + 3, y + height - 1, roomTrouble ? TROUBLE : TROUBLE_OTHER);
-            graphics.drawString(font, trim(title(trouble), width - 10), x + 7, y + 3,
-                    roomTrouble ? StorageUi.DENIED : StorageUi.TEXT, false);
-            graphics.drawString(font, trim(when(trouble), width - 10), x + 7, y + 4 + font.lineHeight,
-                    StorageUi.MUTED, false);
-            troubleRows.add(new TroubleRow(x, y, width, height, trouble));
-            y += height + 2;
+    /** What went wrong lately, newest first; hovering one lights its cross and says what helps. */
+    private int renderTroubles(GuiGraphics graphics, int x, int y, int width) {
+        y = heading(graphics, Tr.s("screen.dynamicvillages.butchery.trouble.header", "Recent trouble"), x, y);
+        for (ButcheryTrouble trouble : room().troubles()) {
+            boolean ours = trouble.kind().roomTrouble();
+            WorkRoomLook.card(graphics, x, y, width, HERD_H - 2);
+            graphics.fill(x + 1, y + 1, x + 3, y + HERD_H - 3, ours ? TROUBLE : TROUBLE_OTHER);
+            graphics.drawString(font, trim(title(trouble), width - 12), x + 8, y + 4, ours ? StorageUi.DENIED : StorageUi.TEXT, false);
+            graphics.drawString(font, trim(when(trouble), width - 12), x + 8, y + 14, StorageUi.MUTED, false);
+            List<Component> words = new ArrayList<>(List.of(Component.literal(title(trouble)).withColor(ours ? StorageUi.DENIED : StorageUi.TEXT),
+                    Component.literal(when(trouble)).withColor(StorageUi.MUTED)));
+            words.addAll(wrapped(fix(trouble), StorageUi.GOLD));
+            hit(x, y, width, HERD_H - 2, null, words, trouble.place() == ButcheryTrouble.Place.WAY ? List.of() : List.of(trouble.where()));
+            y += HERD_H;
         }
         return y;
     }
@@ -785,199 +712,5 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         ResourceLocation key = ResourceLocation.tryParse(id);
         if (key == null) return id;
         return BuiltInRegistries.ENTITY_TYPE.getOptional(key).map(type -> type.getDescription().getString()).orElse(id);
-    }
-
-    /** Wrapped text from {@code y}; returns the line below it. */
-    private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color) {
-        for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
-            if (y + font.lineHeight > sideBottom() - 4) break;
-            graphics.drawString(font, line, x, y, color, false);
-            y += font.lineHeight + 1;
-        }
-        return y;
-    }
-
-    private String trim(String value, int width) {
-        return StorageUi.trim(font, value, width);
-    }
-
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildRoom();
-        }
-        // super.render draws the background, and with it the view, once.
-        view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        // A hovered trouble row lights up its cross (last frame's rows).
-        ButcheryTrouble row = troubleRowAt(mouseX, mouseY);
-        BlockPos picked = view.isDragging() ? null : view.pick(mouseX, mouseY);
-        view.setHovered(row != null && row.place() != ButcheryTrouble.Place.WAY ? row.where() : picked);
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
-
-        List<FormattedCharSequence> tip = new ArrayList<>();
-        if (tryAgainY >= 0 && inside(mouseX, mouseY, contentX(), tryAgainY, contentWidth(), 20)) {
-            tip.add(Component.literal(tryAgainLabel()).getVisualOrderText());
-            tip.addAll(font.split(Tr.c("screen.dynamicvillages.butchery.try_again.desc",
-                    "The butcher takes animals here again right away. Fix the room first, or they may get stuck again.")
-                    .withStyle(ChatFormatting.GRAY), TIP_W));
-            addLookOnlyTip(tip);
-        } else if (automaticY >= 0 && inside(mouseX, mouseY, contentX(), automaticY, contentWidth(), 20)) {
-            tip.add(Component.literal(automaticLabel()).getVisualOrderText());
-            tip.addAll(font.split(Tr.c("screen.dynamicvillages.butchery.automatic.desc",
-                    "The butcher picks its own spot again: the free tile nearest the door.")
-                    .withStyle(ChatFormatting.GRAY), TIP_W));
-            addLookOnlyTip(tip);
-        } else if (row != null) {
-            boolean roomTrouble = row.kind().roomTrouble();
-            tip.add(Component.literal(title(row)).withStyle(roomTrouble ? ChatFormatting.RED : ChatFormatting.WHITE).getVisualOrderText());
-            tip.add(Component.literal(when(row)).withStyle(ChatFormatting.GRAY).getVisualOrderText());
-            tip.addAll(font.split(Component.literal(fix(row)).withStyle(ChatFormatting.GOLD), TIP_W));
-        } else if (picked != null) {
-            for (Component line : tooltipFor(picked)) tip.add(line.getVisualOrderText());
-            addTroubleTips(tip, picked);
-        }
-        if (!tip.isEmpty()) graphics.renderTooltip(font, tip, mouseX, mouseY);
-    }
-
-    @Nullable
-    private ButcheryTrouble troubleRowAt(double mouseX, double mouseY) {
-        for (TroubleRow row : troubleRows) {
-            if (inside(mouseX, mouseY, row.x(), row.y(), row.width(), row.height())) return row.trouble();
-        }
-        return null;
-    }
-
-    /** The give-ups on the hovered tile, newest first, then each kind's fix once. */
-    private void addTroubleTips(List<FormattedCharSequence> tip, BlockPos tile) {
-        List<ButcheryTrouble> here = room().troubles().stream()
-                .filter(t -> t.place() != ButcheryTrouble.Place.WAY && t.where().equals(tile)).toList();
-        if (here.isEmpty()) return;
-        for (ButcheryTrouble trouble : here) {
-            String line = Tr.s("screen.dynamicvillages.butchery.trouble.title_age", "%s, %s", title(trouble), age(trouble));
-            tip.add(Component.literal(line).withStyle(trouble.kind().roomTrouble() ? ChatFormatting.RED : ChatFormatting.WHITE)
-                    .getVisualOrderText());
-        }
-        Set<ButcheryTrouble.Kind> fixed = EnumSet.noneOf(ButcheryTrouble.Kind.class);
-        for (ButcheryTrouble trouble : here) {
-            if (fixed.add(trouble.kind())) tip.addAll(font.split(Component.literal(fix(trouble)).withStyle(ChatFormatting.GOLD), TIP_W));
-        }
-    }
-
-    /** What the hovered door, tile or block is for. */
-    private List<Component> tooltipFor(BlockPos hovered) {
-        Snapshot room = room();
-        List<Component> lines = new ArrayList<>();
-        if (hovered.equals(menu.doorPos())) {
-            lines.add(Tr.c("screen.dynamicvillages.room.door", "Door"));
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.door", "Animals are led in through here").withStyle(ChatFormatting.GRAY));
-        } else if (hovered.equals(room.killSpot())) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.butcher", "Butcher's spot"));
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.butcher.desc", "The butcher stands here to strike").withStyle(ChatFormatting.GRAY));
-        } else if (hovered.equals(room.animalSpot())) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.animal", "Animal's spot"));
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.animal.desc", "The led animal waits here, beside the butcher").withStyle(ChatFormatting.GRAY));
-            if (hovered.equals(room.entry())) {
-                lines.add(Tr.c("screen.dynamicvillages.butchery.tip.animal.doorway", "It is the first tile inside the door").withStyle(ChatFormatting.GOLD));
-            }
-        } else if (hovered.equals(room.entry())) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.way_in", "Way in"));
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.way_in.desc", "The first tile inside the door").withStyle(ChatFormatting.GRAY));
-        } else if (room.choppingBlocks().contains(hovered)) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.chopping", "Chopping block"));
-            ClientLevel world = Minecraft.getInstance().level;
-            if (world != null && world.isLoaded(hovered)) {
-                lines.add(world.getBlockState(hovered).getBlock().getName().withStyle(ChatFormatting.GRAY));
-            }
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.chopping.desc", "The butcher strikes on it").withStyle(ChatFormatting.GRAY));
-            if (unusableBlocks.contains(hovered)) {
-                lines.add(Tr.c("screen.dynamicvillages.butchery.tip.chopping.unused", "No free floor beside it, so it is not used").withStyle(ChatFormatting.RED));
-            }
-        } else if (hovered.equals(room.grindstone())) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.grindstone", "Grindstone"));
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.grindstone.desc", "The butcher sharpens its sword here").withStyle(ChatFormatting.GRAY));
-        } else if (room.standSpots().contains(hovered)) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.can_stand", "Another place to stand"));
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.can_stand.desc", "Beside a chopping block, with room for the animal").withStyle(ChatFormatting.GRAY));
-        } else if (room.checks().outside().contains(hovered)
-                || room.troubles().stream().anyMatch(t -> t.place() == ButcheryTrouble.Place.DOOR && t.where().equals(hovered))) {
-            // A mark outside the room: the lines below say what it is.
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.outside", "Just outside the room"));
-        }
-        if (snags.contains(hovered)) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.snag", "Stairs or a slab here: animals on a lead can snag on it").withStyle(ChatFormatting.GOLD));
-        }
-        if (hovered.equals(room.chosen())) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.picked", "You picked this spot").withStyle(ChatFormatting.AQUA));
-        } else if (room.valid() && room.standSpots().contains(hovered)) {
-            lines.add(Tr.c("screen.dynamicvillages.butchery.tip.click_stand", "Click: the butcher stands here from now on").withStyle(ChatFormatting.AQUA));
-        }
-        return lines;
-    }
-
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Everything is drawn in screen coordinates by renderBg.
-    }
-
-    // =========================================================================
-    // Input
-    // =========================================================================
-
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20)) {
-            view.resetCamera();
-            return true;
-        }
-        if (button == 0 && fromMayor() && inside(mouseX, mouseY, mayorX(), headerY(), mayorWidth(), 20)) {
-            MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-            PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
-            return true;
-        }
-        if (button == 0 && room().valid()) {
-            for (int i = 0; i < TABS; i++) {
-                if (inside(mouseX, mouseY, tabX(i), tabY(), tabWidth(), TAB_H)) {
-                    tab = i;
-                    return true;
-                }
-            }
-        }
-        if (button == 0 && tryAgainY >= 0 && inside(mouseX, mouseY, contentX(), tryAgainY, contentWidth(), 20)) {
-            if (!menu.rights().mayChange()) return true;
-            PacketDistributor.sendToServer(new ButcheryRoomPayloads.TryAgain(menu.frameId()));
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
-            return true;
-        }
-        if (button == 0 && automaticY >= 0 && inside(mouseX, mouseY, contentX(), automaticY, contentWidth(), 20)) {
-            if (!menu.rights().mayChange()) return true;
-            PacketDistributor.sendToServer(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), null));
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
-            return true;
-        }
-        if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-    }
-
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (view.endDrag(button)) {
-            // A click, not a drag: a tile the butcher can stand on becomes its spot (round 8).
-            BlockPos hit = view.pick(mouseX, mouseY);
-            Snapshot room = room();
-            if (hit != null && room.valid() && room.standSpots().contains(hit) && !hit.equals(room.chosen())
-                    && menu.rights().mayChange()) {
-                PacketDistributor.sendToServer(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), hit));
-                Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
-            }
-        }
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (view.zoomAt(mouseX, mouseY, scrollY)) return true;
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 }

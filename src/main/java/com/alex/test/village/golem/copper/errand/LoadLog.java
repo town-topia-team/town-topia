@@ -17,6 +17,9 @@ import java.util.UUID;
  * save as its things ({@link World#mark}). After a crash {@link #replay} goes through the steps: a number the place knows
  * was done; one it does not know is done again if it had been finished, and never happened if it was only planned.
  *
+ * <p>Blocks are saved every ten seconds or so, villagers only with the whole world. What a golem took from one may so be missing in his saved pack:
+ * he had gathered it since. The field it came from is saved without it, and the golem has the only one there is: it keeps all of it.
+ *
  * <p>No Minecraft types: {@code S} is a kind of thing (without a count), {@code P} a place. Tested with a crash at every moment.
  */
 public final class LoadLog<S, P> {
@@ -43,6 +46,8 @@ public final class LoadLog<S, P> {
         int put(P place, S thing, int count, UUID golem, long number);
         /** Things with no golem to carry them: into any storage. */
         void stow(S thing, int count, P origin);
+        /** A villager: saved later than what he gathers is gone from the world. */
+        boolean isSomebody(P place);
     }
 
     /** What it had two world saves ago ({@link #worldSaved}), and the steps since. */
@@ -51,8 +56,17 @@ public final class LoadLog<S, P> {
         final List<Step<S, P>> steps = new ArrayList<>();
     }
 
-    /** Given to somebody who was not back yet when the log was gone through. */
-    public record Owed<S, P>(UUID golem, Step<S, P> step) {}
+    /**
+     * Given to or taken from somebody who was not back yet when the log was gone through.
+     *
+     * @param held so many of them nobody has until he is back
+     */
+    public record Owed<S, P>(UUID golem, Step<S, P> step, int held) {
+        /** What had been taken from him the golem has. */
+        public Owed(UUID golem, Step<S, P> step) {
+            this(golem, step, step.kind() == Kind.TAKE && step.done() ? 0 : step.count());
+        }
+    }
 
     final Map<UUID, Own<S, P>> golems = new LinkedHashMap<>();
     final List<Owed<S, P>> owed = new ArrayList<>();
@@ -174,7 +188,7 @@ public final class LoadLog<S, P> {
             had.put(golem, own.now);
             for (Step<S, P> step : own.steps) if (step.done()) done.add(step.number());
         });
-        lately = new Snapshot<>(had, done, List.copyOf(owed));
+        lately = new Snapshot<>(had, done, new ArrayList<>(owed));
         long needed = last + 1;
         for (Own<S, P> own : golems.values()) for (Step<S, P> step : own.steps) needed = Math.min(needed, step.number());
         for (List<Owed<S, P>> list : List.of(owed, kept, limbo)) for (Owed<S, P> one : list) needed = Math.min(needed, one.step().number());
@@ -187,6 +201,8 @@ public final class LoadLog<S, P> {
         List<Owed<S, P>> all = new ArrayList<>();
         golems.forEach((golem, own) -> {
             for (Step<S, P> step : own.steps) all.add(new Owed<>(golem, step));
+            // Neither: found a moment ago, for somebody who was in the world before this ({@link #strand}).
+            if (own.steps.isEmpty() && own.base == null) return;
             own.steps.clear();
             own.now = own.base;
         });
@@ -198,8 +214,16 @@ public final class LoadLog<S, P> {
     private void redo(UUID golem, Own<S, P> own, Step<S, P> step, World<S, P> world) {
         World.State state = world.state(step.place());
         boolean known = state == World.State.HERE && world.mark(step.place(), golem) >= step.number();
-        int count = step.done() ? step.count() : known ? world.marked(step.place(), golem) : 0;
+        boolean fromSomebody = step.kind() == Kind.TAKE && world.isSomebody(step.place());
+        int count = known ? went(step, golem, world) : step.done() ? step.count() : 0;
         if (step.kind() != Kind.TAKE) count = Math.min(count, own.now == null ? 0 : own.now.count());
+        if (state == World.State.LATER && step.kind() == Kind.TAKE) {
+            // The golem has it, if its hands had done it. Whether it is still in his pack as well he will tell when he is back.
+            owed.add(new Owed<>(golem, step));
+            limbo.add(new Owed<>(golem, step));
+            if (step.done()) own.now = after(cleared(own, step, world), step, step.count());
+            return;
+        }
         if (state == World.State.LATER) {
             // In his pack or not: he will tell when he is back. Until then nobody else has it.
             int meant = Math.min(step.count(), own.now == null ? 0 : own.now.count());
@@ -211,33 +235,71 @@ public final class LoadLog<S, P> {
         }
         if (!step.done() && !known) return;
         if (!known && state == World.State.HERE) {
-            count = step.kind() == Kind.TAKE ? world.take(step.place(), step.thing(), count, golem, step.number())
+            int went = step.kind() == Kind.TAKE ? world.take(step.place(), step.thing(), count, golem, step.number())
                     : world.put(step.place(), step.thing(), count, golem, step.number());
+            if (!fromSomebody) count = went;
         }
-        if (step.kind() == Kind.TAKE && own.now != null && !own.now.thing().equals(step.thing())) {
-            // It could not get rid of the last thing this time.
-            world.stow(own.now.thing(), own.now.count(), own.now.origin());
-            own.now = null;
-        }
+        if (step.kind() == Kind.TAKE) own.now = cleared(own, step, world);
         if (count <= 0) return;
         own.steps.add(new Step<>(step.number(), step.kind(), step.place(), step.thing(), count, true));
         own.now = after(own.now, step, count);
     }
 
-    /** Somebody is back in the world: what he was given and does not know of. {@code true} when there was anything. */
+    /**
+     * How many went over in a step the place knows of. Its mark tells of the last one there only; done again it can be fewer than were meant.
+     * What was taken from somebody the golem has, however little of it was in his saved pack.
+     */
+    private static <S, P> int went(Step<S, P> step, UUID golem, World<S, P> world) {
+        if (step.done() && step.kind() == Kind.TAKE && world.isSomebody(step.place())) return step.count();
+        if (world.mark(step.place(), golem) == step.number()) return world.marked(step.place(), golem);
+        return step.done() ? step.count() : 0;
+    }
+
+    /** Its hands for another thing: it could not get rid of the last one this time. */
+    @Nullable
+    private static <S, P> Load<S, P> cleared(Own<S, P> own, Step<S, P> step, World<S, P> world) {
+        if (own.now == null || own.now.thing().equals(step.thing())) return own.now;
+        world.stow(own.now.thing(), own.now.count(), own.now.origin());
+        return null;
+    }
+
+    /** Somebody is back in the world: what he was given or gave away and does not know of. {@code true} when there was anything. */
     public boolean cameBack(P place, World<S, P> world) {
         boolean any = false;
         for (Owed<S, P> one : List.copyOf(owed)) {
             if (!one.step().place().equals(place)) continue;
             owed.remove(one);
             any = true;
-            int left = one.step().count();
-            // Only part of it had gone over.
-            if (world.mark(place, one.golem()) >= one.step().number()) left = one.step().done() ? 0 : left - world.marked(place, one.golem());
-            else if (one.step().done()) left -= world.put(place, one.step().thing(), left, one.golem(), one.step().number());
-            if (left > 0) world.stow(one.step().thing(), left, place);
+            Step<S, P> step = one.step();
+            boolean known = world.mark(place, one.golem()) >= step.number();
+            if (step.kind() == Kind.TAKE && step.done() && one.held() == 0) {
+                // The golem has it: out of his pack, as far as it is in there.
+                if (!known) world.take(place, step.thing(), step.count(), one.golem(), step.number());
+                continue;
+            }
+            int went = known ? went(step, one.golem(), world) : 0;
+            if (!known && step.done() && step.count() > 0) went = step.kind() == Kind.TAKE ? world.take(place, step.thing(), step.count(), one.golem(), step.number())
+                    : world.put(place, step.thing(), step.count(), one.golem(), step.number());
+            // Taken a moment before the end, and the golem never knew; or only part of what was given had gone over: into any storage.
+            int left = step.kind() == Kind.TAKE ? went : one.held() - went;
+            if (left > 0) world.stow(step.thing(), left, step.place());
+            told(one, went, step.kind() == Kind.TAKE ? left : one.held());
         }
         return any;
+    }
+
+    /** For a crash before the world was saved twice: how it really was with him is known now. */
+    private void told(Owed<S, P> one, int went, int held) {
+        Step<S, P> step = one.step();
+        Owed<S, P> now = new Owed<>(one.golem(), new Step<>(step.number(), step.kind(), step.place(), step.thing(), went, true), held);
+        List<List<Owed<S, P>>> lists = new ArrayList<>(List.of(limbo, kept));
+        if (lately != null) lists.add(lately.owed());
+        for (List<Owed<S, P>> list : lists) {
+            // Gone through again the golem has what did not go over; asked again he has to be told what is left of it.
+            boolean anything = went > 0 || list != limbo && held > 0;
+            list.replaceAll(each -> each.golem().equals(now.golem()) && each.step().number() == step.number() ? now : each);
+            if (!anything) list.removeIf(each -> each.golem().equals(now.golem()) && each.step().number() == step.number());
+        }
     }
 
     /** The golem is no more; what it carried is the caller's now. */

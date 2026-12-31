@@ -20,7 +20,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -73,11 +72,6 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
             Component.translatable("entity." + DynamicVillages.MODID + ".raid_warlord"),
             BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
     private int omenLevel = 1;
-    private long lastFightTick;
-    /** Made on first use: goals are registered inside the Mob constructor, before fields are set. */
-    @Nullable private WarlordUnstuck unstuck;
-    /** Raider plan round 5 (switch raidbig): its walks by village map route; made on first use too. */
-    @Nullable private com.alex.test.village.raid.WideMapWalk wideWalk;
 
     public RaidWarlord(EntityType<? extends RaidWarlord> type, Level level) {
         super(type, level);
@@ -137,17 +131,6 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         if (village != null && level() instanceof ServerLevel server) village.raids().onWarlordEnraged(server, this);
     }
 
-    WarlordUnstuck unstuck() {
-        if (unstuck == null) unstuck = new WarlordUnstuck(this);
-        return unstuck;
-    }
-
-    /** Its one map walk, shared by the raid's march, its chase and its detour (they never run together). */
-    public com.alex.test.village.raid.WideMapWalk wideWalk() {
-        if (wideWalk == null) wideWalk = new com.alex.test.village.raid.WideMapWalk(this, this::raidVillage);
-        return wideWalk;
-    }
-
     /** The village whose raid it came with; null for one summoned outside any raid. */
     @Nullable
     VillageManager raidVillage() {
@@ -162,11 +145,6 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
 
     public void setAction(WarlordAction action) {
         entityData.set(DATA_ACTION, action.ordinal());
-    }
-
-    /** When it last hit something or was hit (game time). */
-    public long lastFightTick() {
-        return lastFightTick;
     }
 
     private void setBase(net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute, double value) {
@@ -202,10 +180,8 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         // Same rank as the slam, after it: a crowd of three gets slammed, two get the spin.
         goalSelector.addGoal(1, new WarlordSpinGoal(this));
         goalSelector.addGoal(2, new WarlordChargeGoal(this));
-        // Ahead of the swing (3) and the raid's march (4): a goal only takes over from a
-        // worse-ranked one, and the swing runs whenever it has a target, reachable or not.
-        // Both give way by themselves when a foe is in reach.
-        goalSelector.addGoal(2, new WarlordUnstuck.DetourGoal(this));
+        // Ahead of the swing (3): a goal only takes over from a worse-ranked one, and the swing runs whenever it
+        // has a target, reachable or not. It gives way by itself when a foe is in reach.
         goalSelector.addGoal(2, new WarlordPoundGoal(this));
         goalSelector.addGoal(3, new WarlordSwingGoal(this));
         goalSelector.addGoal(8, new RandomStrollGoal(this, 0.8));
@@ -221,13 +197,6 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
                         && npc.level().canSeeSky(BlockPos.containing(npc.getEyePosition()))));
     }
 
-    /** Once a second: getting unstuck, and the glow when it has been out of a fight for long. */
-    @Override
-    protected void customServerAiStep() {
-        super.customServerAiStep();
-        if (tickCount % 20 == 0 && level() instanceof ServerLevel server) unstuck().check(server);
-    }
-
     /** In tick, not the AI step: the showcase's Warlord has no AI and still gets angry and shows its health. */
     @Override
     public void tick() {
@@ -235,20 +204,6 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         if (level().isClientSide() || isDeadOrDying()) return;
         if (!isEnraged() && WarlordMath.enraged(getHealth(), getMaxHealth())) enrage();
         bossBar.setProgress(getHealth() / getMaxHealth());
-    }
-
-    @Override
-    public boolean doHurtTarget(Entity target) {
-        boolean hit = super.doHurtTarget(target);
-        if (hit) lastFightTick = level().getGameTime();
-        return hit;
-    }
-
-    @Override
-    public boolean hurt(DamageSource source, float amount) {
-        boolean hurt = super.hurt(source, amount);
-        if (hurt) lastFightTick = level().getGameTime();
-        return hurt;
     }
 
     /**
@@ -264,9 +219,7 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
 
     /** Hurts {@code foe} with one of its heavy moves (the slam, the spin, the charge); false if it was blocked. */
     public boolean strike(LivingEntity foe, double damage) {
-        boolean hurt = foe.hurt(damageSources().mobAttack(this), (float) damage);
-        if (hurt) lastFightTick = level().getGameTime();
-        return hurt;
+        return foe.hurt(damageSources().mobAttack(this), (float) damage);
     }
 
     /**

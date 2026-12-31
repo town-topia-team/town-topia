@@ -210,7 +210,9 @@ public final class TownFightBar {
         // The Toller is no monster to count, but while he is here nothing is over.
         if (fight.alive > 0 || com.alex.test.village.raid.TollerRaid.isOn(manager)) {
             fight.clearSince = Long.MIN_VALUE;
-        } else if (fight.clearSince == Long.MIN_VALUE) {
+        } else if (fight.clearSince == Long.MIN_VALUE
+                // Somebody still lies there: "nobody died" would be too early, and his death a second fight.
+                || com.alex.test.village.villagers.cleric.behavior.KnockedDown.anybodyDown(manager, level)) {
             fight.clearSince = now;
         } else if (now - fight.clearSince >= ALL_CLEAR_TICKS) {
             end(manager, level, fight, inTown);

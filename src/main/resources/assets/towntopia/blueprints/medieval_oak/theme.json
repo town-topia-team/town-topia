@@ -4,18 +4,18 @@
   "description": "Oak beams, cobblestone and stone. A whole village, from the Town Hall to the Mage Tower.",
   "icon": "minecraft:oak_log",
   "buildings": [
-    { "file": "town_hall.nbt", "name": "Town Hall", "description": "The heart of the village, with 2 beds." },
-    { "file": "2_bed_house.nbt", "name": "2 Bed House", "description": "A small house with 2 beds." },
-    { "file": "4_bed_house.nbt", "name": "4 Bed House", "description": "A tall house with 4 beds." },
-    { "file": "6_bed_house.nbt", "name": "6 Bed House", "description": "A big house with 6 beds." },
-    { "file": "storage_room.nbt", "name": "Storage Room", "description": "Chests and barrels for the village's goods, plus crafting tables, a stonecutter and furnaces." },
-    { "file": "kitchen.nbt", "name": "Kitchen", "description": "A furnace, a smoker and campfires for the cooks." },
-    { "file": "forge.nbt", "name": "Forge", "description": "An anvil, a blast furnace and a cauldron for the blacksmith." },
-    { "file": "butchery.nbt", "name": "Butchery", "description": "Campfires and a grindstone for the butcher." },
-    { "file": "tavern.nbt", "name": "Tavern", "description": "Chairs for evenings out, and 2 beds." },
-    { "file": "library.nbt", "name": "Library", "description": "Bookshelves, an enchanting table and chairs for reading." },
-    { "file": "school.nbt", "name": "School", "description": "Chairs and lecterns for lessons." },
-    { "file": "barracks.nbt", "name": "Barracks", "description": "10 beds for the guards." },
-    { "file": "mage_tower.nbt", "name": "Mage Tower", "description": "Bookshelves, an enchanting table and 8 beds." }
+    { "file": "town_hall.nbt", "name": "Town Hall", "type": "town_hall", "description": "The heart of the village, with 2 beds." },
+    { "file": "2_bed_house.nbt", "name": "2 Bed House", "type": "2_bed_house", "description": "A small house with 2 beds." },
+    { "file": "4_bed_house.nbt", "name": "4 Bed House", "type": "4_bed_house", "description": "A tall house with 4 beds." },
+    { "file": "6_bed_house.nbt", "name": "6 Bed House", "type": "6_bed_house", "description": "A big house with 6 beds." },
+    { "file": "storage_room.nbt", "name": "Storage Room", "type": "storage", "description": "Chests and barrels for the village's goods, plus crafting tables, a stonecutter and furnaces." },
+    { "file": "kitchen.nbt", "name": "Kitchen", "type": "kitchen", "description": "A furnace, a smoker and campfires for the cooks." },
+    { "file": "forge.nbt", "name": "Forge", "type": "forge", "description": "An anvil, a blast furnace and a cauldron for the blacksmith." },
+    { "file": "butchery.nbt", "name": "Butchery", "type": "butchery", "description": "Campfires and a grindstone for the butcher." },
+    { "file": "tavern.nbt", "name": "Tavern", "type": "tavern", "description": "Chairs for evenings out, and 2 beds." },
+    { "file": "library.nbt", "name": "Library", "type": "library", "description": "Bookshelves, an enchanting table and chairs for reading." },
+    { "file": "school.nbt", "name": "School", "type": "school", "description": "Chairs and lecterns for lessons." },
+    { "file": "barracks.nbt", "name": "Barracks", "type": "barracks", "description": "10 beds for the guards." },
+    { "file": "mage_tower.nbt", "name": "Mage Tower", "type": "mage_tower", "description": "Bookshelves, an enchanting table and 8 beds." }
   ]
 }

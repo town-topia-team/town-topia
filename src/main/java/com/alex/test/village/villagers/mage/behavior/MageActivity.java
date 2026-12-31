@@ -192,6 +192,7 @@ public final class MageActivity extends WorkActivity {
     private boolean hurrying;
     @Nullable private MoveActivity patrolMove;
     private int patrolPause;
+    private final com.alex.test.village.villagers.guard.behavior.patrol.OffTheToller offTheToller = new com.alex.test.village.villagers.guard.behavior.patrol.OffTheToller();
 
     /**
      * Spell cooldowns, and whether Starfall has fallen this fight, kept per
@@ -325,6 +326,11 @@ public final class MageActivity extends WorkActivity {
         // A trip under way is called off, not left hanging, while danger is about.
         if (getReagents != null && (combatCooldown > 0 || GuardAlertSystem.hasEmergencyForGuard(ctx))) {
             cancelAcquire(ctx);
+        }
+        // Nothing to do about the Toller: away from him before any patrol, or it stood there and looked on.
+        if (workEnabled && offTheToller.isNeeded(ctx)) {
+            if (!offTheToller.isWalking()) cancelPatrol(ctx);
+            if (offTheToller.tick(ctx)) return Status.RUNNING;
         }
         if (combatCooldown > 0) return Status.RUNNING;
         // Working off: it still defends itself (above), but does no duty.
@@ -1213,6 +1219,7 @@ public final class MageActivity extends WorkActivity {
     // =========================================================================
 
     private Status tickPatrol(Context ctx) {
+
         if (patrolPause > 0) {
             patrolPause--;
             return Status.RUNNING;
@@ -1231,6 +1238,7 @@ public final class MageActivity extends WorkActivity {
     }
 
     private void cancelPatrol(Context ctx) {
+        offTheToller.stop(ctx);
         postPatrol.cancel(ctx);
         if (patrolMove == null) return;
         patrolMove.stop(ctx);

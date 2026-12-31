@@ -73,13 +73,29 @@ public final class MerchantParcels extends SavedData {
         online.inventoryMenu.sendAllDataToRemote();
     }
 
-    /** Emeralds as stacks of at most 64. */
+    /** Plain emeralds as stacks of at most 64. For a payment that goes back, use {@link #giveBack}. */
     public static void giveEmeralds(MinecraftServer server, UUID player, int emeralds) {
         while (emeralds > 0) {
             int n = Math.min(64, emeralds);
             give(server, player, new ItemStack(net.minecraft.world.item.Items.EMERALD, n));
             emeralds -= n;
         }
+    }
+
+    /**
+     * Gives back {@code emeralds} a player paid, as the very ones they paid with ({@code paid}, copies kept when they were
+     * taken): a village's own emeralds come back as that village's, which its Mayor takes, not as plain ones. Never more
+     * than {@code emeralds}; any that {@code paid} does not cover (kept by an older version) come back plain.
+     */
+    public static void giveBack(MinecraftServer server, UUID player, int emeralds, List<ItemStack> paid) {
+        int owed = emeralds;
+        for (ItemStack s : paid) {
+            int n = Math.min(owed, s.getCount());
+            if (n <= 0) continue;
+            give(server, player, s.copyWithCount(n));
+            owed -= n;
+        }
+        giveEmeralds(server, player, owed);
     }
 
     /**

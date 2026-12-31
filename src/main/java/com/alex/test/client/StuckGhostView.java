@@ -224,11 +224,6 @@ public final class StuckGhostView {
             box(buf, m, cur.wantX() - 0.1, cur.wantY(), cur.wantZ() - 0.1, cur.wantX() + 0.1, cur.wantY() + 0.2,
                     cur.wantZ() + 0.1, 255, 80, 255, 255);
         }
-        if (cur.navNext() != Long.MIN_VALUE) {
-            BlockPos next = BlockPos.of(cur.navNext());
-            box(buf, m, next.getX() + 0.2, next.getY(), next.getZ() + 0.2, next.getX() + 0.8, next.getY() + 0.1,
-                    next.getZ() + 0.8, 60, 230, 230, 255);
-        }
         if (cur.blockedPos() != Long.MIN_VALUE) {
             BlockPos stop = BlockPos.of(cur.blockedPos());
             box(buf, m, stop.getX() - 0.01, stop.getY() - 0.01, stop.getZ() - 0.01,
@@ -313,9 +308,9 @@ public final class StuckGhostView {
                 rel, -rel / 20.0, at + 1, frames.size(), at == frames.size() - 1 ? "   CAUGHT HERE" : ""),
                 0xFF9FE0FF, width);
         for (String part : cur.text().split("\n")) add(lines, font, part, 0xFFE8E8E8, width);
-        add(lines, font, "Trail: blue Minecraft path, orange straight, green door, purple ladder, red hop, cyan feet off ground, "
+        add(lines, font, "Trail: orange straight, green door, purple ladder, red hop, cyan feet off ground, "
                 + "pink route follower.", 0xFF9A9A9A, width);
-        add(lines, font, "Yellow square: waypoint it heads for. Magenta: move control aim. Cyan: Minecraft's next point. "
+        add(lines, font, "Yellow square: waypoint it heads for. Magenta: move control aim. "
                 + "Red box: block that stopped it. White lines: move asked (dim) and got.", 0xFF9A9A9A, width);
         add(lines, font, "[ and ] step a tick, Shift for a second, \\ hides this.", 0xFF7FE08A, width);
 

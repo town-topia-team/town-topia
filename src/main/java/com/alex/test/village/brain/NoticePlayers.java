@@ -34,10 +34,9 @@ public final class NoticePlayers {
     /**
      * So many ticks they still have each other: enough for a whole greeting on the way (which ones: {@link NoticeChoice.Meeting#ticks})
      * and on the spot, enough for a quick one. On the spot it first turns to them, so many degrees a tick.
+     * With less than that it does nothing (heads going round after everybody who hurried by were creepy), and still owes a greeting.
      */
     private static final int WHOLE = 32, WHOLE_STANDING = 40, QUICK = 20, TURNS = 9;
-    /** Less than that: only a look, for so long, and not again for a while. It still owes a greeting then. */
-    private static final int LOOKS = 30, LOOKS_AGAIN = 200;
     /** So long apart, in ticks, and it is a new meeting. */
     private static final long APART = 6000;
     /** At most one in a village in so many ticks. */
@@ -56,8 +55,6 @@ public final class NoticePlayers {
     private static final double PASSES = 1.2, AFTER = 7;
     /** They have just gone by: so many ticks ago they were still ahead of it or beside it. Who follows it never was. */
     private static final int GONE_BY = 40;
-    /** Further round than this its head does not go for only a look. */
-    private static final float LOOKS_ROUND = 105f;
     /** One in so many on their way stops for a greeting, the others walk on. */
     private static final int STOPS_ONE_IN = 5;
     /** In the player's view: a greeting nobody sees is none. */
@@ -71,7 +68,7 @@ public final class NoticePlayers {
         long backOn = Long.MIN_VALUE, away;
         /** Where the player was from it, when last looked at. */
         double x, z;
-        long seenAt = Long.MIN_VALUE / 2, lookedAt = Long.MIN_VALUE / 2, frontAt = Long.MIN_VALUE / 2;
+        long seenAt = Long.MIN_VALUE / 2, frontAt = Long.MIN_VALUE / 2;
         final GreetPace.Nod nod = new GreetPace.Nod();
 
         /** That player hit it, or killed somebody of its own, today or a moment ago. */
@@ -84,7 +81,7 @@ public final class NoticePlayers {
     private static final int HURT_FOR = 6000;
 
     /** What there is time for. */
-    private enum Time { WHOLE, HURRIED, LOOK }
+    private enum Time { WHOLE, HURRIED }
 
     /** A meeting about to happen. {@code past}: it is on its way and they have just gone by. {@code ticks}: they have each other for so long. */
     private record Chance(NpcEntity npc, VillagerModel model, Pair pair, double far, boolean walks, boolean past, boolean afar, boolean right, Time time, int ticks) {}
@@ -199,10 +196,10 @@ public final class NoticePlayers {
                     npc.meets(player.getUUID());
                 }
                 if (talks != null || model.brain().careHoldActive()) continue;
-                // Whoever they hit does not wait for its turn in the crowd; and only a look is no greeting.
-                boolean turn = may || pair.hurt(day, now);
-                Chance chance = chance(npc, model, pair, player, Math.sqrt(far), dx, dz, now, day, turn, sad(village, model, npc, now));
-                if (chance == null || !turn && chance.time != Time.LOOK) continue;
+                // Not its turn in the crowd (its one wave from far off is kept for later); whoever they hit does not wait for one.
+                if (!may && !pair.hurt(day, now)) continue;
+                Chance chance = chance(npc, model, pair, player, Math.sqrt(far), dx, dz, now, day, sad(village, model, npc, now));
+                if (chance == null) continue;
                 best = chance;
                 bestFar = far;
             }
@@ -210,24 +207,21 @@ public final class NoticePlayers {
         }
     }
 
-    /**
-     * Whether the two could greet now, the player being at {@code pair} from it and moving so from where it is; else null.
-     * Not its {@code turn} in the crowd: its one wave from far off is kept for later.
-     */
+    /** Whether the two could greet now, the player being at {@code pair} from it and moving so from where it is; else null. */
     @javax.annotation.Nullable
-    private static Chance chance(NpcEntity npc, VillagerModel model, Pair pair, ServerPlayer player, double far, double dx, double dz, long now, long day, boolean turn, boolean sad) {
+    private static Chance chance(NpcEntity npc, VillagerModel model, Pair pair, ServerPlayer player, double far, double dx, double dz, long now, long day, boolean sad) {
         boolean walks = !isFree(npc, model);
         if (!walks) {
             Passage passage = Passage.standing(pair.x, pair.z, dx, dz, GREETS + 3);
             if (far > Passage.reach(passage.closing(), GREETS, SEES)) {
-                if (!turn || pair.farRolled || npc.isChairSeated() || !sees(npc, player)) return null;
+                if (pair.farRolled || npc.isChairSeated() || !sees(npc, player)) return null;
                 pair.farRolled = true;
                 return npc.getRandom().nextInt(FAR_ONE_IN) != 0 ? null
                         : new Chance(npc, model, pair, far, false, false, true, off(npc, player) > 0, Time.WHOLE, passage.ticks());
             }
             float round = Math.abs(off(npc, player));
             Time time = time(passage.ticks() - (npc.isChairSeated() ? 0 : (int) (round / TURNS)), WHOLE_STANDING);
-            return !sees(npc, player) || time == Time.LOOK && (round > LOOKS_ROUND || now - pair.lookedAt < LOOKS_AGAIN) || waits(time, far) ? null
+            return time == null || waits(time, far) || !sees(npc, player) ? null
                     : new Chance(npc, model, pair, far, false, false, false, off(npc, player) > 0, time, passage.ticks());
         }
         if (pair.hurt(day, now) || far < PASSES || sad || !onItsWay(npc, model)) return null;
@@ -240,8 +234,7 @@ public final class NoticePlayers {
         Passage passage = Passage.of(pair.x, pair.z, dx, dz, npc.yBodyRot, BESIDE, GREETS + 3);
         if (far > Passage.reach(passage.closing(), GREETS, SEES)) return null;
         Time time = time(passage.ticks(), WHOLE);
-        // Beside it, and out of its sight in a moment: nothing any more.
-        if (time == Time.LOOK && (Math.abs(off) > AHEAD || now - pair.lookedAt < LOOKS_AGAIN) || waits(time, far) || !sees(npc, player)) return null;
+        if (time == null || waits(time, far) || !sees(npc, player)) return null;
         return new Chance(npc, model, pair, far, true, false, false, passage.right(), time, passage.ticks());
     }
 
@@ -250,8 +243,10 @@ public final class NoticePlayers {
         return time == Time.HURRIED && far > GREETS;
     }
 
+    /** Null: they are gone in a moment. */
+    @javax.annotation.Nullable
     private static Time time(int ticks, int whole) {
-        return ticks >= whole ? Time.WHOLE : ticks >= QUICK ? Time.HURRIED : Time.LOOK;
+        return ticks >= whole ? Time.WHOLE : ticks >= QUICK ? Time.HURRIED : null;
     }
 
     private GreetPace pace(ServerPlayer player) {
@@ -315,11 +310,6 @@ public final class NoticePlayers {
     private void notice(Chance chance, ServerPlayer player, long now, long day, boolean sad) {
         NpcEntity npc = chance.npc;
         Pair pair = chance.pair;
-        if (chance.time == Time.LOOK) {
-            pair.lookedAt = now;
-            npc.lookAfter(player, LOOKS);
-            return;
-        }
         // Nobody stops for one who has gone by or is gone in a moment, nor with its arms full or in a doorway, nor with a gate
         // open behind it: others want through, or out.
         boolean walks = chance.walks && (chance.past || chance.time != Time.WHOLE || npc.getBuildLoad() != null

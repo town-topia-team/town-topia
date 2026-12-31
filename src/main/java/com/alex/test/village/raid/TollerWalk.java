@@ -7,7 +7,6 @@ import com.alex.test.village.NavNode;
 import com.alex.test.village.NavReachability;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.raid.toller.ArrivalPath;
@@ -21,12 +20,10 @@ import com.alex.test.village.walk.WalkRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.BellBlock;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -36,8 +33,7 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * How the Toller gets to the village bell: along the village map, under {@link RouteRules#toller}, by the walk all bodies share ({@link LedWalk}; before
- * 12-30 {@link RaiderMapWalk} and Minecraft's path in legs, still there while {@link WalkFeel#ownWalkToller} is off). He walks only while {@link Toller}
+ * How the Toller gets to the village bell: along the village map, under {@link RouteRules#toller}, by the walk all bodies share ({@link LedWalk}). He walks only while {@link Toller}
  * asks for it, tick by tick, so he may stop for a toll anywhere. When he gets nowhere, {@link #nearer} says where he may come up out of the ground.
  */
 public final class TollerWalk {
@@ -55,8 +51,6 @@ public final class TollerWalk {
     private static final int BELLS = 4, GOAL_CHECKS = 4;
     /** The goal is looked up again this often (a bell broken or placed). */
     private static final long GOAL_TICKS = 200;
-    private static final double DIRECT_SQ = 20.0 * 20.0;
-    private static final int LEG_MOST_TICKS = 400, ASK_TICKS = 20;
     /** Where he comes up: this much nearer at least, away from players, with room over his head. */
     private static final double NEARER_BY = 5;
     private static final int[] RISE_REACH = {16, 32, 56};
@@ -77,28 +71,24 @@ public final class TollerWalk {
     private static final Habits HABITS = new Habits(20, 20, 8, 3, 1.5, 3, 2, 0, 60, 60);
 
     private final LedWalk own;
-    private final RaiderMapWalk map;
     @Nullable private BlockPos goal, bell;
     private long goalAt = Long.MIN_VALUE / 2;
-    private int askedAt = Integer.MIN_VALUE / 2;
-    private boolean leg;
     private double pace = PACE;
 
     public TollerWalk(Toller toller, VillageManager village) {
         this.toller = toller;
         this.village = village;
-        this.map = new RaiderMapWalk(toller, village.raids());
         ServerLevel level = (ServerLevel) toller.level();
         this.own = new LedWalk(toller, () -> village, walk -> new WalkRules(HABITS, graph -> RouteRules.toller(level, village, graph)), true);
         // Else Minecraft would throw him out of the water with every stroke.
-        if (WalkFeel.ownWalkToller) toller.getNavigation().setCanFloat(true);
+        toller.getNavigation().setCanFloat(true);
     }
 
     /** Where he may walk; null: there is no map. */
     @Nullable
     private RouteRules rules(ServerLevel level) {
         NavGraph graph = village.getGraph();
-        return !WalkFeel.ownWalkToller ? map.rulesNow(level) : graph == null ? null : own.mayWalkOn(graph);
+        return graph == null ? null : own.mayWalkOn(graph);
     }
 
     /** What he walks as he was made. */
@@ -206,7 +196,7 @@ public final class TollerWalk {
                     if (last != null && last.distSqr(feet) < 9 || !joined.test(node) || sky && !level.canSeeSky(feet)) continue;
                     if (checks-- <= 0) break;
                     last = feet;
-                    if (RaiderMapWalk.raiderReaches(graph, rules, start.feetPos(), feet, RISE_TILES)) return feet;
+                    if (RaidCamp.raiderReaches(graph, rules, start.feetPos(), feet, RISE_TILES)) return feet;
                 }
             }
         }
@@ -292,7 +282,7 @@ public final class TollerWalk {
         round.removeIf(joined.negate());
         if (round.size() < FIGHT_TILES) return false;
         round.sort(Comparator.comparingDouble(node -> node.feetPos().distSqr(feet)));
-        return RaiderMapWalk.raiderReaches(graph, rules, from, round.get(0).feetPos(), RISE_TILES);
+        return RaidCamp.raiderReaches(graph, rules, from, round.get(0).feetPos(), RISE_TILES);
     }
 
     /** So far round his place at the bell is looked at, and so many tiles there people must be able to stand on. */
@@ -317,55 +307,23 @@ public final class TollerWalk {
         BlockPos to = goal(level);
         if (to == null) return true;
         // At the end of a way and yet not there: that was as near as the ground goes.
-        if (WalkFeel.ownWalkToller) return own.tick(to, pace, true) == State.GOING;
-        if (map.tick(to, pace, RaiderMapWalk.Goal.PLACE)) leg = false;
-        else leg(to);
-        return true;
-    }
-
-    private void leg(BlockPos to) {
-        PathNavigation nav = toller.getNavigation();
-        int age = toller.tickCount - askedAt;
-        if (leg && !nav.isDone() && age < LEG_MOST_TICKS) return;
-        // Asked at most once a second, also when no way was found.
-        if (age < ASK_TICKS || !toller.onGround() && !toller.isInLiquid()) return;
-        askedAt = toller.tickCount;
-        Vec3 dest = Vec3.atBottomCenterOf(to);
-        if (toller.distanceToSqr(dest) > DIRECT_SQ) {
-            Vec3 part = RaidLegs.pickLeg(toller, dest, false);
-            if (part == null) part = RaidLegs.pickLeg(toller, dest, true);
-            if (part != null) dest = part;
-        }
-        double x = dest.x, y = dest.y, z = dest.z;
-        Path path = RaidLegs.far(toller, n -> n.createPath(x, y, z, 1));
-        if (RaidLegs.isHalf(path)) path = null;
-        leg = nav.moveTo(path, pace);
-        RaidNavCount.note(RaidNavCount.Site.TOLLER, toller, leg);
+        return own.tick(to, pace, true) == State.GOING;
     }
 
     /** He stands still for a toll; the way he is on is kept. */
     public void rest() {
         toller.getNavigation().stop();
-        leg = false;
     }
 
     /** Another way, looked for at once. */
     public void otherWay() {
-        if (WalkFeel.ownWalkToller) {
-            own.goesRound();
-            return;
-        }
-        stop();
-        map.planNow();
+        own.goesRound();
     }
 
     /** Forgets the way; gates he opened are shut behind him. */
     public void stop() {
-        map.drop();
         own.stop();
         toller.getNavigation().stop();
-        leg = false;
-        askedAt = Integer.MIN_VALUE / 2;
     }
 
     /**
@@ -412,7 +370,7 @@ public final class TollerWalk {
 
     /** Asked from there, not from the bell: out of a pen or off a roof the search ends after a few tiles, from the bell it only got lost in the wide village. */
     private static boolean goesOnFrom(NavGraph graph, RouteRules rules, BlockPos spot, BlockPos to) {
-        return RaiderMapWalk.raiderReaches(graph, rules, to, spot, RISE_TILES);
+        return RaidCamp.raiderReaches(graph, rules, to, spot, RISE_TILES);
     }
 
     /** Where a raid begins, and how long the way from there to the bell is (blocks). */

@@ -272,6 +272,11 @@ final class VillageBlockMesh {
         return reachable <= 0 ? 1 : Math.min(1, built / (float) reachable);
     }
 
+    /** The pieces farthest from the middle are left out: over {@link #MAX_BYTES}. */
+    boolean cutShort() {
+        return cutShort;
+    }
+
     /** Pieces whose chunks the client does not hold (too far from the player, or still arriving). */
     int waitingPieces() {
         return cutShort ? 0 : waiting.size();
@@ -500,25 +505,45 @@ final class VillageBlockMesh {
         if (level == null) return;
         pos.set(x, y, z);
         BlockState state = level.getBlockState(pos);
-        if (state.isAir()) return;
+        if (state.isAir() || CANT_DRAW.contains(state)) return;
+        try {
+            drawBlock(dispatcher, tesselator, level, state, x, y, z);
+        } catch (RuntimeException e) {
+            // A modded block that needs the real world around it: left out of the map, instead of a crash.
+            CANT_DRAW.add(state);
+            LOGGER.warn("[VillageMap] {} can't be drawn on the map and is left out", state, e);
+        }
+    }
+
+    /** Blocks whose drawing failed once, until the game is closed. */
+    private static final java.util.Set<BlockState> CANT_DRAW = new java.util.HashSet<>();
+
+    private void drawBlock(BlockRenderDispatcher dispatcher, ModelBlockRenderer tesselator, AreaLevel level, BlockState state,
+                           int x, int y, int z) {
         FluidState fluid = state.getFluidState();
         if (!fluid.isEmpty()) {
             MapConsumer out = consumers[layerFor(ItemBlockRenderTypes.getRenderLayer(fluid))];
             // The liquid renderer writes positions inside the chunk section.
             out.offset((x & ~15) - centerX, (y & ~15) - centerY, (z & ~15) - centerZ);
-            dispatcher.renderLiquid(pos, level, out, state, fluid);
-            out.offset(0, 0, 0);
+            try {
+                dispatcher.renderLiquid(pos, level, out, state, fluid);
+            } finally {
+                out.offset(0, 0, 0);
+            }
         }
         if (state.getRenderShape() != RenderShape.MODEL || buried(level, state)) return;
         BakedModel model = dispatcher.getBlockModel(state);
         long seed = state.getSeed(pos);
         pose.pushPose();
-        pose.translate(x - centerX, y - centerY, z - centerZ);
-        for (RenderType type : model.getRenderTypes(state, random, ModelData.EMPTY)) {
-            tesselator.tesselateBlock(level, model, state, pos, pose, consumers[layerFor(type)], true, random, seed,
-                    OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
+        try {
+            pose.translate(x - centerX, y - centerY, z - centerZ);
+            for (RenderType type : model.getRenderTypes(state, random, ModelData.EMPTY)) {
+                tesselator.tesselateBlock(level, model, state, pos, pose, consumers[layerFor(type)], true, random, seed,
+                        OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
+            }
+        } finally {
+            pose.popPose();
         }
-        pose.popPose();
     }
 
     /**

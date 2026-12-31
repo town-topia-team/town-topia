@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.builder.plan;
 
+import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -53,13 +54,13 @@ public final class BuilderPlanItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
         if (BuilderPlans.isCopyPlan(stack)) {
-            lines.add(Component.literal("Right click a building to copy it.").withStyle(ChatFormatting.GRAY));
-            lines.add(Component.literal("Gone once the copy is saved.").withStyle(ChatFormatting.GRAY));
+            lines.add(Tr.c("chat.dynamicvillages.builder.plan_tip_copy", "Right click a building to copy it.").withStyle(ChatFormatting.GRAY));
+            lines.add(Tr.c("chat.dynamicvillages.builder.plan_tip_copy_gone", "Gone once the copy is saved.").withStyle(ChatFormatting.GRAY));
             return;
         }
         String name = BuilderPlans.blueprintName(stack);
-        if (name != null) lines.add(Component.literal("Blueprint: " + name).withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Hold it to see the building where you look.").withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Gone once you confirm a spot.").withStyle(ChatFormatting.GRAY));
+        if (name != null) lines.add(Tr.c("chat.dynamicvillages.builder.plan_tip_name", "Blueprint: %s", name).withStyle(ChatFormatting.GRAY));
+        lines.add(Tr.c("chat.dynamicvillages.builder.plan_tip_hold", "Hold it to see the building where you look.").withStyle(ChatFormatting.GRAY));
+        lines.add(Tr.c("chat.dynamicvillages.builder.plan_tip_gone", "Gone after the order, unless you tick Place another.").withStyle(ChatFormatting.GRAY));
     }
 }

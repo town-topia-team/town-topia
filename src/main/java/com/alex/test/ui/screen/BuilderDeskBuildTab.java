@@ -1,5 +1,8 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.village.villagers.builder.project.BuildingNames;
+import com.alex.test.DynamicVillages;
+import com.alex.test.Tr;
 import com.alex.test.client.BlueprintFiles;
 import com.alex.test.client.CopiedBlueprintSaver;
 import com.alex.test.client.DroppedBlueprintFiles;
@@ -7,6 +10,7 @@ import com.alex.test.network.BuilderDeskPayloads;
 import com.alex.test.network.BuilderPlanPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType;
+import com.alex.test.village.villagers.builder.blueprint.BlockSwap;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintException;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintMaterials;
@@ -22,6 +26,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Items;
@@ -35,12 +40,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static com.alex.test.ui.screen.StorageUi.ACCENT;
 import static com.alex.test.ui.screen.StorageUi.DENIED;
@@ -60,9 +69,10 @@ import static com.alex.test.ui.screen.StorageUi.inside;
  * one reads it in full (also off-thread), works out its materials, type and preview
  * cells there, and only the model recording happens on the render thread, once.
  *
- * <p>With a village border the view has two modes: Village (the whole village with the
- * blueprint as a ghost to turn and place, {@link VillageModelView}) and Blueprint (the
- * blueprint alone, {@link BlueprintPreviewView}). The village model holds GPU buffers,
+ * <p>The view has three sides: Village (with a village border: the whole village with the
+ * blueprint as a ghost to turn and place, {@link VillageModelView}), Blueprint (the blueprint
+ * alone, {@link BlueprintPreviewView}) and Blocks (every block it takes and which of them the
+ * village has, {@link BlueprintBlockList}). The village model holds GPU buffers,
  * so it is made the first time it shows and freed by {@link #releaseGpu}.
  *
  * <p>"+ Copy a building" turns the tab into copy mode: the list shows the village's
@@ -79,27 +89,30 @@ import static com.alex.test.ui.screen.StorageUi.inside;
 final class BuilderDeskBuildTab {
     static final int LIST_W = 172;
     private static final int ROW_H = 24, ROW_GAP = 2, GROUP_H = 14, DETAILS_H = 62, GAP = 8;
-    private static final int SWITCH_W = 54, CONTROL_H = 16;
+    private static final int CONTROL_H = 16;
     private static final int SEGMENT_Y = 6, SEARCH_Y = 26, LIST_Y = 48;
     /** The fold button at the end of the list's tabs, and the strip the list folds into. */
     private static final int FOLD_BUTTON = 16, FOLDED_W = 22;
-    private static final String RESET_LABEL = "Reset view";
-    private static final String BUILD_LABEL = "Build";
-    /** Gives a Builder's plan to place the picked blueprint in the real world. */
-    private static final String WORLD_LABEL = "Preview in world";
     private static final int BUILD_W = 64;
     /** Build over Preview in world, at the right end of the details; Save while copying. */
     private static final int BUTTON_H = 18, BUTTON_GAP = 3;
     /** The details' text: the name, then up to this many rows of this height. */
     private static final int TEXT_ROWS = 4, TEXT_ROW = 10;
-    private static final String SAVE_LABEL = "Save";
     /** Names of the box sides, in {@link BuildingCopier#SIDES} order. */
-    private static final String[] SIDE_NAMES = {"West", "East", "Bottom", "Top", "North", "South"};
-    /** Ticks between two copy requests, a little over the server's own wait. */
-    private static final int COPY_SEND_GAP = 4;
-    private static final String NAME_LABEL = "Name";
+    private static String sideName(int side) {
+        return switch (side) {
+            case 0 -> Tr.s("screen.dynamicvillages.builder_desk.side_west", "West");
+            case 1 -> Tr.s("screen.dynamicvillages.builder_desk.side_east", "East");
+            case 2 -> Tr.s("screen.dynamicvillages.builder_desk.side_bottom", "Bottom");
+            case 3 -> Tr.s("screen.dynamicvillages.builder_desk.side_top", "Top");
+            case 4 -> Tr.s("screen.dynamicvillages.builder_desk.side_north", "North");
+            default -> Tr.s("screen.dynamicvillages.builder_desk.side_south", "South");
+        };
+    }
     /** A copy of a registered building whose room the village can't find right now (no floor to start from). */
-    static final String NO_FLOOR_MESSAGE = "The village can't find this building's room right now, so its floor may be missing.";
+    static String noFloorMessage() {
+        return Tr.s("screen.dynamicvillages.builder_desk.no_floor", "The village can't find this building's room right now, so its floor may be missing.");
+    }
     /** The square icon button left of Reset view that opens and closes the full window view. */
     private static final int FULL_BUTTON = 20;
     // The drop map: its strip of files, the line over the map, its buttons.
@@ -107,41 +120,70 @@ final class BuilderDeskBuildTab {
     /** The Open folder button (under the list, on top of the drop map's strip) and its drawn folder's colours. */
     private static final int FOLDER_H = 20;
     private static final int FOLDER_BACK = 0xFFB07A26, FOLDER_FRONT = 0xFFE6B847, FOLDER_EDGE = 0xFFF6D77A;
-    private static final String DROP_LABEL = "Place on the map";
-    private static final String DROP_HELP = "Drag a building onto the map. You can also drag files from your computer "
-            + "onto this window.";
-    private static final String DROP_NEXT = "Drag a building from the left onto the map. Turn it with Rotate and Flip, "
-            + "then press Build.";
-    private static final String NO_MAP = "The village map is still being made. Stay in the village a moment.";
-    private static final String NO_VILLAGE = "This Builder belongs to no village, so there is no map.";
-    private static final String FOLDER_LABEL = "Open folder";
-    private static final String CLOSE_LABEL = "Close";
+    private static String resetLabel() { return Tr.s("screen.dynamicvillages.builder_desk.reset_view", "Reset view"); }
+    private static String buildLabel() { return Tr.s("screen.dynamicvillages.builder_desk.build", "Build"); }
+    /** Gives a Builder's plan to place the picked blueprint in the real world. */
+    private static String worldLabel() { return Tr.s("screen.dynamicvillages.builder_desk.preview_world", "Preview in world"); }
+    private static String saveLabel() { return Tr.s("screen.dynamicvillages.builder_desk.save", "Save"); }
+    private static String sureLabel() { return Tr.s("screen.dynamicvillages.builder_desk.sure", "Sure?"); }
+    private static String nameLabel() { return Tr.s("screen.dynamicvillages.builder_desk.name", "Name"); }
+    private static String dropLabel() { return Tr.s("screen.dynamicvillages.builder_desk.drop_label", "Place on the map"); }
+    private static String folderLabel() { return Tr.s("screen.dynamicvillages.builder_desk.open_folder", "Open folder"); }
+    private static String closeLabel() { return Tr.s("screen.dynamicvillages.builder_desk.close", "Close"); }
     /** How far a press on a strip file moves before it is a drag, not a click. */
     private static final double DRAG_SLOP = 4;
 
+    /** What the view shows of the picked building; the switch in its top left corner. */
+    private enum Side {
+        VILLAGE(() -> Tr.s("screen.dynamicvillages.builder_desk.view_village", "Village"), () -> Tr.s("screen.dynamicvillages.builder_desk.view_village_tip", "Your village, with the building on it.")),
+        BLUEPRINT(() -> Tr.s("screen.dynamicvillages.builder_desk.view_blueprint", "Blueprint"), () -> Tr.s("screen.dynamicvillages.builder_desk.view_blueprint_tip", "Just the building on its own.")),
+        BLOCKS(() -> Tr.s("screen.dynamicvillages.builder_desk.blocks", "Blocks"), () -> Tr.s("screen.dynamicvillages.builder_desk.view_blocks_tip", "Every block it takes, and which the village has."));
+
+        final Supplier<String> label, help;
+
+        Side(Supplier<String> label, Supplier<String> help) {
+            this.label = label;
+            this.help = help;
+        }
+    }
+
     private enum Segment {
-        FILES("Files"), COPIED("Copied");
+        FILES(() -> Tr.s("screen.dynamicvillages.builder_desk.files", "Files")), COPIED(() -> Tr.s("screen.dynamicvillages.builder_desk.copied", "Copied"));
 
-        final String label;
+        final Supplier<String> label;
 
-        Segment(String label) {
+        Segment(Supplier<String> label) {
             this.label = label;
         }
     }
 
     /** The buttons along the bottom of the village view. */
     private enum Control {
-        TURN("Rotate", "Rotates the building a quarter turn.", "Key: R"),
-        MIRROR("Flip", "Flips it like a mirror. Click again to flip it another way.", "Key: M"),
-        UP("Up", "Moves it one block higher.", "Key: Page Up"),
-        DOWN("Down", "Moves it one block lower. It may sink into the ground.", "Key: Page Down");
+        TURN(() -> Tr.s("screen.dynamicvillages.builder_desk.rotate", "Rotate"), () -> Tr.s("screen.dynamicvillages.builder_desk.rotate_tip", "Rotates the building a quarter turn.\nKey: R")),
+        MIRROR(() -> Tr.s("screen.dynamicvillages.builder_desk.flip", "Flip"), () -> Tr.s("screen.dynamicvillages.builder_desk.flip_tip", "Flips it like a mirror. Click again to flip it another way.\nKey: M")),
+        UP(() -> Tr.s("screen.dynamicvillages.builder_desk.up", "Up"), () -> Tr.s("screen.dynamicvillages.builder_desk.up_tip", "Moves it one block higher. It stays that\nhigh when you pick another spot.\nKey: Page Up")),
+        DOWN(() -> Tr.s("screen.dynamicvillages.builder_desk.down", "Down"), () -> Tr.s("screen.dynamicvillages.builder_desk.down_tip", "Moves it one block lower. It may sink into the ground.\nKey: Page Down"));
 
-        final String label, help, key;
+        final Supplier<String> label, help;
 
-        Control(String label, String help, String key) {
+        Control(Supplier<String> label, Supplier<String> help) {
             this.label = label;
             this.help = help;
-            this.key = key;
+        }
+    }
+
+    /** Over those buttons, for a file that is a whole box of land with a building in it. */
+    private enum Land {
+        KEEP(() -> Tr.s("screen.dynamicvillages.builder_desk.keep_ground", "Keep the ground"),
+                () -> Tr.s("screen.dynamicvillages.builder_desk.keep_ground_tip", "The rooms are emptied, but the land\naround the building stays as it is.")),
+        CLEAR(() -> Tr.s("screen.dynamicvillages.builder_desk.clear_box", "Clear the box"),
+                () -> Tr.s("screen.dynamicvillages.builder_desk.clear_box_tip", "Digs out the whole box, so nothing\nis left standing next to the building."));
+
+        final Supplier<String> label, help;
+
+        Land(Supplier<String> label, Supplier<String> help) {
+            this.label = label;
+            this.help = help;
         }
     }
 
@@ -165,11 +207,15 @@ final class BuilderDeskBuildTab {
 
     /**
      * A file read in full: the blueprint and what the desk shows of it, or the
-     * player-readable reason it could not be read.
+     * player-readable reason it could not be read. {@code swap}: the woods and colors it is built in, null for a copy not saved yet.
      */
     private record Loaded(BlueprintFiles.Entry entry, @Nullable Blueprint blueprint,
                           @Nullable BlueprintMaterials.Result materials, @Nullable TokenType guess,
-                          @Nullable BlueprintPreviewView.Prepared preview, @Nullable String error) {}
+                          @Nullable BlueprintPreviewView.Prepared preview, @Nullable BlockSwap swap, @Nullable String error) {
+        static Loaded failed(BlueprintFiles.Entry entry, String error) {
+            return new Loaded(entry, null, null, null, null, null, error);
+        }
+    }
 
     private final BuilderDeskMenu menu;
     private final BlueprintFiles files;
@@ -186,6 +232,13 @@ final class BuilderDeskBuildTab {
     /** The village view, once it has been shown; null again after {@link #releaseGpu}. */
     @Nullable private VillageModelView village;
     private boolean villageMode = true;
+    /** The list of blocks shows instead of the village or the blueprint. */
+    private boolean blocks;
+    private final DeskMemory.Swaps swaps;
+    private final BlueprintBlockList blockList = new BlueprintBlockList(this::useAnother);
+    /** What the storage has of the picked building's blocks. */
+    private final BuildingStock storage;
+    @Nullable private BuildOrderClient.Stock stock;
 
     // Copy mode: what is being copied, the box sides, the request in flight, the copy itself.
     private boolean copyMode;
@@ -193,7 +246,9 @@ final class BuilderDeskBuildTab {
     @Nullable private BlockPos copyPick;
     private final int[] grow = new int[BuildingCopier.SIDES];
     private int side = 4;
-    private int requestCounter, pendingRequest = -1, sendWait;
+    private int requestCounter, pendingRequest = -1;
+    /** No copy is asked for before this (see {@link PlanCopyTool#SEND_GAP}). */
+    private long notBefore;
     private boolean resend;
     @Nullable private BuilderDeskPayloads.CopyResult copyHeader;
     @Nullable private byte[] copyBytes;
@@ -204,7 +259,25 @@ final class BuilderDeskBuildTab {
     @Nullable private CompletableFuture<Path> saving;
     /** A file just saved, selected once the folder scan lists it. */
     @Nullable private Path selectWhenListed;
+    /** The copy that "Build again" made: picked as it was ordered, without another wood picked for it before. */
+    @Nullable private Path asOrdered;
     @Nullable private String savedMessage;
+    /** An ordered building on its way into the Copied folder ("Build again"). */
+    @Nullable private CompletableFuture<Path> again;
+    /** The place the map was opened for ("Show on map" of an order): it shows with nothing picked too. */
+    @Nullable private VillageModelView.Look look;
+
+    // Rename and Delete under the Copied list: the name box, the file it is for, the "Sure?" and the file being worked on.
+    @Nullable private EditBox renameBox;
+    @Nullable private Consumer<EditBox> focus;
+    @Nullable private BlueprintFiles.Entry renaming, sure, filed;
+    private String newName = "";
+    private long sureUntil;
+    private boolean deleting;
+    @Nullable private CompletableFuture<Path> filing;
+    /** Where the renamed building stood: it is picked again under its new name. */
+    @Nullable private DeskMemory.Kept renamedSpot;
+
     /** The last order's answer (or another one of the server), shown under the blueprint for a while. */
     @Nullable private String orderMessage;
     private boolean orderOk;
@@ -214,20 +287,23 @@ final class BuilderDeskBuildTab {
     /** Where the ghost stood when a refusal came: it says nothing about another spot. */
     @Nullable private BlueprintPlacement refusedAt;
     @Nullable private BiConsumer<UUID, String> onOrdered;
-    /** What the storage has of the shown blueprint's blocks, for which blueprint, and when and with which orders it was asked. */
-    @Nullable private Object stockFor;
-    @Nullable private BuildOrderClient.Stock stock;
-    private long stockAsked;
-    @Nullable private Object stockOrders;
-    /** Asked again this often (ms), sooner when the orders changed: storage fills and empties while the desk is open. */
-    private static final long STOCK_AGAIN = 5000, STOCK_SOON = 1000;
     /** "Give my blocks" above Build is ticked; starts off. */
     private boolean give;
-    /** Where the building is to stand on the next village view: the tab was left, or a Builder's plan came back. */
-    @Nullable private Kept kept;
+    /** Where the building is to stand on the next village view: the tab was left, or a Builder's plan came back. Null once it stands there. */
+    @Nullable private DeskMemory.Kept kept;
+    /** How the map was turned, zoomed and cut, for the next village view. */
+    @Nullable private VillageModelView.Camera camera;
+    /** This tab is the one that shows. */
+    private boolean visible;
+    /** A Builder's plan brought its building or a copy. */
+    private final boolean broughtAlong;
+    /** The player was told that the copy on the desk is not saved yet: the next try leaves without it. */
+    private boolean leaveAsked;
 
-    /** Turn, flip and spot (lowest corner; null: where the map puts it) of the picked building. */
-    private record Kept(@Nullable BlockPos origin, Rotation rotation, Mirror mirror) {}
+    /** Files whose whole box is to be dug out; the ground stays for all others. */
+    private final Set<Path> cleared = new HashSet<>();
+    /** The picked file is such a box, so there is something to choose. */
+    private boolean boxed;
 
     /** The screen was closed, or another one lies over it; see {@link #reopen}. */
     private boolean closed;
@@ -252,7 +328,7 @@ final class BuilderDeskBuildTab {
     /** Where those files were let go: the land column (x, z) or null, and whether the first one is picked. */
     @Nullable private int[] dropColumn;
     private boolean dropPlace;
-    /** The column the file in {@link #selectWhenListed} goes on, or null for where the map puts it. */
+    /** The column the file in {@link #selectWhenListed} goes on, or null when its spot is still to be picked. */
     @Nullable private int[] listedColumn;
     /** A short note over the drop map (a file left out, files added); the help line otherwise. */
     @Nullable private String dropMessage;
@@ -265,29 +341,91 @@ final class BuilderDeskBuildTab {
     private final List<Cut> cuts = new ArrayList<>();
     /** {@link #carry} as counted this frame: the tick box over Build shows only with some. */
     private int carrying;
+    /** Blocks that go under the building at the spot picked on the map; kept while the ground is looked at again. */
+    private int below;
     /** Where the line with the block count stood (height 0: nowhere). */
     private int needsY, needsH;
 
-    BuilderDeskBuildTab(BuilderDeskMenu menu) {
+    /** {@code before}: how this Builder's desk was left; {@code swaps}: other woods and colors, shared with the Themes tab. */
+    BuilderDeskBuildTab(BuilderDeskMenu menu, @Nullable DeskMemory.Build before, DeskMemory.Swaps swaps) {
         this.menu = menu;
+        this.swaps = swaps;
+        this.storage = new BuildingStock(menu);
         this.files = new BlueprintFiles(Minecraft.getInstance().gameDirectory.toPath());
         this.font = Minecraft.getInstance().font;
         files.refresh();
         // Back from a Builder's plan: the same blueprint, already read, and where it was put.
         BuilderPlanClient.Carried back = BuilderPlanClient.takeHandoff(menu.villagerUuid());
+        // Back from a copying plan: the saved copy, picked once the Copied folder is read.
+        Path copied = BuilderPlanClient.takeCopied(menu.villagerUuid());
+        broughtAlong = back != null || copied != null;
+        if (before != null) {
+            cleared.addAll(before.cleared());
+            camera = before.camera();
+            folded = before.folded();
+            if (!broughtAlong) {
+                segment = before.copiedList() ? Segment.COPIED : Segment.FILES;
+                villageMode = before.map();
+                blocks = before.blocks();
+                if (before.entry() != null && DeskMemory.there(before.entry())) {
+                    selected = before.entry();
+                    kept = before.kept();
+                    startLoading(selected);
+                }
+            }
+        }
         if (back != null) {
             selected = back.entry();
             segment = back.entry().source() == BlueprintFiles.Source.COPIED ? Segment.COPIED : Segment.FILES;
-            apply(new Loaded(back.entry(), back.blueprint(), back.materials(), back.guess(), back.prepared(), null));
-            kept = new Kept(back.origin(), back.rotation(), back.mirror());
+            // Keep the ground or clear the box as the plan has it (the Themes tab reads all with the ground kept).
+            cleared.remove(back.entry().path());
+            swaps.pick(back.entry().path(), back.swap());
+            apply(new Loaded(back.entry(), back.blueprint(), back.materials(), back.guess(), back.prepared(), back.swap(), null));
+            DeskMemory.Kept stood = before == null ? null : before.kept();
+            boolean still = back.origin() != null && stood != null && back.origin().equals(stood.origin());
+            kept = new DeskMemory.Kept(back.origin(), back.origin() == null ? null
+                    : VillageModelView.middle(back.origin(), back.blueprint(), back.rotation()), back.rotation(), back.mirror(),
+                    still ? stood.lift() : 0);
         }
-        // Back from a copying plan: the saved copy, picked once the Copied folder is read.
-        Path copied = BuilderPlanClient.takeCopied(menu.villagerUuid());
         if (copied != null) {
             segment = Segment.COPIED;
             selectWhenListed = copied;
-            savedMessage = "Saved as " + fileBaseName(copied);
+            savedMessage = Tr.s("screen.dynamicvillages.builder_desk.saved_as", "Saved as %s", fileBaseName(copied));
         }
+    }
+
+    /** The desk opens on this tab, not on the one it was left on. */
+    boolean broughtAlong() {
+        return broughtAlong;
+    }
+
+    /** How the tab is left, for the next desk of this Builder; after {@link #close}. */
+    DeskMemory.Build memory() {
+        // A copy that is not saved is no file to read again, and it was looked at on its own.
+        boolean file = !copyMode && selected != null;
+        return new DeskMemory.Build(segment == Segment.COPIED, file ? selected : null, file ? kept : null, camera,
+                copyMode || villageMode, blocks, folded, Set.copyOf(cleared));
+    }
+
+    /**
+     * There is a copy on the desk that is not saved, and the player was not told yet: says so, and what was about to
+     * throw it away waits for the next try.
+     */
+    boolean keepsCopy() {
+        if (!copyMode || copyBytes == null || saving != null || leaveAsked) return false;
+        leaveAsked = true;
+        copyMessage = unsaved();
+        copyMessageColor = GOLD;
+        return true;
+    }
+
+    private static String unsaved() {
+        return Tr.s("screen.dynamicvillages.builder_desk.unsaved_copy", "Not saved yet. Press Save, or do that again to leave it.");
+    }
+
+    /** The same, said on another tab. */
+    static String unsavedElsewhere() {
+        return Tr.s("screen.dynamicvillages.builder_desk.unsaved_elsewhere", "The copy on the Build tab is not saved yet. Click again to go on without it.");
     }
 
     /** Called from the screen's init (also after a window resize) with its new search box. */
@@ -306,6 +444,25 @@ final class BuilderDeskBuildTab {
         this.nameBox = box;
         box.setValue(typedName);
         box.setResponder(value -> typedName = value);
+    }
+
+    /** Called from the screen's init with the box a copy is renamed in, and how that gets the keyboard. */
+    void attachRename(EditBox box, Consumer<EditBox> focus) {
+        this.renameBox = box;
+        this.focus = focus;
+        box.setValue(newName);
+        box.setResponder(value -> newName = value);
+    }
+
+    /**
+     * Whether the player has nothing of their own to build here: no file, no copy, nothing brought along. Null while
+     * the folders are still being looked through.
+     */
+    @Nullable
+    Boolean empty() {
+        if (selected != null || selectWhenListed != null) return false;
+        if (!files.scanned()) return null;
+        return files.entries(BlueprintFiles.Source.FILES).isEmpty() && files.entries(BlueprintFiles.Source.COPIED).isEmpty();
     }
 
     boolean fullView() {
@@ -327,6 +484,7 @@ final class BuilderDeskBuildTab {
         if (copyMode) leaveCopyMode();
         dropMap = true;
         fullView = true;
+        blocks = false;
         villageMode = true;
         stripScroll = 0;
         savedMessage = null;
@@ -335,6 +493,7 @@ final class BuilderDeskBuildTab {
     }
 
     void setVisible(boolean visible) {
+        this.visible = visible;
         if (search != null) {
             // The list is hidden in the full view, and its search box with it.
             search.visible = visible && !fullView && !folded;
@@ -346,6 +505,11 @@ final class BuilderDeskBuildTab {
             nameBox.visible = shown;
             if (!shown) nameBox.setFocused(false);
         }
+        if (renameBox != null) {
+            boolean shown = visible && renaming();
+            renameBox.visible = shown;
+            if (!shown) renameBox.setFocused(false);
+        }
     }
 
     void tick() {
@@ -353,10 +517,19 @@ final class BuilderDeskBuildTab {
         if (loading != null && loading.isDone()) {
             Loaded result = loading.isCompletedExceptionally() ? null : loading.join();
             loading = null;
-            if (result != null && result.entry().equals(selected)) apply(result);
+            if (result == null && selected != null) result = Loaded.failed(selected, unreadable());
+            if (result != null && result.entry().equals(selected)) {
+                // Only in another wood or color: it stands where it stood.
+                if (loaded != null) kept = where();
+                apply(result);
+            }
         }
+        if (!closed && loading == null && outdated()) startLoading(selected);
+        // The list of blocks shows, but Build needs to know the spot: the land is read behind it.
+        if (village == null && visible && !closed && kept != null && kept.somewhere() && canTakePlan()) village();
         if (village != null) village.tick();
         tickDrop();
+        tickFiling();
         tickCopy();
     }
 
@@ -389,17 +562,21 @@ final class BuilderDeskBuildTab {
      * land is read again the next time the village view shows; the building stands where it stood.
      */
     void releaseGpu() {
+        visible = false;
+        look = null;
         if (village == null) return;
         kept = where();
+        camera = village.camera();
         village.close();
         village = null;
     }
 
     /** Turn, flip and spot of the picked building, on the map or waiting for one; null when none is picked. */
     @Nullable
-    private Kept where() {
-        if (copyMode || loaded == null || loaded.blueprint() == null) return null;
-        return village == null ? kept : new Kept(village.spot(), village.rotation(), village.mirror());
+    private DeskMemory.Kept where() {
+        if (copyMode || selected == null) return null;
+        if (village == null || kept != null) return kept;
+        return new DeskMemory.Kept(village.spot(), village.middle(), village.rotation(), village.mirror(), village.lift());
     }
 
     /** Where the ghost stands now, for ordering (round 4); null when nothing is placed. */
@@ -411,7 +588,9 @@ final class BuilderDeskBuildTab {
     /** Why there is no village map, or null when there is one. It comes by itself while the desk is open. */
     @Nullable
     static String noMap(BuilderDeskMenu menu) {
-        return menu.snapshot().border() != null ? null : menu.snapshot().villageId() == null ? NO_VILLAGE : NO_MAP;
+        return menu.snapshot().border() != null ? null : menu.snapshot().villageId() == null
+                ? Tr.s("screen.dynamicvillages.builder_desk.no_village", "This Builder belongs to no village, so there is no map.")
+                : Tr.s("screen.dynamicvillages.builder_desk.no_map", "The village map is still being made. Stay in the village a moment.");
     }
 
     /** {@link #noMap} as red tooltip lines. */
@@ -430,19 +609,40 @@ final class BuilderDeskBuildTab {
         return menu.snapshot().border() != null && loaded != null && loaded.blueprint() != null;
     }
 
-    /** The drop map is always the map: no Village / Blueprint switch there. */
+    /** The sides of a building that can be shown: no village without a border, no list of blocks for a copy not saved yet. */
+    private List<Side> sides() {
+        if (dropMap || loaded == null || loaded.blueprint() == null) return List.of();
+        if (menu.snapshot().border() == null) return copyMode ? List.of() : List.of(Side.BLUEPRINT, Side.BLOCKS);
+        return copyMode ? List.of(Side.VILLAGE, Side.BLUEPRINT) : List.of(Side.values());
+    }
+
+    /** The drop map is always the map: no switch there. */
     private boolean switchVisible() {
-        return switchShown() && !dropMap;
+        return !sides().isEmpty();
+    }
+
+    private Side side() {
+        return blocksShown() ? Side.BLOCKS : villageShown() ? Side.VILLAGE : Side.BLUEPRINT;
+    }
+
+    private void show(Side side) {
+        blocks = side == Side.BLOCKS;
+        if (!blocks) villageMode = side == Side.VILLAGE;
+    }
+
+    /** The list of blocks is what the view shows. */
+    private boolean blocksShown() {
+        return blocks && sides().contains(Side.BLOCKS);
     }
 
     /**
-     * While copying, the village shows until there is a copy to look at, so a building can be clicked.
-     * The drop map shows it whenever there is a border, before anything is picked too.
+     * While copying, the village shows until there is a copy to look at, so a building can be clicked; and it shows when
+     * an order's place is looked at. The drop map shows it whenever there is a border, before anything is picked too.
      */
     private boolean villageShown() {
         if (dropMap) return menu.snapshot().border() != null;
-        if (copyMode && menu.snapshot().border() != null && !switchShown()) return true;
-        return villageMode && switchShown();
+        if ((copyMode || look != null) && menu.snapshot().border() != null && !switchShown()) return true;
+        return villageMode && switchShown() && !blocksShown();
     }
 
     /** The village view, made the first time it is shown: reading the land starts then. */
@@ -452,11 +652,13 @@ final class BuilderDeskBuildTab {
             village = new VillageModelView(border == null ? new int[4] : border, menu.snapshot().buildings(),
                     menu.floors());
             village.setPickMode(copyMode);
+            village.setCamera(camera);
+            if (look != null) village.lookAt(look);
             if (copyMode) {
                 showCopyBox();
-            } else if (loaded != null) {
+            } else if (loaded != null && loaded.blueprint() != null) {
                 village.setBlueprint(loaded.blueprint(), loaded.preview());
-                if (kept != null) village.setPlacement(kept.origin(), kept.rotation(), kept.mirror());
+                if (kept != null) village.setPlacement(kept);
                 kept = null;
             }
         }
@@ -469,13 +671,50 @@ final class BuilderDeskBuildTab {
 
     private void select(BlueprintFiles.Entry entry) {
         if (entry.equals(selected)) return;
+        look = null;
         selected = entry;
         loaded = null;
-        kept = null;
+        // The next building goes where this one was to go (a map that shows knows that itself).
+        kept = kept == null ? null : kept.next();
+        boxed = false;
+        readAgain(entry);
+    }
+
+    /** From the list of blocks. The building is read again in the background and shows as it was until then. */
+    private void useAnother(BlockSwap swap) {
+        if (selected != null) swaps.pick(selected.path(), swap);
+    }
+
+    /** Another wood or color was picked, here or on the Themes tab, than what shows is built in. */
+    private boolean outdated() {
+        return !copyMode && selected != null && loaded != null && swaps.outdated(selected.path(), loaded.swap());
+    }
+
+    /** Esc: back from the other woods or colors to the list. */
+    boolean leaveChoices() {
+        return blocksShown() && blockList.leaveChoices();
+    }
+
+    private void readAgain(BlueprintFiles.Entry entry) {
         forgetAnswer();
         preview.show(null);
         if (village != null) village.setBlueprint(null, null);
         startLoading(entry);
+    }
+
+    private Land land() {
+        return selected != null && cleared.contains(selected.path()) ? Land.CLEAR : Land.KEEP;
+    }
+
+    /** The other choice for the picked box: read again, on the same spot. */
+    private void choose(Land land) {
+        if (selected == null || land == land()) return;
+        DeskMemory.Kept now = where();
+        if (now != null) kept = now;
+        loaded = null;
+        if (land == Land.CLEAR) cleared.add(selected.path());
+        else cleared.remove(selected.path());
+        readAgain(selected);
     }
 
     /** Reads the picked file (or the copy just made, which is no file yet) in the background. */
@@ -486,34 +725,58 @@ final class BuilderDeskBuildTab {
         if (copy != null) {
             loading = CompletableFuture.supplyAsync(() -> loadCopy(entry, copy), Util.backgroundExecutor());
         } else if (entry.tooBig()) {
-            apply(new Loaded(entry, null, null, null, null, String.format(Locale.ROOT,
-                    "This file is too big: %.1f MB, the limit is 2 MB.", entry.bytes() / (1024.0 * 1024.0))));
+            apply(Loaded.failed(entry,
+                    Tr.s("screen.dynamicvillages.builder_desk.file_too_big", "This file is too big: %s, the limit is 2 MB.", BuilderWords.megabytes(entry.bytes()))));
         } else {
-            loading = CompletableFuture.supplyAsync(() -> load(entry), Util.backgroundExecutor());
+            boolean keepGround = land() == Land.KEEP;
+            BlockSwap wanted = swaps.of(entry.path());
+            loading = CompletableFuture.supplyAsync(() -> load(entry, keepGround, wanted), Util.backgroundExecutor());
         }
     }
 
     /** Background thread: everything slow about a file, so the render thread only records models. */
-    private static Loaded load(BlueprintFiles.Entry entry) {
+    private static Loaded load(BlueprintFiles.Entry entry, boolean keepGround, @Nullable BlockSwap wanted) {
         try {
-            Blueprint blueprint = BlueprintFiles.read(entry);
+            Blueprint plain = BlueprintFiles.read(entry, keepGround);
+            BlockSwap swap = BlockSwap.of(plain).keeping(wanted);
+            Blueprint blueprint = swap.on(plain);
             return new Loaded(entry, blueprint, BlueprintMaterials.count(blueprint),
-                    BlueprintRoomGuess.guess(blueprint), BlueprintPreviewView.prepare(blueprint), null);
+                    BlueprintRoomGuess.type(blueprint), BlueprintPreviewView.prepare(blueprint), swap, null);
         } catch (BlueprintException e) {
-            return new Loaded(entry, null, null, null, null, e.getMessage());
+            return Loaded.failed(entry, e.getMessage());
         } catch (RuntimeException e) {
-            return new Loaded(entry, null, null, null, null, "This file can't be read.");
+            return Loaded.failed(entry, unreadable());
         }
     }
 
+    private static String unreadable() {
+        return Tr.s("screen.dynamicvillages.builder_desk.file_unreadable", "This file can't be read.");
+    }
+
     private void apply(Loaded result) {
+        boolean same = loaded != null && loaded.entry().equals(result.entry());
         loaded = result;
-        preview.show(result.preview());
+        Blueprint.Surroundings around = result.blueprint() == null ? null : result.blueprint().surroundings();
+        // Back from a Builder's plan: the choice made for it is still the one.
+        if (around != null && !around.kept()) cleared.add(result.entry().path());
+        // Too many blocks with the whole box: the other choice must stay in reach.
+        boolean tooMuch = result.blueprint() == null && cleared.contains(result.entry().path());
+        boxed = around != null || tooMuch;
+        if (same) preview.change(result.preview());
+        else preview.show(result.preview());
         // A copy is looked at on its own; on the village map only its box shows.
-        if (village != null && !copyMode) village.setBlueprint(result.blueprint(), result.preview());
+        if (village != null && !copyMode) {
+            village.setBlueprint(result.blueprint(), result.preview());
+            // Renamed: it stands where it stood.
+            if (kept != null && result.blueprint() != null) {
+                village.setPlacement(kept);
+                kept = null;
+            }
+        }
         // A dropped file that can't be read: its spot waits for nothing (the reason shows under the map).
         if (village != null && result.blueprint() == null) village.forgetColumn();
         Blueprint blueprint = result.blueprint();
+        if (tooMuch) return;
         files.putSummary(result.entry(), blueprint == null
                 ? new BlueprintFiles.Summary(null, 0, 0, 0, result.error())
                 : new BlueprintFiles.Summary(result.guess(), blueprint.sizeX(), blueprint.sizeY(), blueprint.sizeZ(),
@@ -522,26 +785,75 @@ final class BuilderDeskBuildTab {
 
     /** Show on map from the Themes tab: that building picked, with the village map showing. */
     void showTheme(BlueprintFiles.Entry entry, Blueprint blueprint, @Nullable BlueprintMaterials.Result materials,
-                   @Nullable TokenType guess, @Nullable BlueprintPreviewView.Prepared prepared) {
+                   @Nullable TokenType guess, @Nullable BlueprintPreviewView.Prepared prepared, @Nullable BlockSwap swap) {
         if (copyMode) leaveCopyMode();
         if (loading != null) loading.cancel(false);
         loading = null;
-        // The same building again stays where it stood.
-        if (!entry.equals(selected)) kept = null;
+        // The same building again stays where it stood; another one goes where that was to go.
+        boolean again = entry.equals(selected);
+        DeskMemory.Kept stood = where();
+        kept = again || stood == null ? stood : stood.next();
         selected = entry;
         savedMessage = null;
         forgetAnswer();
-        villageMode = true;
-        apply(new Loaded(entry, blueprint, materials, guess, prepared, null));
+        show(Side.VILLAGE);
+        if (land() == Land.CLEAR && blueprint.surroundings() != null && blueprint.surroundings().kept()) {
+            // "Clear the box" was picked for this one before, and the Themes tab reads all with the ground kept.
+            loaded = null;
+            boxed = true;
+            readAgain(entry);
+            return;
+        }
+        apply(new Loaded(entry, blueprint, materials, guess, prepared, swap, null));
+    }
+
+    /** "Show on map" of an order: the map at that place, whatever is picked or being copied. */
+    void lookAt(VillageModelView.Look place) {
+        look = place;
+        show(Side.VILLAGE);
+        if (village != null) village.lookAt(place);
+    }
+
+    /** "Build again" of an order: its building ({@code file}, as the server keeps it) becomes one of the copies, and is picked there. */
+    void buildAgain(String name, byte[] file) {
+        if (copyMode) leaveCopyMode();
+        show(Side.VILLAGE);
+        savedMessage = null;
+        forgetAnswer();
+        again = CopiedBlueprintSaver.keep(Minecraft.getInstance().gameDirectory.toPath(), name, file);
+    }
+
+    private static String notSaved() {
+        return Tr.s("screen.dynamicvillages.builder_desk.not_saved", "The file could not be saved. Check that the game folder can be written to.");
+    }
+
+    /** A file just put into the Copied folder: that list shows, and it is picked once it is in there. */
+    private void pickSaved(Path path) {
+        segment = Segment.COPIED;
+        scroll = 0;
+        savedMessage = Tr.s("screen.dynamicvillages.builder_desk.saved_as", "Saved as %s", fileBaseName(path));
+        selectWhenListed = path;
+        files.refresh();
     }
 
     // =========================================================================
     // Builder's plan
     // =========================================================================
 
+    /** Why {@link #canTakePlan} says no: nothing picked, still being read, or no use. */
+    private void notReady(List<Component> out) {
+        if (selected == null) {
+            BuilderWords.red(out, Tr.s("screen.dynamicvillages.builder_desk.pick_left_first", "Pick a building on the left first."));
+        } else if (loading != null || loaded == null || outdated()) {
+            BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.reading_file", "Reading the file..."));
+        } else {
+            BuilderWords.red(out, unreadable());
+        }
+    }
+
     private boolean canTakePlan() {
         return !copyMode && selected != null && loaded != null && loaded.blueprint() != null
-                && loaded.entry().equals(selected) && menu.snapshot().border() != null;
+                && loaded.entry().equals(selected) && !outdated() && menu.snapshot().border() != null;
     }
 
     /** Run after an order went through, with its id and the server's words (the desk shows its Projects tab). */
@@ -586,16 +898,25 @@ final class BuilderDeskBuildTab {
     /** The shown blueprint's blocks in the player's inventory. */
     private int carry() {
         if (copyMode || selected == null || loaded == null || loaded.error() != null) return 0;
-        return BuildOrderClient.youCarry(loaded.materials());
+        return BuildOrderClient.youCarry(loaded.materials(), stock);
+    }
+
+    private int below() {
+        if (copyMode || loaded == null || village == null || !village.picked()) return 0;
+        BlueprintPlacement placement = placement();
+        // Just moved: looked at again in a moment.
+        if (placement == null) return below;
+        return !placement.valid() ? 0 : village.ground().busy() ? below : village.ground().below();
     }
 
     private boolean overTick(double mouseX, double mouseY) {
         return carrying > 0 && inside(mouseX, mouseY, tickX(), tickY(),
-                StorageUi.tickBoxWidth(font, BuilderPlanScreen.GIVE_LABEL), 10);
+                StorageUi.tickBoxWidth(font, BuilderPlanScreen.giveLabel()), 10);
     }
 
+    /** From every side of the building: the spot is the one picked on the map. */
     private boolean canOrder() {
-        BlueprintPlacement placement = canTakePlan() && villageShown() ? placement() : null;
+        BlueprintPlacement placement = canTakePlan() ? placement() : null;
         return placement != null && placement.valid() && !BuildOrderClient.busy();
     }
 
@@ -605,11 +926,11 @@ final class BuilderDeskBuildTab {
         BlueprintPlacement placement = placement();
         BlueprintFiles.Entry entry = selected;
         String name = loaded.blueprint().name();
-        orderMessage = "Sending the order...";
+        orderMessage = Tr.s("screen.dynamicvillages.builder_desk.sending", "Sending the order...");
         orderOk = true;
         orderMessageUntil = SENDING;
         BuildOrderClient.order(menu.villagerId(), loaded.blueprint(), placement.origin(), placement.rotation(),
-                placement.mirror(), give && carry() > 0, (ok, message, order) -> {
+                placement.mirror(), give && carry() > 0, false, (ok, message, order) -> {
                     orderMessage = null;
                     // Another building was picked meanwhile: say which one it is about.
                     String line = ok || entry.equals(selected) ? message : name + ": " + message;
@@ -619,9 +940,10 @@ final class BuilderDeskBuildTab {
                         return;
                     }
                     if (onOrdered != null) onOrdered.accept(order, message);
-                    // That spot is taken now: the next one stands where the map puts it, turned the same way.
+                    // That spot is taken now: the next one's is still to be picked, turned the same way.
                     if (kept != null && placement.origin().equals(kept.origin())) {
-                        kept = new Kept(null, kept.rotation(), kept.mirror());
+                        kept = kept.taken();
+                        if (closed) DeskMemory.spotTaken(menu.villagerUuid(), placement.origin());
                     }
                 });
     }
@@ -632,11 +954,11 @@ final class BuilderDeskBuildTab {
      */
     private void takePlan() {
         if (!canTakePlan()) return;
-        Kept now = where();
-        if (now == null) now = new Kept(null, Rotation.NONE, Mirror.NONE);
+        DeskMemory.Kept now = where();
+        if (now == null) now = new DeskMemory.Kept(null, null, Rotation.NONE, Mirror.NONE, 0);
         BuilderPlanClient.start(new BuilderPlanClient.Carried(menu.villagerId(), menu.villagerUuid(), selected,
                 loaded.blueprint(), loaded.materials(), loaded.guess(), loaded.preview(), menu.snapshot().border(),
-                menu.snapshot().buildings(), now.rotation(), now.mirror(), now.origin()));
+                menu.snapshot().buildings(), now.rotation(), now.mirror(), now.origin(), loaded.swap()));
         PacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), loaded.blueprint().name(),
                 false));
     }
@@ -647,8 +969,13 @@ final class BuilderDeskBuildTab {
 
     private void enterCopyMode() {
         copyMode = true;
+        look = null;
         scroll = 0;
         savedMessage = null;
+        // A file still to be picked would come into the middle of it.
+        selectWhenListed = null;
+        listedColumn = null;
+        renamedSpot = null;
         copyBuilding = null;
         copyPick = null;
         clearCopy();
@@ -671,7 +998,7 @@ final class BuilderDeskBuildTab {
         pendingRequest = -1;
         resend = false;
         // A copy is first shown on its own; picked files open on the village map again.
-        villageMode = true;
+        show(Side.VILLAGE);
         if (village != null) village.setPickMode(false);
     }
 
@@ -680,6 +1007,7 @@ final class BuilderDeskBuildTab {
         Arrays.fill(grow, 0);
         copyHeader = null;
         copyBytes = null;
+        leaveAsked = false;
         copyMessage = null;
         selected = null;
         loaded = null;
@@ -693,7 +1021,15 @@ final class BuilderDeskBuildTab {
         }
     }
 
+    /** The player named the copy or moved its sides: another building doesn't take that away unasked (one only looked at goes). */
+    private boolean keepsWork() {
+        boolean work = !typedName.isBlank() && !typedName.equals(autoName);
+        for (int side : grow) work |= side != 0;
+        return work && keepsCopy();
+    }
+
     private void pickBuilding(BuilderDeskMenu.BuildingRow row) {
+        if (keepsWork()) return;
         copyBuilding = row.id();
         copyPick = null;
         startCopy();
@@ -701,6 +1037,7 @@ final class BuilderDeskBuildTab {
 
     /** A click on the village map: x, the top block's y, z. The server finds what is there. */
     private void pickOnMap(int[] column) {
+        if (keepsWork()) return;
         copyBuilding = null;
         copyPick = new BlockPos(column[0], column[1], column[2]);
         startCopy();
@@ -714,7 +1051,7 @@ final class BuilderDeskBuildTab {
         // A result still on its way is for the old building: drop it.
         pendingRequest = -1;
         resend = false;
-        copyMessage = "Finding the building...";
+        copyMessage = Tr.s("screen.dynamicvillages.builder_desk.finding", "Finding the building...");
         copyMessageColor = MUTED;
         requestCopy();
     }
@@ -722,19 +1059,20 @@ final class BuilderDeskBuildTab {
     /** Asks the server for the copy as it stands (target and sides); one request at a time. */
     private void requestCopy() {
         if (copyBuilding == null && copyPick == null) return;
-        if (pendingRequest >= 0 || sendWait > 0) {
+        long now = net.minecraft.Util.getMillis();
+        if (pendingRequest >= 0 || now < notBefore) {
             resend = true;
             return;
         }
         pendingRequest = ++requestCounter;
-        sendWait = COPY_SEND_GAP;
+        notBefore = now + PlanCopyTool.SEND_GAP;
         PacketDistributor.sendToServer(new BuilderDeskPayloads.CopyScan(menu.villagerId(), pendingRequest,
                 copyBuilding, copyPick, grow.clone()));
     }
 
     private void tickCopy() {
-        if (sendWait > 0) sendWait--;
         if (copyMode) {
+            long now = net.minecraft.Util.getMillis();
             if (village != null) {
                 int[] column = village.takePick();
                 if (column != null) pickOnMap(column);
@@ -742,9 +1080,10 @@ final class BuilderDeskBuildTab {
             BuilderDeskMenu.CopyInbox.Finished done = menu.copyInbox().take();
             if (done != null && done.header().requestId() == pendingRequest) {
                 pendingRequest = -1;
+                notBefore = Math.max(notBefore, now + PlanCopyTool.ANSWER_GAP);
                 receive(done);
             }
-            if (resend && pendingRequest < 0 && sendWait == 0) {
+            if (resend && pendingRequest < 0 && now >= notBefore) {
                 resend = false;
                 requestCopy();
             }
@@ -752,30 +1091,51 @@ final class BuilderDeskBuildTab {
         if (saving != null && saving.isDone()) {
             try {
                 Path path = saving.join();
-                String name = fileBaseName(path);
                 leaveCopyMode();
-                segment = Segment.COPIED;
-                scroll = 0;
-                savedMessage = "Saved as " + name;
-                selectWhenListed = path;
-                files.refresh();
+                pickSaved(path);
             } catch (RuntimeException e) {
-                copyMessage = "The file could not be saved. Check that the game folder can be written to.";
+                copyMessage = notSaved();
                 copyMessageColor = DENIED;
             }
             saving = null;
         }
+        if (again != null && again.isDone()) {
+            try {
+                Path path = again.join();
+                // Something else is being copied by now: it lies in the folder, for later.
+                if (!copyMode) {
+                    pickSaved(path);
+                    asOrdered = path;
+                }
+            } catch (RuntimeException e) {
+                DynamicVillages.LOGGER.warn("[Builder] An ordered building could not be kept as a copy", e);
+                notice(false, notSaved());
+            }
+            again = null;
+        }
         if (selectWhenListed != null && files.scanned() && !files.scanning()) {
+            boolean listed = false;
             // Copies are under Copied; files dropped from the computer under Files.
             for (BlueprintFiles.Source source : List.of(BlueprintFiles.Source.COPIED, BlueprintFiles.Source.FILES)) {
                 for (BlueprintFiles.Entry entry : files.entries(source)) {
                     if (!samePath(entry.path(), selectWhenListed)) continue;
+                    listed = true;
+                    swaps.renamed(selectWhenListed, entry.path());
+                    // "Build again" is the building as it was ordered, not in the wood picked for that copy some time before.
+                    if (selectWhenListed.equals(asOrdered)) swaps.pick(entry.path(), null);
                     select(entry);
-                    if (listedColumn != null && villageShown()) village().placeOnColumn(listedColumn[0], listedColumn[1]);
+                    if (renamedSpot != null) kept = renamedSpot;
+                    if (listedColumn != null && villageShown()) placeOnColumn(listedColumn);
                 }
             }
+            if (!listed && (files.entries(BlueprintFiles.Source.COPIED).size() >= BlueprintFiles.MAX_FILES
+                    || files.entries(BlueprintFiles.Source.FILES).size() >= BlueprintFiles.MAX_FILES)) {
+                notice(false, Tr.s("screen.dynamicvillages.builder_desk.list_full", "It is in the folder, but this list shows only %s files.", BlueprintFiles.MAX_FILES));
+            }
             selectWhenListed = null;
+            asOrdered = null;
             listedColumn = null;
+            renamedSpot = null;
         }
     }
 
@@ -784,20 +1144,124 @@ final class BuilderDeskBuildTab {
     }
 
     // =========================================================================
+    // Renaming and deleting a copy
+    // =========================================================================
+
+    /** One of the player's copies is picked: Rename and Delete stand under the list. */
+    private boolean fileButtons() {
+        return !copyMode && !fullView && !folded && segment == Segment.COPIED && selected != null
+                && selected.source() == BlueprintFiles.Source.COPIED;
+    }
+
+    private boolean renaming() {
+        return fileButtons() && selected.equals(renaming);
+    }
+
+    /** Delete was pressed a moment ago: the next press does it. */
+    private boolean sure() {
+        return selected != null && selected.equals(sure) && System.currentTimeMillis() < sureUntil;
+    }
+
+    private void startRenaming() {
+        if (filing != null || renameBox == null || focus == null) return;
+        renaming = selected;
+        renameBox.setValue(selected.name());
+        renameBox.visible = true;
+        focus.accept(renameBox);
+        renameBox.moveCursorToEnd(false);
+        renameBox.setHighlightPos(0);
+    }
+
+    private void rename() {
+        if (filing != null || !renaming()) return;
+        renaming = null;
+        if (newName.isBlank() || newName.strip().equals(selected.name())) return;
+        filed = selected;
+        deleting = false;
+        filing = CopiedBlueprintSaver.rename(Minecraft.getInstance().gameDirectory.toPath(), selected.path(), newName);
+    }
+
+    /** The first press asks, the second one within three seconds deletes. */
+    private void delete() {
+        if (filing != null) return;
+        if (!sure()) {
+            sure = selected;
+            sureUntil = System.currentTimeMillis() + 3000;
+            return;
+        }
+        sure = null;
+        filed = selected;
+        deleting = true;
+        filing = CopiedBlueprintSaver.delete(Minecraft.getInstance().gameDirectory.toPath(), selected.path())
+                .thenApply(done -> null);
+    }
+
+    private void tickFiling() {
+        if (filing == null || !filing.isDone()) return;
+        boolean failed = filing.isCompletedExceptionally();
+        Path now = failed ? null : filing.join();
+        filing = null;
+        files.refresh();
+        if (!failed && filed != null) {
+            if (deleting) swaps.pick(filed.path(), null);
+            else swaps.renamed(filed.path(), now);
+        }
+        // Something else was picked meanwhile: that stays picked.
+        boolean picked = filed != null && filed.equals(selected);
+        if (failed) {
+            notice(false, deleting
+                    ? Tr.s("screen.dynamicvillages.builder_desk.not_deleted", "\"%s\" could not be deleted. Another program may be using the file.", filed.name())
+                    : Tr.s("screen.dynamicvillages.builder_desk.not_renamed", "\"%s\" could not be renamed. Another program may be using the file.", filed.name()));
+        } else if (picked && deleting) {
+            unpick();
+            savedMessage = Tr.s("screen.dynamicvillages.builder_desk.deleted", "Deleted %s", filed.name());
+        } else if (picked) {
+            selectWhenListed = now;
+            renamedSpot = where();
+        }
+        filed = null;
+    }
+
+    /** Nothing is picked any more. */
+    private void unpick() {
+        if (loading != null) loading.cancel(false);
+        loading = null;
+        selected = null;
+        loaded = null;
+        kept = null;
+        forgetAnswer();
+        preview.show(null);
+        if (village != null) village.setBlueprint(null, null);
+    }
+
+    /** Enter gives the copy its new name and Esc leaves it as it was, while its name is being typed. */
+    boolean renameKey(int keyCode) {
+        if (!renaming() || renameBox == null || !renameBox.isFocused()) return false;
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            rename();
+        } else if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            renaming = null;
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    // =========================================================================
     // The drop map
     // =========================================================================
 
     /**
      * Files dragged from the computer onto the desk window. {@code spotKnown} is false when
-     * another tab was showing: the first file is then picked and stands where the map puts it.
+     * another tab was showing: the first file is then picked, and its spot is still to be.
      */
     void filesDropped(List<Path> paths, boolean spotKnown, double mouseX, double mouseY) {
-        if (paths.isEmpty()) return;
+        if (paths.isEmpty() || keepsCopy()) return;
         // Where it was let go, read with the layout the player was looking at.
         boolean overView = spotKnown && inside(mouseX, mouseY, viewLeft(), viewTop(), viewRight() - viewLeft(),
                 viewBottom() - viewTop());
         int[] column = overView && villageShown() && village != null ? village.columnAt(mouseX, mouseY) : null;
-        // Over a map still being drawn, or over the building on its own: picked, placed where the map puts it.
+        // Over a map still being drawn, or over the building on its own: picked, its spot is still to be.
         boolean mapWaiting = overView && (!villageShown() || village == null || !village.ready());
         dropColumn = column;
         dropPlace = !spotKnown || column != null || mapWaiting;
@@ -805,7 +1269,8 @@ final class BuilderDeskBuildTab {
         // A drop still being copied is overtaken; its files still land in the folder and the list.
         if (dropping != null) dropping.cancel(false);
         dropping = DroppedBlueprintFiles.copyIn(Minecraft.getInstance().gameDirectory.toPath(), paths);
-        showDropMessage(paths.size() == 1 ? "Adding the file..." : "Adding " + paths.size() + " files...", MUTED);
+        showDropMessage(paths.size() == 1 ? Tr.s("screen.dynamicvillages.builder_desk.adding_file", "Adding the file...")
+                : Tr.s("screen.dynamicvillages.builder_desk.adding_files", "Adding %s files...", paths.size()), MUTED);
     }
 
     /** The dropped files are copied: list them, pick the first if it was let go over the map, say what happened. */
@@ -814,7 +1279,7 @@ final class BuilderDeskBuildTab {
         DroppedBlueprintFiles.Result result = dropping.isCompletedExceptionally() ? null : dropping.join();
         dropping = null;
         if (result == null) {
-            showDropMessage("The files could not be added. Check that the game folder can be written to.", DENIED);
+            showDropMessage(Tr.s("screen.dynamicvillages.builder_desk.not_added", "The files could not be added. Check that the game folder can be written to."), DENIED);
             return;
         }
         files.refresh();
@@ -822,17 +1287,21 @@ final class BuilderDeskBuildTab {
         String problem = !result.problems().isEmpty() ? result.problems().get(0)
                 : result.notBuildings() > 0 ? notBuildingLine(result.notBuildings(), added.isEmpty()) : null;
         if (added.isEmpty()) {
-            showDropMessage(problem != null ? problem : "Nothing was added.", DENIED);
+            showDropMessage(problem != null ? problem : Tr.s("screen.dynamicvillages.builder_desk.nothing_added", "Nothing was added."), DENIED);
             return;
         }
         if (dropPlace) {
             selectWhenListed = added.get(0);
             listedColumn = dropColumn;
         }
-        String where = menu.snapshot().border() == null ? " The first one is picked." : " The first one is on the map.";
         String line = added.size() == 1
-                ? dropPlace ? null : "Added to the list on the left. Drag it onto the map to place it."
-                : "Added " + added.size() + " files to the list on the left." + (dropPlace ? where : "");
+                ? dropPlace ? null : Tr.s("screen.dynamicvillages.builder_desk.added_file", "Added to the list on the left. Drag it onto the map to place it.")
+                : !dropPlace ? Tr.s("screen.dynamicvillages.builder_desk.added_files", "Added %s files to the list on the left.", added.size())
+                : menu.snapshot().border() == null
+                ? Tr.s("screen.dynamicvillages.builder_desk.added_files_picked", "Added %s files to the list on the left. The first one is picked.", added.size())
+                : dropColumn == null
+                ? Tr.s("screen.dynamicvillages.builder_desk.added_files_place", "Added %s files to the list on the left. Click the map to place the first one.", added.size())
+                : Tr.s("screen.dynamicvillages.builder_desk.added_files_map", "Added %s files to the list on the left. The first one is on the map.", added.size());
         if (problem != null) {
             showDropMessage(line == null ? problem : line + " " + problem, GOLD);
         } else if (line != null) {
@@ -844,11 +1313,11 @@ final class BuilderDeskBuildTab {
 
     private static String notBuildingLine(int count, boolean nothingElse) {
         if (nothingElse) {
-            return (count == 1 ? "That isn't a building file." : "Those aren't building files.")
-                    + " The Builder reads .schem, .litematic and .nbt files.";
+            return count == 1 ? Tr.s("screen.dynamicvillages.builder_desk.not_building_file", "That isn't a building file. The Builder reads .schem, .litematic and .nbt files.")
+                    : Tr.s("screen.dynamicvillages.builder_desk.not_building_files", "Those aren't building files. The Builder reads .schem, .litematic and .nbt files.");
         }
-        return count == 1 ? "1 file was left out: it isn't a building file."
-                : count + " files were left out: they aren't building files.";
+        return count == 1 ? Tr.s("screen.dynamicvillages.builder_desk.left_out_file", "1 file was left out: it isn't a building file.")
+                : Tr.s("screen.dynamicvillages.builder_desk.left_out_files", "%s files were left out: they aren't building files.", count);
     }
 
     private void showDropMessage(String text, int color) {
@@ -867,14 +1336,20 @@ final class BuilderDeskBuildTab {
         int[] column = village != null ? village.columnAt(mouseX, mouseY) : null;
         if (column == null) {
             if (village != null && !village.ready() && village.contains(mouseX, mouseY)) {
-                // The map is still being drawn: picked, and it stands where the map puts it.
+                // The map is still being drawn: picked, its spot is still to be.
                 select(entry);
                 return;
             }
-            showDropMessage("Let go over the land to put it there.", GOLD);
+            showDropMessage(Tr.s("screen.dynamicvillages.builder_desk.let_go", "Let go over the land to put it there."), GOLD);
             return;
         }
         select(entry);
+        placeOnColumn(column);
+    }
+
+    /** The picked file goes there, not where the one before it was to go. */
+    private void placeOnColumn(int[] column) {
+        kept = null;
         village().placeOnColumn(column[0], column[1]);
     }
 
@@ -897,7 +1372,7 @@ final class BuilderDeskBuildTab {
     private void receive(BuilderDeskMenu.CopyInbox.Finished done) {
         BuilderDeskPayloads.CopyResult result = done.header();
         if (result.error() != null) {
-            copyMessage = result.error();
+            copyMessage = result.error().getString();
             copyMessageColor = DENIED;
             // A side change that went too far: the sides go back to the copy still shown.
             if (copyHeader != null) System.arraycopy(copyHeader.grow(), 0, grow, 0, grow.length);
@@ -906,10 +1381,12 @@ final class BuilderDeskBuildTab {
         boolean first = copyHeader == null;
         copyHeader = result;
         copyBytes = done.bytes();
+        leaveAsked = false;
         System.arraycopy(result.grow(), 0, grow, 0, grow.length);
-        copyMessage = !result.cut().isEmpty() ? result.cut() : result.noFloor() ? NO_FLOOR_MESSAGE : null;
+        String cut = result.cut().getString();
+        copyMessage = !cut.isEmpty() ? cut : result.noFloor() ? noFloorMessage() : null;
         copyMessageColor = GOLD;
-        String label = "Building".equals(result.label()) ? "Copied building" : result.label();
+        String label = "Building".equals(result.label()) ? Tr.s("screen.dynamicvillages.builder_desk.copied_building", "Copied building") : BuildingNames.of(result.label()).getString();
         if (typedName.isBlank() || typedName.equals(autoName)) {
             typedName = label;
             if (nameBox != null) nameBox.setValue(label);
@@ -930,11 +1407,11 @@ final class BuilderDeskBuildTab {
         try {
             Blueprint blueprint = BlueprintReader.read(bytes, entry.name());
             return new Loaded(entry, blueprint, BlueprintMaterials.count(blueprint),
-                    BlueprintRoomGuess.guess(blueprint), BlueprintPreviewView.prepare(blueprint), null);
+                    BlueprintRoomGuess.type(blueprint), BlueprintPreviewView.prepare(blueprint), null, null);
         } catch (BlueprintException e) {
-            return new Loaded(entry, null, null, null, null, e.getMessage());
+            return Loaded.failed(entry, e.getMessage());
         } catch (RuntimeException e) {
-            return new Loaded(entry, null, null, null, null, "The copy can't be read.");
+            return Loaded.failed(entry, Tr.s("screen.dynamicvillages.builder_desk.copy_unreadable", "The copy can't be read."));
         }
     }
 
@@ -977,7 +1454,7 @@ final class BuilderDeskBuildTab {
     private void save() {
         if (!canSave()) return;
         saving = CopiedBlueprintSaver.save(Minecraft.getInstance().gameDirectory.toPath(), typedName, copyBytes);
-        copyMessage = "Saving...";
+        copyMessage = Tr.s("screen.dynamicvillages.builder_desk.saving", "Saving...");
         copyMessageColor = MUTED;
     }
 
@@ -1016,7 +1493,7 @@ final class BuilderDeskBuildTab {
     private int folderY() { return top + 6; }
     private int stripTop() { return top + STRIP_LIST_Y; }
     private int stripBottom() { return bottom - 6; }
-    private int closeW() { return font.width(CLOSE_LABEL) + 14; }
+    private int closeW() { return font.width(closeLabel()) + 14; }
     private int closeX() { return buttonsX() - 4 - closeW(); }
     private int foldX() { return folded ? left + (FOLDED_W - FOLD_BUTTON) / 2 : left + LIST_W - 6 - FOLD_BUTTON; }
     private int foldY() { return top + SEGMENT_Y; }
@@ -1029,22 +1506,33 @@ final class BuilderDeskBuildTab {
     private int layerDownY() { return (viewTop() + viewBottom()) / 2 + 10; }
 
     private int fullX() { return viewRight() - 4 - FULL_BUTTON; }
-    private int fullY() { return viewBottom() - 4 - FULL_BUTTON; }
+    /** The list of blocks goes down to the bottom, so there the button is beside the switch. */
+    private int fullY() { return blocksShown() ? viewTop() + 2 : viewBottom() - 4 - FULL_BUTTON; }
     private int listTop() { return top + LIST_Y; }
     // Open folder stays under the list, out of the scrolling; not while copying (the list is buildings then).
     private boolean listFolderShown() { return !copyMode; }
     private int listFolderY() { return bottom - 6 - FOLDER_H; }
-    private int listBottom() { return listFolderShown() ? listFolderY() - 4 : bottom - 6; }
+    private int listBottom() { return fileButtons() ? fileButtonsY() - 4 : listFolderShown() ? listFolderY() - 4 : bottom - 6; }
+    // Rename and Delete beside each other over Open folder; the name box and Save in their place while renaming.
+    private int fileButtonsY() { return listFolderY() - 4 - CONTROL_H; }
+    private int fileButtonW() { return (LIST_W - 12 - 2) / 2; }
+    private int deleteX() { return left + 6 + fileButtonW() + 2; }
+    private int renameSaveW() { return Math.min(font.width(saveLabel()) + 14, LIST_W / 2); }
+    private int renameSaveX() { return left + LIST_W - 6 - renameSaveW(); }
     private int viewLeft() { return listRight() + GAP + 1; }
     private int viewTop() { return top + 1; }
     private int viewRight() { return right - 1; }
     private int viewBottom() { return bottom - DETAILS_H - GAP - 1; }
     private int detailsTop() { return bottom - DETAILS_H; }
-    private int resetWidth() { return 26 + font.width(RESET_LABEL); }
+    /** Only the compass where the switch leaves no room for the words. */
+    private int resetWidth() { return resetSmall() ? FULL_BUTTON : 26 + font.width(resetLabel()); }
+    private boolean resetSmall() {
+        return switchVisible() && switchRight() + 4 > viewRight() - 4 - 26 - font.width(resetLabel());
+    }
     private int resetX() { return viewRight() - 4 - resetWidth(); }
     private int resetY() { return viewTop() + 4; }
     // Build over Preview in world, one width; "Give my blocks" over both when the player carries some.
-    private int buttonsW() { return Math.max(BUILD_W, font.width(WORLD_LABEL) + 14); }
+    private int buttonsW() { return Math.max(BUILD_W, Math.max(font.width(buildLabel()), font.width(worldLabel())) + 14); }
     private int buttonsX() { return right - 8 - buttonsW(); }
     private int tickX() { return buttonsX(); }
     private int tickY() { return detailsTop() + 4; }
@@ -1055,27 +1543,87 @@ final class BuilderDeskBuildTab {
     private int saveY() { return detailsTop() + 3; }
     private int segmentWidth() { return (LIST_W - 12 - FOLD_BUTTON - 2 * 2) / 2; }
     private int segmentX(Segment s) { return left + 6 + s.ordinal() * (segmentWidth() + 2); }
-    private int switchX(boolean villageSide) { return viewLeft() + 4 + (villageSide ? 0 : SWITCH_W + 2); }
+    private int sideW(Side side) {
+        int all = 0;
+        for (Side other : sides()) all += font.width(other.label.get()) + 10;
+        return share(font.width(side.label.get()) + 10, all, viewRight() - 8 - FULL_BUTTON - viewLeft() - 4 - 2 * (sides().size() - 1));
+    }
+    /** A button's width beside others that take {@code all} together: with the long words of some languages each gets less. */
+    private static int share(int width, int all, int room) { return all <= room || room <= 0 ? width : width * room / all; }
+    private int switchX(Side side) {
+        int x = viewLeft() + 4;
+        for (Side other : sides()) {
+            if (other == side) break;
+            x += sideW(other) + 2;
+        }
+        return x;
+    }
+    private int switchRight() {
+        int x = viewLeft() + 4;
+        for (Side side : sides()) x += sideW(side) + 2;
+        return x - 2;
+    }
     private int switchY() { return viewTop() + 4; }
-    private int controlW(Control control) { return font.width(control.label) + 14; }
+
+    /** The side of the switch under the mouse, or null. */
+    @Nullable
+    private Side sideAt(double mouseX, double mouseY) {
+        for (Side side : sides()) {
+            if (inside(mouseX, mouseY, switchX(side), switchY(), sideW(side), CONTROL_H)) return side;
+        }
+        return null;
+    }
+    private int controlW(Control control) {
+        int all = 0;
+        for (Control other : Control.values()) all += font.width(other.label.get()) + 14;
+        return share(font.width(control.label.get()) + 14, all, fullX() - 4 - viewLeft() - 4 - 3 * (Control.values().length - 1));
+    }
     private int controlY() { return viewBottom() - 4 - CONTROL_H; }
+    private int landY() { return controlY() - 3 - CONTROL_H; }
+    private int landW(Land land) {
+        int all = 0;
+        for (Land other : Land.values()) all += font.width(other.label.get()) + 8;
+        return share(font.width(land.label.get()) + 8, all, layerX() - 2 - viewLeft() - 4 - 2);
+    }
+    private int landX(Land land) { return viewLeft() + 4 + (land == Land.KEEP ? 0 : landW(Land.KEEP) + 2); }
+
+    private boolean landShown() { return boxed && selected != null && !copyMode; }
+
+    /** The choice under the mouse, or null; none while there is nothing to choose. */
+    @Nullable
+    private Land landAt(double mouseX, double mouseY) {
+        if (!landShown() || !villageShown() || village == null || !village.ready()) return null;
+        for (Land land : Land.values()) {
+            if (inside(mouseX, mouseY, landX(land), landY(), landW(land), CONTROL_H)) return land;
+        }
+        return null;
+    }
 
     private int copyControlY() { return detailsTop() + DETAILS_H - 6 - CONTROL_H; }
-    private int nameX() { return listRight() + GAP + 8 + font.width(NAME_LABEL) + 6; }
+    private int nameX() { return listRight() + GAP + 8 + font.width(nameLabel()) + 6; }
     private int nameWidth() { return Math.max(60, Math.min(200, saveX() - 8 - nameX())); }
 
     private String copyControlLabel(CopyControl control) {
         return switch (control) {
-            case SIDE -> SIDE_NAMES[side] + (grow[side] == 0 ? "" : grow[side] > 0 ? " +" + grow[side] : " " + grow[side]);
-            case LESS -> "Less";
-            case MORE -> "More";
-            case RESET -> "Reset";
+            case SIDE -> sideName(side) + (grow[side] == 0 ? "" : grow[side] > 0 ? " +" + grow[side] : " " + grow[side]);
+            case LESS -> Tr.s("screen.dynamicvillages.builder_desk.less", "Less");
+            case MORE -> Tr.s("screen.dynamicvillages.builder_desk.more", "More");
+            case RESET -> Tr.s("screen.dynamicvillages.builder_desk.reset", "Reset");
         };
     }
 
     private int copyControlW(CopyControl control) {
+        int all = 0;
+        for (CopyControl other : CopyControl.values()) all += copyControlFull(other);
+        return share(copyControlFull(control), all, right - 2 - (listRight() + GAP + 8) - 3 * (CopyControl.values().length - 1));
+    }
+
+    private int copyControlFull(CopyControl control) {
         // The side button keeps one width as its label changes.
-        return control == CopyControl.SIDE ? font.width("Bottom +64") + 14 : font.width(copyControlLabel(control)) + 14;
+        if (control != CopyControl.SIDE) return font.width(copyControlLabel(control)) + 14;
+        int widest = 0;
+        for (int i = 0; i < grow.length; i++) widest = Math.max(widest, font.width(sideName(i)));
+        return widest + font.width(" +64") + 14;
     }
 
     private int copyControlX(CopyControl control) {
@@ -1109,21 +1657,19 @@ final class BuilderDeskBuildTab {
             return;
         }
         if (!files.scanned()) {
-            lines.add(text("Looking for files..."));
+            lines.add(text(Tr.s("screen.dynamicvillages.builder_desk.looking", "Looking for files...")));
             return;
         }
         List<BlueprintFiles.Entry> all = files.entries(
                 segment == Segment.COPIED ? BlueprintFiles.Source.COPIED : BlueprintFiles.Source.FILES);
         if (all.isEmpty()) {
             if (segment == Segment.COPIED) {
-                lines.add(text("Nothing here yet. Click \"+ Copy a building\" below to copy one of your village's "
-                        + "buildings. Your copies show up here."));
+                lines.add(text(Tr.s("screen.dynamicvillages.builder_desk.no_copies_help", "Nothing here yet. Click \"+ Copy a building\" below to copy one of your village's buildings. Your copies show up here.")));
             } else {
-                lines.add(text("No building files yet. Drag .schem, .litematic or .nbt files onto this window, "
-                        + "or put them in the \"schematics\" folder of your Minecraft folder."));
+                lines.add(text(Tr.s("screen.dynamicvillages.builder_desk.no_files_help", "No building files yet. Drag .schem, .litematic or .nbt files onto this window, or put them in the \"schematics\" folder of your Minecraft folder.")));
             }
-            lines.add(new Line(Kind.DROP, null, DROP_LABEL, ROW_H));
-            lines.add(new Line(Kind.COPY, null, "+ Copy a building", ROW_H));
+            lines.add(new Line(Kind.DROP, null, dropLabel(), ROW_H));
+            lines.add(new Line(Kind.COPY, null, Tr.s("screen.dynamicvillages.builder_desk.copy_row", "+ Copy a building"), ROW_H));
             return;
         }
         String q = query.trim().toLowerCase(Locale.ROOT);
@@ -1135,29 +1681,30 @@ final class BuilderDeskBuildTab {
             if (needed(entry)) needed.add(entry);
         }
         if (!needed.isEmpty()) {
-            lines.add(new Line(Kind.GROUP, null, "Village needs", GROUP_H));
+            lines.add(new Line(Kind.GROUP, null, Tr.s("screen.dynamicvillages.builder_desk.village_needs", "Village needs"), GROUP_H));
             for (BlueprintFiles.Entry entry : needed) lines.add(new Line(Kind.FILE, entry, "", ROW_H));
         }
-        lines.add(new Line(Kind.GROUP, null, "All", GROUP_H));
-        if (shown.isEmpty()) lines.add(text("Nothing matches the search."));
+        lines.add(new Line(Kind.GROUP, null, Tr.s("screen.dynamicvillages.builder_desk.all", "All"), GROUP_H));
+        if (shown.isEmpty()) lines.add(text(Tr.s("screen.dynamicvillages.builder_desk.no_match_search", "Nothing matches the search.")));
         for (BlueprintFiles.Entry entry : shown) lines.add(new Line(Kind.FILE, entry, "", ROW_H));
-        lines.add(new Line(Kind.DROP, null, DROP_LABEL, ROW_H));
-        lines.add(new Line(Kind.COPY, null, "+ Copy a building", ROW_H));
+        lines.add(new Line(Kind.DROP, null, dropLabel(), ROW_H));
+        lines.add(new Line(Kind.COPY, null, Tr.s("screen.dynamicvillages.builder_desk.copy_row", "+ Copy a building"), ROW_H));
     }
 
     /** The drop map's strip: every file, Files then Copied, no search. */
     private void buildStrip() {
         strip.clear();
         if (!files.scanned()) {
-            strip.add(stripText("Looking for files..."));
+            strip.add(stripText(Tr.s("screen.dynamicvillages.builder_desk.looking", "Looking for files...")));
             return;
         }
         for (Segment s : Segment.values()) {
             List<BlueprintFiles.Entry> all = files.entries(
                     s == Segment.COPIED ? BlueprintFiles.Source.COPIED : BlueprintFiles.Source.FILES);
-            strip.add(new Line(Kind.GROUP, null, s.label, GROUP_H));
+            strip.add(new Line(Kind.GROUP, null, s.label.get(), GROUP_H));
             if (all.isEmpty()) {
-                strip.add(stripText(s == Segment.COPIED ? "No copies yet." : "No files yet. Drag some onto this window."));
+                strip.add(stripText(s == Segment.COPIED ? Tr.s("screen.dynamicvillages.builder_desk.no_copies", "No copies yet.")
+                        : Tr.s("screen.dynamicvillages.builder_desk.no_files", "No files yet. Drag some onto this window.")));
             }
             for (BlueprintFiles.Entry entry : all) strip.add(new Line(Kind.FILE, entry, "", ROW_H));
         }
@@ -1170,11 +1717,11 @@ final class BuilderDeskBuildTab {
 
     /** Copy mode: the village's buildings to pick from, then Cancel. */
     private void buildCopyLines() {
-        lines.add(new Line(Kind.GROUP, null, "Copy a building", GROUP_H));
+        lines.add(new Line(Kind.GROUP, null, Tr.s("screen.dynamicvillages.builder_desk.copy_building", "Copy a building"), GROUP_H));
         lines.add(text(menu.snapshot().border() != null
-                ? "Click a building in this list or on the map to copy it."
-                : "Click a building in this list to copy it."));
-        if (menu.snapshot().border() != null) lines.add(new Line(Kind.WORLD, null, "Copy in the world", ROW_H));
+                ? Tr.s("screen.dynamicvillages.builder_desk.copy_pick_map", "Click a building in this list or on the map to copy it.")
+                : Tr.s("screen.dynamicvillages.builder_desk.copy_pick_list", "Click a building in this list to copy it.")));
+        if (menu.snapshot().border() != null) lines.add(new Line(Kind.WORLD, null, Tr.s("screen.dynamicvillages.builder_desk.copy_world", "Copy in the world"), ROW_H));
         String q = query.trim().toLowerCase(Locale.ROOT);
         int shown = 0, copyable = 0;
         for (BuilderDeskMenu.BuildingRow row : menu.snapshot().buildings()) {
@@ -1187,11 +1734,12 @@ final class BuilderDeskBuildTab {
             shown++;
         }
         if (shown == 0) {
-            lines.add(text(menu.snapshot().buildings().isEmpty() ? "No buildings yet. Only buildings with a token show here."
-                    : copyable == 0 ? "No buildings to copy yet. Mines and watchtowers can't be copied."
-                    : "Nothing matches the search."));
+            lines.add(text(menu.snapshot().buildings().isEmpty()
+                    ? Tr.s("screen.dynamicvillages.builder_desk.no_buildings", "No buildings yet. Only buildings with a token show here.")
+                    : copyable == 0 ? Tr.s("screen.dynamicvillages.builder_desk.none_to_copy", "No buildings to copy yet. Mines and watchtowers can't be copied.")
+                    : Tr.s("screen.dynamicvillages.builder_desk.no_match_search", "Nothing matches the search.")));
         }
-        lines.add(new Line(Kind.CANCEL, null, "Cancel", ROW_H));
+        lines.add(new Line(Kind.CANCEL, null, Tr.s("screen.dynamicvillages.builder_desk.cancel", "Cancel"), ROW_H));
     }
 
     private Line text(String value) {
@@ -1267,6 +1815,7 @@ final class BuilderDeskBuildTab {
         this.bottom = bottom;
         cuts.clear();
         needsH = 0;
+        below = below();
         carrying = carry();
         buildLines();
         scroll = Mth.clamp(scroll, 0, maxScroll());
@@ -1337,7 +1886,7 @@ final class BuilderDeskBuildTab {
         if (folded) return;
         for (Segment s : Segment.values()) {
             int sx = segmentX(s);
-            StorageUi.segment(graphics, font, sx, top + SEGMENT_Y, segmentWidth(), 16, s.label, segment == s,
+            StorageUi.segment(graphics, font, sx, top + SEGMENT_Y, segmentWidth(), 16, s.label.get(), segment == s,
                     inside(mouseX, mouseY, sx, top + SEGMENT_Y, segmentWidth(), 16));
         }
         if (search != null) {
@@ -1375,7 +1924,28 @@ final class BuilderDeskBuildTab {
             StorageUi.scrollbar(graphics, listRight() - 8, listTop(), listBottom() - listTop(), scroll, maxScroll(),
                     listBottom() - listTop());
         }
+        if (fileButtons()) renderFileButtons(graphics, mouseX, mouseY);
         if (listFolderShown()) renderFolderButton(graphics, left + 6, listFolderY(), LIST_W - 12, mouseX, mouseY);
+    }
+
+    /** Rename and Delete for the picked copy; while renaming the name box and Save. */
+    private void renderFileButtons(GuiGraphics graphics, int mouseX, int mouseY) {
+        int y = fileButtonsY(), w = fileButtonW();
+        if (renaming()) {
+            if (renameBox != null) {
+                renameBox.setPosition(left + 6, y);
+                renameBox.setWidth(renameSaveX() - 2 - left - 6);
+            }
+            StorageUi.button(graphics, font, renameSaveX(), y, renameSaveW(), CONTROL_H, StorageUi.trim(font, saveLabel(), renameSaveW() - 4),
+                    inside(mouseX, mouseY, renameSaveX(), y, renameSaveW(), CONTROL_H), !newName.isBlank());
+            return;
+        }
+        StorageUi.button(graphics, font, left + 6, y, w, CONTROL_H, StorageUi.trim(font, Tr.s("screen.dynamicvillages.builder_desk.rename", "Rename"), w - 4), inside(mouseX, mouseY, left + 6, y, w, CONTROL_H),
+                filing == null);
+        boolean sure = sure();
+        StorageUi.button(graphics, font, deleteX(), y, w, CONTROL_H, sure ? "" : StorageUi.trim(font, Tr.s("screen.dynamicvillages.builder_desk.delete", "Delete"), w - 4),
+                inside(mouseX, mouseY, deleteX(), y, w, CONTROL_H), filing == null);
+        if (sure) graphics.drawString(font, sureLabel(), deleteX() + (w - font.width(sureLabel())) / 2, y + 4, DENIED, false);
     }
 
     /** "Open folder" with a small drawn folder in front (Minecraft has no folder item). */
@@ -1383,7 +1953,7 @@ final class BuilderDeskBuildTab {
         boolean hover = inside(mouseX, mouseY, x, y, width, FOLDER_H);
         graphics.fill(x, y, x + width, y + FOLDER_H, hover ? StorageUi.BUTTON_HOVER_BORDER : PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + FOLDER_H - 1, hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
-        String label = StorageUi.trim(font, FOLDER_LABEL, width - 26);
+        String label = StorageUi.trim(font, folderLabel(), width - 26);
         int ix = x + (width - 20 - font.width(label)) / 2, iy = y + 2;
         // The back with its tab, then the front a little lower and lighter, with a bright top edge.
         graphics.fill(ix + 1, iy + 3, ix + 7, iy + 5, FOLDER_BACK);
@@ -1401,13 +1971,16 @@ final class BuilderDeskBuildTab {
         String detail;
         int color = MUTED;
         if (summary == null) {
-            detail = entry.tooBig() ? "Too big" : files.willRead(entry) ? "Reading..." : entry.folder();
+            detail = entry.tooBig() ? Tr.s("screen.dynamicvillages.builder_desk.too_big", "Too big") : files.willRead(entry) ? Tr.s("screen.dynamicvillages.builder_desk.reading", "Reading...") : entry.folder();
         } else if (summary.error() != null) {
-            detail = entry.tooBig() ? "Too big · " + megabytes(entry.bytes()) : "Can't read";
+            detail = entry.tooBig() ? Tr.s("screen.dynamicvillages.builder_desk.too_big", "Too big") + " · " + BuilderWords.megabytes(entry.bytes())
+                    : Tr.s("screen.dynamicvillages.builder_desk.cant_read", "Can't read");
             color = DENIED;
         } else {
             detail = BlueprintRoomGuess.displayName(summary.guess()) + " · " + summary.sizeX() + "×"
                     + summary.sizeZ();
+            // Two files of one name in two folders look the same otherwise.
+            if (!entry.subfolder().isEmpty()) detail += " · " + entry.subfolder();
         }
         graphics.drawString(font, StorageUi.trim(font, detail, width - 8), x + 4, y + 13, color, false);
     }
@@ -1418,7 +1991,7 @@ final class BuilderDeskBuildTab {
         StorageUi.row(graphics, x, y, width, ROW_H, row.id().equals(copyBuilding), hover);
         graphics.drawString(font, StorageUi.trim(font, row.name(), width - 8), x + 4, y + 3, TEXT, false);
         int sx = row.shellMax().getX() - row.shellMin().getX() + 1, sz = row.shellMax().getZ() - row.shellMin().getZ() + 1;
-        String detail = typeName(row.simpleClass()) + " · room " + sx + "×" + sz;
+        String detail = Tr.s("screen.dynamicvillages.builder_desk.building_row", "%s · room %s", typeName(row.simpleClass()), sx + "×" + sz);
         graphics.drawString(font, StorageUi.trim(font, detail, width - 8), x + 4, y + 13, MUTED, false);
     }
 
@@ -1438,10 +2011,18 @@ final class BuilderDeskBuildTab {
     }
 
     private void renderView(GuiGraphics graphics, int mouseX, int mouseY) {
-        boolean villageView = villageShown();
-        if (villageView) {
+        boolean villageView = villageShown(), list = blocksShown();
+        BlueprintMaterials.Result materials = copyMode || loaded == null ? null : loaded.materials();
+        stock = materials == null ? null : storage.of(loaded, materials, below);
+        if (list) {
+            graphics.fill(viewLeft() - 1, viewTop() - 1, viewRight() + 1, viewBottom() + 1, PANEL_BORDER);
+            graphics.fill(viewLeft(), viewTop(), viewRight(), viewBottom(), StorageUi.VIEW);
+            blockList.render(graphics, font, loaded.entry(), loaded, loaded.swap(), outdated(), materials, stock, menu.freeBy(), storage.ordersBefore(),
+                    viewLeft() + 4, switchY() + CONTROL_H + 3, viewRight() - 4, viewBottom() - 3, mouseX, mouseY);
+        } else if (villageView) {
             VillageModelView model = village();
             model.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
+            if (!copyMode && dragEntry == null && !overMapButton(mouseX, mouseY)) model.hover(mouseX, mouseY);
             model.render(graphics);
         } else {
             preview.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
@@ -1452,14 +2033,12 @@ final class BuilderDeskBuildTab {
         graphics.pose().translate(0, 0, 400);
         if (villageView) {
             renderVillageOverlay(graphics, village(), mouseX, mouseY);
-        } else {
+        } else if (!list) {
             renderPreviewOverlay(graphics, mouseX, mouseY);
         }
-        if (switchVisible()) {
-            StorageUi.segment(graphics, font, switchX(true), switchY(), SWITCH_W, CONTROL_H, "Village", villageMode,
-                    inside(mouseX, mouseY, switchX(true), switchY(), SWITCH_W, CONTROL_H));
-            StorageUi.segment(graphics, font, switchX(false), switchY(), SWITCH_W, CONTROL_H, "Blueprint",
-                    !villageMode, inside(mouseX, mouseY, switchX(false), switchY(), SWITCH_W, CONTROL_H));
+        for (Side side : sides()) {
+            StorageUi.segment(graphics, font, switchX(side), switchY(), sideW(side), CONTROL_H, StorageUi.trim(font, side.label.get(), sideW(side) - 4), side() == side,
+                    sideAt(mouseX, mouseY) == side);
         }
         if (dropMap) renderDropLine(graphics);
         renderFullButton(graphics, mouseX, mouseY);
@@ -1471,7 +2050,9 @@ final class BuilderDeskBuildTab {
         boolean note = dropMessage != null && System.currentTimeMillis() < dropMessageUntil;
         String noMap = noMap(menu);
         return List.of(note ? new Part(dropMessage, dropMessageColor)
-                : new Part(noMap == null ? DROP_HELP : noMap + " Files you drag here still go in the list.", TEXT));
+                : new Part(noMap == null
+                ? Tr.s("screen.dynamicvillages.builder_desk.drop_help", "Drag a building onto the map. You can also drag files from your computer onto this window.")
+                : noMap + " " + Tr.s("screen.dynamicvillages.builder_desk.drop_still", "Files you drag here still go in the list."), TEXT));
     }
 
     private int dropLineWidth() {
@@ -1482,7 +2063,7 @@ final class BuilderDeskBuildTab {
         flow(graphics, dropLine(), viewLeft() + 5, switchY() + 2, dropLineWidth(), TEXT_ROWS);
     }
 
-    /** Where the view's notice line starts: under the Village / Blueprint switch, or under the drop map's help. */
+    /** Where the view's notice line starts: under the switch, or under the drop map's help. */
     private int statusY() {
         int under = dropMap ? 5 + TEXT_ROW * Math.min(TEXT_ROWS, rowsOf(dropLine(), dropLineWidth())) : 0;
         return switchY() + Math.max(CONTROL_H + 5, under);
@@ -1554,32 +2135,45 @@ final class BuilderDeskBuildTab {
         return null;
     }
 
-    /** A square button with only an icon: an eye of ender to open the full view, a barrier to close it. */
+    /** An eye of ender opens the full view, a barrier closes it. */
     private void renderFullButton(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = fullX(), y = fullY();
+        iconButton(graphics, fullX(), fullY(), fullView ? Items.BARRIER : Items.ENDER_EYE, fullView, mouseX, mouseY);
+    }
+
+    /** Back to seeing all of it: a compass, with words beside it where there is room. */
+    private void renderReset(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (resetSmall()) {
+            iconButton(graphics, resetX(), resetY(), Items.COMPASS, false, mouseX, mouseY);
+        } else {
+            BuilderDeskScreen.headerButton(graphics, font, resetX(), resetY(), resetWidth(), Items.COMPASS,
+                    resetLabel(), false, inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20));
+        }
+    }
+
+    /** A square button with only an icon. */
+    private static void iconButton(GuiGraphics graphics, int x, int y, net.minecraft.world.item.Item icon, boolean on,
+                                   int mouseX, int mouseY) {
         boolean hover = inside(mouseX, mouseY, x, y, FULL_BUTTON, FULL_BUTTON);
         graphics.fill(x, y, x + FULL_BUTTON, y + FULL_BUTTON, hover ? StorageUi.BUTTON_HOVER_BORDER : PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + FULL_BUTTON - 1, y + FULL_BUTTON - 1,
-                fullView ? StorageUi.ROW_SELECTED : hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
-        graphics.renderFakeItem(new net.minecraft.world.item.ItemStack(fullView ? Items.BARRIER : Items.ENDER_EYE),
-                x + 2, y + 2);
+                on ? StorageUi.ROW_SELECTED : hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
+        graphics.renderFakeItem(new net.minecraft.world.item.ItemStack(icon), x + 2, y + 2);
     }
 
     private void renderVillageOverlay(GuiGraphics graphics, VillageModelView model, int mouseX, int mouseY) {
         int cx = (viewLeft() + viewRight()) / 2, cy = (viewTop() + viewBottom()) / 2;
         if (!model.ready()) {
-            graphics.drawCenteredString(font, String.format(Locale.ROOT, "Drawing the village... %d%%",
-                    (int) (model.progress() * 100)), cx, cy - 4, MUTED);
+            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.builder_desk.drawing_percent", "Drawing the village... %s%%", (int) (model.progress() * 100)),
+                    cx, cy - 4, MUTED);
             return;
         }
         model.renderLabels(graphics, font);
-        BuilderDeskScreen.headerButton(graphics, font, resetX(), resetY(), resetWidth(), Items.COMPASS,
-                RESET_LABEL, false, inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20));
+        renderReset(graphics, mouseX, mouseY);
         renderLayers(graphics, model, mouseX, mouseY);
         if (copyMode) {
-            List<Part> hint = copyHeader == null ? List.of(new Part("Click a building to copy it", MUTED))
-                    : List.of(new Part("The green box is what gets copied", MUTED),
-                            new Part("click another building to copy that one", MUTED));
+            List<Part> hint = copyHeader == null ? List.of(new Part(Tr.s("screen.dynamicvillages.builder_desk.hint_copy", "Click a building to copy it"), MUTED))
+                    : List.of(new Part(Tr.s("screen.dynamicvillages.builder_desk.hint_box", "The green box is what gets copied"), MUTED),
+                            new Part(Tr.s("screen.dynamicvillages.builder_desk.hint_other", "click another building to copy that one"), MUTED));
             int hintW = fullX() - viewLeft() - 10, rows = Math.min(3, rowsOf(hint, hintW));
             flow(graphics, hint, viewLeft() + 5, viewBottom() - 2 - rows * TEXT_ROW, hintW, rows);
             drawMapStatus(graphics, model.layerNote());
@@ -1587,25 +2181,33 @@ final class BuilderDeskBuildTab {
         }
         for (Control control : Control.values()) {
             int x = controlX(control), w = controlW(control);
-            StorageUi.button(graphics, font, x, controlY(), w, CONTROL_H, control.label,
+            StorageUi.button(graphics, font, x, controlY(), w, CONTROL_H, StorageUi.trim(font, control.label.get(), w - 4),
                     inside(mouseX, mouseY, x, controlY(), w, CONTROL_H), model.shape() != null);
         }
-        String hint = "Click the map to pick the spot";
-        int hintX = fullX() - 6 - font.width(hint);
-        if (hintX > controlX(Control.DOWN) + controlW(Control.DOWN) + 6) {
-            graphics.drawString(font, hint, hintX, controlY() + 4, MUTED, false);
+        if (landShown()) {
+            for (Land land : Land.values()) {
+                StorageUi.segment(graphics, font, landX(land), landY(), landW(land), CONTROL_H, StorageUi.trim(font, land.label.get(), landW(land) - 4), land() == land,
+                        landAt(mouseX, mouseY) == land);
+            }
+        }
+        if (model.shape() != null) {
+            String hint = model.picked() ? Tr.s("screen.dynamicvillages.builder_desk.arrows", "Arrow keys move it") : pickSpot();
+            int hintX = fullX() - 6 - font.width(hint);
+            if (hintX > controlX(Control.DOWN) + controlW(Control.DOWN) + 6) {
+                graphics.drawString(font, hint, hintX, controlY() + 4, model.picked() ? MUTED : GOLD, false);
+            }
         }
         BlueprintGhost.Shape shape = model.shape();
-        String status = model.busy() ? "Rotating..."
-                : shape != null && !shape.realBlocks() ? "Too big to show every block, so it shows as boxes"
-                : model.detailProgress() >= 0 ? String.format(Locale.ROOT, "Loading the blocks... %d%%",
-                        (int) (model.detailProgress() * 100))
-                : model.waitingPieces() > 0 ? "Parts of the village are too far away to show"
+        String status = model.busy() ? Tr.s("screen.dynamicvillages.builder_desk.rotating", "Rotating...")
+                : shape != null && !shape.realBlocks() ? Tr.s("screen.dynamicvillages.builder_desk.shows_boxes", "Too big to show every block, so it shows as boxes")
+                : model.detailProgress() >= 0 ? Tr.s("screen.dynamicvillages.builder_desk.loading_percent", "Loading the blocks... %s%%", (int) (model.detailProgress() * 100))
+                : model.cutShort() ? Tr.s("screen.dynamicvillages.builder_desk.map_too_big", "The village is too big to show whole, so its edge is missing")
+                : model.waitingPieces() > 0 ? Tr.s("screen.dynamicvillages.builder_desk.too_far", "Parts of the village are too far away to show")
                 : model.layerNote();
         drawMapStatus(graphics, status);
     }
 
-    /** The view's one notice, in the top-left corner under the Village / Blueprint switch and Reset view. */
+    /** The view's one notice, in the top-left corner under the switch and Reset view. */
     private void drawMapStatus(GuiGraphics graphics, @Nullable String status) {
         if (status == null) return;
         flow(graphics, List.of(new Part(status, MUTED)), viewLeft() + 5, statusY(), viewRight() - viewLeft() - 10, 2);
@@ -1646,27 +2248,25 @@ final class BuilderDeskBuildTab {
         int cx = (viewLeft() + viewRight()) / 2, cy = (viewTop() + viewBottom()) / 2;
         BlueprintPreviewView.Prepared shown = preview.shown();
         if (selected == null && (copyMode || dropMap)) {
-            graphics.drawCenteredString(font, "Pick a building on the left.", cx, cy - 4, MUTED);
+            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.builder_desk.pick_left", "Pick a building on the left."), cx, cy - 4, MUTED);
         } else if (selected == null) {
             renderHowTo(graphics);
         } else if (loading != null) {
-            graphics.drawCenteredString(font, copyMode ? "Reading the copy..." : "Reading the file...", cx, cy - 4,
+            graphics.drawCenteredString(font, copyMode ? Tr.s("screen.dynamicvillages.builder_desk.reading_copy", "Reading the copy...") : Tr.s("screen.dynamicvillages.builder_desk.reading_file", "Reading the file..."), cx, cy - 4,
                     MUTED);
         } else if (shown == null && loaded != null && loaded.error() != null) {
-            graphics.drawCenteredString(font, "No preview", cx, cy - 4, MUTED);
+            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.builder_desk.no_preview", "No preview"), cx, cy - 4, MUTED);
         }
         if (shown != null) {
-            BuilderDeskScreen.headerButton(graphics, font, resetX(), resetY(), resetWidth(), Items.COMPASS,
-                    RESET_LABEL, false, inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20));
-            graphics.drawString(font, "Drag to spin it · scroll to zoom", viewLeft() + 5, viewBottom() - 12, MUTED,
+            renderReset(graphics, mouseX, mouseY);
+            graphics.drawString(font, Tr.s("screen.dynamicvillages.builder_desk.spin", "Drag to spin it · scroll to zoom"), viewLeft() + 5, viewBottom() - 12, MUTED,
                     false);
             preview.renderLayers(graphics, font, mouseX, mouseY);
             String note = preview.layerNote();
             if (note != null || shown.capped()) {
-                // Under the Village / Blueprint switch when it shows; a layer being drawn says so first.
+                // Under the switch when it shows; a layer being drawn says so first.
                 int y = switchVisible() || dropMap ? statusY() : viewTop() + 6;
-                graphics.drawString(font, note != null ? note : String.format(Locale.ROOT,
-                        "Too big: showing %,d of %,d blocks", shown.cells().length, shown.shellCount()),
+                graphics.drawString(font, note != null ? note : Tr.s("screen.dynamicvillages.builder_desk.capped", "Too big: showing %s of %s blocks", BuilderWords.n(shown.cells().length), BuilderWords.n(shown.shellCount())),
                         viewLeft() + 5, y, MUTED, false);
             }
         }
@@ -1674,9 +2274,10 @@ final class BuilderDeskBuildTab {
 
     /** While nothing is picked the empty view says how it goes, as big as it fits. */
     private void renderHowTo(GuiGraphics graphics) {
-        String[] steps = {fullView ? "Close this view with F and pick a building."
-                : folded ? "Open the list on the left and pick a building." : "Pick a building on the left or in Themes.",
-                "Click the map where it should go.", "Press Build. The Builder does the rest."};
+        String[] steps = {fullView ? Tr.s("screen.dynamicvillages.builder_desk.step1_full", "Close this view with F and pick a building.")
+                : folded ? Tr.s("screen.dynamicvillages.builder_desk.step1_folded", "Open the list on the left and pick a building.") : Tr.s("screen.dynamicvillages.builder_desk.step1", "Pick a building on the left or in Themes."),
+                Tr.s("screen.dynamicvillages.builder_desk.step2", "Click the map where it should go."),
+                Tr.s("screen.dynamicvillages.builder_desk.step3", "Press Build. The Builder takes the blocks from village storage.")};
         int roomW = viewRight() - viewLeft() - 24, roomH = viewBottom() - viewTop() - 28;
         int numberW = font.width("1. "), gap = 6;
         // The text's pixels stay whole ones: the scale goes in steps of one screen pixel.
@@ -1719,12 +2320,12 @@ final class BuilderDeskBuildTab {
         }
         int textX = x + 8, textW = (dropMap ? closeX() : buttonsX()) - 8 - textX;
         int bx = buttonsX(), bw = buttonsW();
-        StorageUi.button(graphics, font, bx, buildY(), bw, BUTTON_H, BUILD_LABEL,
+        StorageUi.button(graphics, font, bx, buildY(), bw, BUTTON_H, buildLabel(),
                 inside(mouseX, mouseY, bx, buildY(), bw, BUTTON_H), canOrder());
-        StorageUi.button(graphics, font, bx, worldY(), bw, BUTTON_H, WORLD_LABEL,
+        StorageUi.button(graphics, font, bx, worldY(), bw, BUTTON_H, worldLabel(),
                 inside(mouseX, mouseY, bx, worldY(), bw, BUTTON_H), canTakePlan());
         if (dropMap) {
-            StorageUi.button(graphics, font, closeX(), buildY(), closeW(), BUTTON_H, CLOSE_LABEL,
+            StorageUi.button(graphics, font, closeX(), buildY(), closeW(), BUTTON_H, closeLabel(),
                     inside(mouseX, mouseY, closeX(), buildY(), closeW(), BUTTON_H), true);
         }
         int nameY = y + 5, textY = y + 17;
@@ -1732,8 +2333,9 @@ final class BuilderDeskBuildTab {
             // How it goes stands large in the empty view; over the drop map it has to be here.
             Part said = answer();
             Part text = said != null ? said : savedMessage != null ? new Part(savedMessage, ACCENT)
-                    : dropMap ? new Part(DROP_NEXT, TEXT)
-                    : noMap(menu) != null ? new Part(noMap(menu), GOLD) : new Part("Nothing is picked yet.", MUTED);
+                    : noMap(menu) != null ? new Part(noMap(menu), GOLD)
+                    : dropMap ? new Part(Tr.s("screen.dynamicvillages.builder_desk.drop_next", "Drag a building from the left onto the map. Turn it with Rotate and Flip, then press Build."), TEXT)
+                    : new Part(Tr.s("screen.dynamicvillages.builder_desk.nothing_picked", "Nothing is picked yet."), MUTED);
             flow(graphics, List.of(text), textX, nameY, textW, TEXT_ROWS + 1);
             return;
         }
@@ -1741,8 +2343,8 @@ final class BuilderDeskBuildTab {
         String name = blueprint != null ? blueprint.name() : selected.name();
         if (blueprint == null) {
             renderName(graphics, name, "", List.of(), textX, nameY, textW);
-            flow(graphics, List.of(loaded == null ? new Part("Reading the file...", MUTED)
-                    : new Part(loaded.error() == null ? "This file can't be read." : loaded.error(), DENIED)),
+            flow(graphics, List.of(loaded == null ? new Part(Tr.s("screen.dynamicvillages.builder_desk.reading_file", "Reading the file..."), MUTED)
+                    : new Part(loaded.error() == null ? Tr.s("screen.dynamicvillages.builder_desk.file_unreadable", "This file can't be read.") : loaded.error(), DENIED)),
                     textX, textY, textW, TEXT_ROWS);
             return;
         }
@@ -1751,30 +2353,38 @@ final class BuilderDeskBuildTab {
         boolean sizeBeside = font.width(name + "  " + size) <= textW;
         List<Part> looks = new ArrayList<>();
         if (!sizeBeside) looks.add(new Part(size, MUTED));
-        looks.add(guess == null ? new Part("Doesn't look like a village building", MUTED)
-                : new Part("Looks like " + article(BlueprintRoomGuess.displayName(guess)), ACCENT));
+        looks.add(guess == null ? new Part(Tr.s("screen.dynamicvillages.builder_desk.looks_like_none", "Doesn't look like a village building"), MUTED)
+                : new Part(Tr.s("screen.dynamicvillages.builder_desk.looks_like", "Looks like: %s", BlueprintRoomGuess.displayName(guess)), ACCENT));
         BlueprintMaterials.Result materials = loaded.materials();
-        if (materials != null && materials.total() > 0) askStock(materials);
         List<Part> needs = new ArrayList<>();
-        needs.add(new Part(String.format(Locale.ROOT, "Needs %,d blocks", materials == null ? 0 : materials.total()), MUTED));
+        needs.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.needs", "Needs %s blocks", BuilderWords.n((materials == null ? 0 : materials.total()) + below)), MUTED));
+        if (below > 0) needs.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.needs_under", "%s of them under it", BuilderWords.n(below)), MUTED));
         int unknown = blueprint.unknownBlockCount();
         if (stock != null && unknown == 0) {
-            needs.add(stock.enough() ? new Part("storage has them all", ACCENT)
-                    : new Part(String.format(Locale.ROOT, ordersBefore() ? "storage has %,d to spare" : "storage has %,d",
-                            stock.have()), GOLD));
+            if (stock.enough()) {
+                needs.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.storage_all", "storage has them all"), ACCENT));
+            } else if (stock.covered()) {
+                needs.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.storage_makes", "storage has %s, the Builder can make the rest", BuilderWords.n(stock.have())), ACCENT));
+            } else {
+                needs.add(new Part(storage.ordersBefore() ? Tr.s("screen.dynamicvillages.builder_desk.storage_spare", "storage has %s to spare", BuilderWords.n(stock.have()))
+                        : Tr.s("screen.dynamicvillages.builder_desk.storage_has", "storage has %s", BuilderWords.n(stock.have())), GOLD));
+                if (stock.makes() > 0) needs.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.can_make", "the Builder can make %s", BuilderWords.n(stock.makes())), GOLD));
+            }
         }
         if (unknown > 0) {
-            needs.add(new Part(String.format(Locale.ROOT, "%,d blocks from other mods left out", unknown), GOLD));
+            needs.add(new Part(blueprint.fromNewerGame()
+                    ? Tr.s("screen.dynamicvillages.builder_desk.newer_blocks", "%s blocks from a newer Minecraft left out", BuilderWords.n(unknown))
+                    : Tr.s("screen.dynamicvillages.builder_desk.other_mods", "%s blocks from other mods left out", BuilderWords.n(unknown)), GOLD));
         }
         if (carrying > 0) {
-            needs.add(new Part(String.format(Locale.ROOT, "you carry %,d", carrying), TEXT));
-            StorageUi.tickBox(graphics, font, tickX(), tickY(), BuilderPlanScreen.GIVE_LABEL, give,
+            needs.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.you_carry", "you carry %s", BuilderWords.n(carrying)), TEXT));
+            StorageUi.tickBox(graphics, font, tickX(), tickY(), BuilderPlanScreen.giveLabel(), give,
                     overTick(mouseX, mouseY));
         }
         Part said = answer();
         boolean answered = said != null;
         List<Part> spot = answered ? List.of(said)
-                : villageShown() && village != null ? placementParts(village)
+                : village != null && (villageShown() || village.picked()) ? placementParts(village)
                 : noMap(menu) != null ? List.of(new Part(noMap(menu), GOLD)) : List.of();
         // Four rows under the name. First come what the order or the spot has to say, then the blocks, then what
         // it looks like; rows nobody took go to who could use more. What gets none is told on hovering the name.
@@ -1795,27 +2405,6 @@ final class BuilderDeskBuildTab {
         flow(graphics, spot, textX, textY + row * TEXT_ROW, textW, spotRows);
     }
 
-    /** Asks what storage has for the picked building: when it is picked, when the orders change, and every few seconds. */
-    private void askStock(BlueprintMaterials.Result materials) {
-        long now = System.currentTimeMillis();
-        boolean other = stockFor != loaded;
-        if (!other && now - stockAsked < (stockOrders != menu.projects() ? STOCK_SOON : STOCK_AGAIN)) return;
-        if (other) stock = null;
-        Object asking = loaded;
-        stockFor = asking;
-        stockAsked = now;
-        stockOrders = menu.projects();
-        BuildOrderClient.stock(menu.villagerId(), materials, answer -> {
-            if (stockFor == asking) stock = answer;
-        });
-    }
-
-    /** Orders are waiting that take their blocks out of storage first. */
-    private boolean ordersBefore() {
-        return menu.projects() != null && menu.freeBy().isEmpty()
-                && menu.projects().stream().anyMatch(row -> !row.finished() && !row.paused());
-    }
-
     /** The picked building's name, its size beside it; hovering it tells what was cut and what found no row. */
     private void renderName(GuiGraphics graphics, String name, String size, List<Part> left, int x, int y, int width) {
         String shown = StorageUi.trim(font, name, width);
@@ -1832,24 +2421,26 @@ final class BuilderDeskBuildTab {
         int y = detailsTop();
         int textX = listRight() + GAP + 8, textW = saveX() - 8 - textX;
         boolean saveHover = inside(mouseX, mouseY, saveX(), saveY(), BUILD_W, BUTTON_H);
-        StorageUi.button(graphics, font, saveX(), saveY(), BUILD_W, BUTTON_H, SAVE_LABEL, saveHover, canSave());
+        StorageUi.button(graphics, font, saveX(), saveY(), BUILD_W, BUTTON_H, StorageUi.trim(font, saveLabel(), BUILD_W - 4), saveHover, canSave());
         if (copyHeader == null) {
-            String first = copyBuilding == null && copyPick == null ? "Pick a building on the left" : "Copying...";
-            int rows = flow(graphics, List.of(new Part(first, MUTED)), textX, y + 5, textW, 2);
+            // Once the answer is there, only what it says: why there is no copy.
+            String first = copyBuilding == null && copyPick == null ? Tr.s("screen.dynamicvillages.builder_desk.pick_left", "Pick a building on the left.")
+                    : pendingRequest >= 0 || resend || copyMessage == null ? Tr.s("screen.dynamicvillages.builder_desk.copying", "Copying...") : null;
+            int rows = first == null ? 0 : flow(graphics, List.of(new Part(first, MUTED)), textX, y + 5, textW, 2);
             if (copyMessage != null) {
                 flow(graphics, List.of(new Part(copyMessage, copyMessageColor)), textX, y + 7 + rows * TEXT_ROW, textW,
                         TEXT_ROWS + 1 - rows);
             }
             return;
         }
-        graphics.drawString(font, NAME_LABEL, textX, y + 8, MUTED, false);
+        graphics.drawString(font, nameLabel(), textX, y + 8, MUTED, false);
         if (nameBox != null) {
             nameBox.setPosition(nameX(), y + 4);
             nameBox.setWidth(nameWidth());
         }
         String size = copySizeLine(copyHeader);
         graphics.drawString(font, size, textX, y + 25, TEXT, false);
-        String note = pendingRequest >= 0 || resend ? "Updating..." : copyMessage;
+        String note = pendingRequest >= 0 || resend ? Tr.s("screen.dynamicvillages.builder_desk.updating", "Updating...") : copyMessage;
         int noteColor = pendingRequest >= 0 || resend ? MUTED : copyMessageColor;
         if (note != null) {
             int nx = textX + font.width(size) + 8;
@@ -1858,143 +2449,156 @@ final class BuilderDeskBuildTab {
         for (CopyControl control : CopyControl.values()) {
             int cx = copyControlX(control), w = copyControlW(control);
             if (!copyControlShown(control)) break;
-            StorageUi.button(graphics, font, cx, copyControlY(), w, CONTROL_H, copyControlLabel(control),
+            StorageUi.button(graphics, font, cx, copyControlY(), w, CONTROL_H, StorageUi.trim(font, copyControlLabel(control), w - 4),
                     inside(mouseX, mouseY, cx, copyControlY(), w, CONTROL_H), true);
         }
     }
 
     /** Clash and border state of the ghost and where it faces; what is wrong with the spot comes first. */
     private List<Part> placementParts(VillageModelView model) {
-        if (!model.ready()) return List.of(new Part("Drawing the village...", MUTED));
+        if (!model.ready()) return List.of(new Part(Tr.s("screen.dynamicvillages.builder_desk.drawing", "Drawing the village..."), MUTED));
         VillageModelView.Check check = model.check();
         if (check == null) {
-            return List.of(new Part(model.busy() ? "Rotating..." : "Click the map to pick the spot", MUTED));
+            return List.of(model.busy() ? new Part(Tr.s("screen.dynamicvillages.builder_desk.rotating", "Rotating..."), MUTED) : new Part(pickSpot(), GOLD));
         }
         List<Part> out = new ArrayList<>();
-        if (check.clashName() != null) out.add(new Part("Hits " + check.clashName(), DENIED));
-        if (check.orderName() != null) out.add(new Part("Overlaps an order: " + check.orderName(), DENIED));
-        if (!check.insideBorder()) out.add(new Part("Outside the village", DENIED));
-        if (!check.insideWorld()) out.add(new Part("Sticks out of the world", DENIED));
-        if (check.coversPath()) out.add(new Part("Blocks a path", GOLD));
+        if (!model.picked()) out.add(new Part(pickSpot(), GOLD));
+        if (check.clash() != null) out.add(new Part(BuilderWords.clash(check.clash()), DENIED));
+        if (check.orderName() != null) out.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.overlaps", "Overlaps an order: %s", check.orderName()), DENIED));
+        if (!check.insideBorder()) out.add(new Part(BuilderWords.outside(), DENIED));
+        if (!check.insideWorld()) out.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.out_of_world", "Sticks out of the world"), DENIED));
+        if (check.coversPath()) out.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.blocks_path", "Blocks a path"), GOLD));
         // On a spot it can't have, what he would dig there says nothing.
         GroundScan ground = model.ground();
         if (out.stream().noneMatch(part -> part.color() == DENIED) && !ground.busy()) {
             out.add(new Part(ground.line(), ground.any() ? GOLD : MUTED));
+            if (ground.openLine() != null) out.add(new Part(ground.openLine(), GOLD));
         }
-        if (check.insideBorder()) out.add(new Part("Inside the village", ACCENT));
-        out.add(new Part("Faces " + model.facing().getName() + (model.mirrored() ? ", flipped" : ""), MUTED));
+        int lift = model.lift();
+        if (lift != 0) {
+            out.add(new Part(lift > 0 ? Tr.s("screen.dynamicvillages.builder_desk.above_ground", "%s above the ground", lift)
+                    : Tr.s("screen.dynamicvillages.builder_desk.below_ground", "%s below the ground", -lift), TEXT));
+        }
+        if (check.insideBorder()) out.add(new Part(Tr.s("screen.dynamicvillages.builder_desk.inside", "Inside the village"), ACCENT));
+        out.add(new Part(BuilderWords.faces(model.facing(), model.mirrored()), MUTED));
         return out;
     }
 
-    private static String article(String name) {
-        char first = Character.toLowerCase(name.charAt(0));
-        return ("aeiou".indexOf(first) >= 0 ? "an " : "a ") + name;
+    private static String pickSpot() {
+        return Tr.s("screen.dynamicvillages.builder_desk.pick_spot", "Click the map to pick the spot");
     }
 
-    private static String megabytes(long bytes) {
-        return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0));
+    /** One of the buttons that lie over the map: the building does not follow the mouse there. */
+    private boolean overMapButton(double mouseX, double mouseY) {
+        if (sideAt((int) mouseX, (int) mouseY) != null || landAt(mouseX, mouseY) != null) return true;
+        if (inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20) || inside(mouseX, mouseY, fullX(), fullY(), FULL_BUTTON, FULL_BUTTON)) return true;
+        if (inside(mouseX, mouseY, layerX(), layerUpY(), LAYER_W, layerDownY() + 18 - layerUpY())) return true;
+        for (Control control : Control.values()) {
+            if (inside(mouseX, mouseY, controlX(control), controlY(), controlW(control), CONTROL_H)) return true;
+        }
+        return false;
     }
 
     /** Tooltip lines for what is under the mouse, or null. */
     @Nullable
     List<Component> tooltip(int mouseX, int mouseY) {
         if (dragEntry != null && dragDistance >= DRAG_SLOP) return null;
-        if (!villageShown() && preview.overLayers(mouseX, mouseY)) return preview.layersTooltip();
+        if (!villageShown() && !blocksShown() && preview.overLayers(mouseX, mouseY)) return preview.layersTooltip();
         if (dropMap) {
             List<Component> strip = stripTooltip(mouseX, mouseY);
             if (strip != null) return strip;
         }
         if (!fullView && inside(mouseX, mouseY, foldX(), foldY(), FOLD_BUTTON, FOLD_BUTTON)) {
-            return List.of(Component.literal(folded ? "Show the list" : "Hide the list"),
-                    Component.literal(folded ? "Brings the list of buildings back." : "Gives the map more room.")
-                            .withStyle(ChatFormatting.GRAY));
+            return folded ? BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.show_list", "Show the list"), Tr.s("screen.dynamicvillages.builder_desk.show_list_tip", "Brings the list of buildings back."))
+                    : BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.hide_list", "Hide the list"), Tr.s("screen.dynamicvillages.builder_desk.hide_list_tip", "Gives the map more room."));
         }
         if (!fullView && !folded && listFolderShown()
                 && inside(mouseX, mouseY, left + 6, listFolderY(), LIST_W - 12, FOLDER_H)) {
             return folderTooltip();
         }
+        if (fileButtons() && inside(mouseX, mouseY, left + 6, fileButtonsY(), LIST_W - 12, CONTROL_H)) {
+            return fileButtonsTooltip(mouseX);
+        }
         if (inside(mouseX, mouseY, fullX(), fullY(), FULL_BUTTON, FULL_BUTTON)) {
             return fullView
-                    ? List.of(Component.literal("Close full view"),
-                            Component.literal("Back to the desk with the list.").withStyle(ChatFormatting.GRAY),
-                            Component.literal("Key: F or Esc").withStyle(ChatFormatting.GRAY))
-                    : List.of(Component.literal("Full view"),
-                            Component.literal("Shows the map over the whole window.").withStyle(ChatFormatting.GRAY),
-                            Component.literal("Handy with a big GUI scale.").withStyle(ChatFormatting.GRAY),
-                            Component.literal("Key: F").withStyle(ChatFormatting.GRAY));
+                    ? BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.close_full", "Close full view"), Tr.s("screen.dynamicvillages.builder_desk.close_full_tip", "Back to the desk with the list.\nKey: F or Esc"))
+                    : BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.full_view", "Full view"),
+                            Tr.s("screen.dynamicvillages.builder_desk.full_view_tip", "Shows the map over the whole window.\nHandy with a big GUI scale.\nKey: F"));
         }
         if (villageShown() && village != null && village.ready() && mouseX >= layerX() && mouseX < layerX() + LAYER_W
                 && mouseY >= layerUpY() && mouseY < layerDownY() + 18) {
-            List<Component> out = new ArrayList<>();
-            out.add(Component.literal("Layers"));
-            if (village.layerCut()) {
-                out.add(Component.literal("Everything above Y" + village.cutY() + " is cut off.").withStyle(ChatFormatting.GRAY));
-            } else {
-                out.add(Component.literal("Cuts off the top so you can look").withStyle(ChatFormatting.GRAY));
-                out.add(Component.literal("inside houses, caves and mines.").withStyle(ChatFormatting.GRAY));
-            }
-            out.add(Component.literal("Arrows: one floor up or down.").withStyle(ChatFormatting.GRAY));
-            out.add(Component.literal("Hold Shift for one block. Middle: see it all.").withStyle(ChatFormatting.GRAY));
-            return out;
+            List<Component> out = BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.layers", "Layers"), village.layerCut()
+                    ? Tr.s("screen.dynamicvillages.builder_desk.layers_cut", "Everything above Y%s is cut off.", village.cutY())
+                    : Tr.s("screen.dynamicvillages.builder_desk.layers_tip", "Cuts off the top so you can look\ninside houses, caves and mines."));
+            return BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.layers_keys", "Arrows: one floor up or down.\nHold Shift for one block. Middle: see it all."));
         }
         if (copyMode) {
             List<Component> copy = copyTooltip(mouseX, mouseY);
             if (copy != null) return copy;
         }
         if (!copyMode && inside(mouseX, mouseY, buttonsX(), worldY(), buttonsW(), BUTTON_H)) {
-            List<Component> out = new ArrayList<>();
-            out.add(Component.literal("Preview in the world"));
-            out.add(Component.literal("Gives you a plan to hold in your hand.").withStyle(ChatFormatting.GRAY));
-            out.add(Component.literal("Look at the ground to see the building there.").withStyle(ChatFormatting.GRAY));
-            out.add(Component.literal("Right click to set it down, then order it.").withStyle(ChatFormatting.GRAY));
+            List<Component> out = BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.preview_world_title", "Preview in the world"),
+                    Tr.s("screen.dynamicvillages.builder_desk.preview_world_tip", "Gives you a plan to hold in your hand.\nLook at the ground to see the building there.\nRight click to set it down, then order it."));
             if (noMap(menu) != null) {
                 out.addAll(noMapTooltip(menu));
             } else if (!canTakePlan()) {
-                out.add(Component.literal("Pick a building on the left first.").withStyle(ChatFormatting.RED));
+                notReady(out);
             }
             return out;
         }
         if (overTick(mouseX, mouseY)) return BuilderPlanScreen.giveTooltip();
         if (!copyMode && inside(mouseX, mouseY, buttonsX(), buildY(), buttonsW(), BUTTON_H)) {
-            List<Component> out = new ArrayList<>();
-            out.add(Component.literal("Build"));
-            out.add(Component.literal("The Builder builds it on the spot you").withStyle(ChatFormatting.GRAY));
-            out.add(Component.literal("picked, using blocks from the village storage.").withStyle(ChatFormatting.GRAY));
-            BlueprintPlacement placement = villageShown() ? placement() : null;
+            List<Component> out = BuilderWords.tip(buildLabel(),
+                    Tr.s("screen.dynamicvillages.builder_desk.build_tip", "The Builder builds it on the spot you\npicked, using blocks from the village storage."));
+            BlueprintPlacement placement = placement();
             if (noMap(menu) != null) {
                 out.addAll(noMapTooltip(menu));
             } else if (!canTakePlan()) {
-                out.add(Component.literal("Pick a building on the left first.").withStyle(ChatFormatting.RED));
-            } else if (!villageShown()) {
-                out.add(Component.literal("Show the village map first.").withStyle(ChatFormatting.RED));
+                notReady(out);
+            } else if (placement == null && village != null && village.spot() != null) {
+                BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.looking_spot", "Looking at the spot..."));
             } else if (placement == null) {
-                out.add(Component.literal("Click the map first to pick a spot.").withStyle(ChatFormatting.RED));
+                BuilderWords.red(out, Tr.s("screen.dynamicvillages.builder_desk.spot_first", "Click the map first to pick a spot."));
             } else if (!placement.valid() && placement.reason() != null) {
-                out.add(Component.literal(placement.reason()).withStyle(ChatFormatting.RED));
+                font.getSplitter().splitLines(placement.reason(), 220, Style.EMPTY)
+                        .forEach(line -> out.add(Component.literal(line.getString()).withStyle(ChatFormatting.RED)));
             } else if (stock != null && stock.missingLine() != null) {
                 out.add(Component.literal(stock.missingLine()).withStyle(ChatFormatting.GOLD));
-                if (ordersBefore()) {
-                    out.add(Component.literal("The orders before it take their blocks first.").withStyle(ChatFormatting.GRAY));
+                if (storage.ordersBefore()) {
+                    BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.orders_first", "The orders before it take their blocks first."));
                 }
+            } else if (stock != null && stock.makes() > 0) {
+                BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.makes_of_them", "The Builder makes %s of them from what is there.", BuilderWords.n(stock.makes())));
             }
             return out;
         }
-        if (switchVisible()) {
-            if (inside(mouseX, mouseY, switchX(true), switchY(), SWITCH_W, CONTROL_H)) {
-                return List.of(Component.literal("Village"),
-                        Component.literal("Your village, with the building on it.").withStyle(ChatFormatting.GRAY));
+        Side overSide = sideAt(mouseX, mouseY);
+        if (overSide != null) {
+            List<Component> out = BuilderWords.tip(overSide.label.get(), overSide.help.get());
+            if (overSide == Side.VILLAGE && !copyMode) {
+                BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.arrows_tip", "Arrow keys move it one block,\nwith Shift by its own length."));
             }
-            if (inside(mouseX, mouseY, switchX(false), switchY(), SWITCH_W, CONTROL_H)) {
-                return List.of(Component.literal("Blueprint"),
-                        Component.literal("Just the building on its own.").withStyle(ChatFormatting.GRAY));
+            return out;
+        }
+        if (blocksShown()) {
+            List<Component> block = blockList.tooltip(mouseX, mouseY);
+            if (block != null) return block;
+        } else if (resetSmall() && inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20)) {
+            return BuilderWords.tip(resetLabel(), Tr.s("screen.dynamicvillages.builder_desk.reset_view_tip", "Shows all of it again."));
+        }
+        Land overLand = landAt(mouseX, mouseY);
+        if (overLand != null) {
+            List<Component> out = BuilderWords.tip(overLand.label.get(), overLand.help.get());
+            Blueprint.Surroundings around = loaded == null || loaded.blueprint() == null ? null : loaded.blueprint().surroundings();
+            if (around != null && overLand == Land.CLEAR) {
+                BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.empty_around", "%s empty blocks are around it.", BuilderWords.n(around.cells())));
             }
+            return out;
         }
         if (villageShown() && village != null && village.ready()) {
             for (Control control : Control.values()) {
                 if (inside(mouseX, mouseY, controlX(control), controlY(), controlW(control), CONTROL_H)) {
-                    return List.of(Component.literal(control.label),
-                            Component.literal(control.help).withStyle(ChatFormatting.GRAY),
-                            Component.literal(control.key).withStyle(ChatFormatting.GRAY));
+                    return BuilderWords.tip(control.label.get(), control.help.get());
                 }
             }
         }
@@ -2004,12 +2608,13 @@ final class BuilderDeskBuildTab {
                 buttonsX() - 16 - (listRight() + GAP + 8), needsH)) {
             List<Component> out = new ArrayList<>();
             if (cut != null) out.addAll(cut);
-            out.add(Component.literal("Blocks from mods you don't have"));
+            out.add(Component.literal(loaded.blueprint().fromNewerGame()
+                    ? Tr.s("screen.dynamicvillages.builder_desk.newer_file", "This file is from a newer Minecraft")
+                    : Tr.s("screen.dynamicvillages.builder_desk.unknown_mods", "Blocks from mods you don't have")));
             int n = 0;
             for (Map.Entry<String, Integer> e : loaded.blueprint().unknownBlocks().entrySet()) {
                 if (n++ == 3) {
-                    out.add(Component.literal("and " + (loaded.blueprint().unknownBlocks().size() - 3) + " more")
-                            .withStyle(ChatFormatting.GRAY));
+                    BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.and_more", "and %s more", loaded.blueprint().unknownBlocks().size() - 3));
                     break;
                 }
                 out.add(Component.literal(e.getKey() + ": " + e.getValue()).withStyle(ChatFormatting.GRAY));
@@ -2020,37 +2625,41 @@ final class BuilderDeskBuildTab {
         Line line = lineAt(mouseX, mouseY);
         if (line == null) return null;
         if (line.kind() == Kind.DROP) {
-            return List.of(Component.literal(DROP_LABEL),
-                    Component.literal("Opens your village map over the whole window.").withStyle(ChatFormatting.GRAY),
-                    Component.literal("Drag a building file onto the map to place it.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(dropLabel(),
+                    Tr.s("screen.dynamicvillages.builder_desk.drop_label_tip", "Opens your village map over the whole window.\nDrag a building file onto the map to place it."));
         }
         if (line.kind() == Kind.COPY) {
-            return List.of(Component.literal("Copy a building"),
-                    Component.literal("Copies one of your buildings so the").withStyle(ChatFormatting.GRAY),
-                    Component.literal("Builder can build it again somewhere else.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.copy_building", "Copy a building"),
+                    Tr.s("screen.dynamicvillages.builder_desk.copy_building_tip", "Copies one of your buildings so the\nBuilder can build it again somewhere else."));
         }
         if (line.kind() == Kind.WORLD) {
-            return List.of(Component.literal("Copy in the world"),
-                    Component.literal("Gives you a plan to hold. Walk to a").withStyle(ChatFormatting.GRAY),
-                    Component.literal("building and right click it to copy it.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.copy_world", "Copy in the world"),
+                    Tr.s("screen.dynamicvillages.builder_desk.copy_world_tip", "Gives you a plan to hold. Walk to a\nbuilding and right click it to copy it."));
         }
         if (line.kind() == Kind.CANCEL) {
-            return List.of(Component.literal("Cancel"),
-                    Component.literal("Back to the list of buildings.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.cancel", "Cancel"), Tr.s("screen.dynamicvillages.builder_desk.cancel_copy_tip", "Back to the list of buildings."));
         }
         if (line.kind() == Kind.BUILDING && line.building() != null) {
-            return List.of(Component.literal(line.building().name()),
-                    Component.literal("Click to copy this building.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(line.building().name(), Tr.s("screen.dynamicvillages.builder_desk.copy_this", "Click to copy this building."));
         }
         if (line.kind() != Kind.FILE || line.entry() == null) return null;
         return fileTooltip(line.entry());
     }
 
+    private List<Component> fileButtonsTooltip(int mouseX) {
+        if (renaming()) {
+            return mouseX < renameSaveX() ? null : BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.save_name", "Save the name"), Tr.s("screen.dynamicvillages.builder_desk.save_name_tip", "Key: Enter"));
+        }
+        if (mouseX < deleteX()) {
+            return BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.rename", "Rename"), Tr.s("screen.dynamicvillages.builder_desk.rename_tip", "Gives this copy another name."));
+        }
+        return BuilderWords.tip(sure() ? Tr.s("screen.dynamicvillages.builder_desk.delete_sure", "Click again to delete it") : Tr.s("screen.dynamicvillages.builder_desk.delete", "Delete"),
+                Tr.s("screen.dynamicvillages.builder_desk.delete_tip", "The file is gone for good.\nOrders with this building go on."));
+    }
+
     private List<Component> fileTooltip(BlueprintFiles.Entry entry) {
-        List<Component> out = new ArrayList<>();
-        out.add(Component.literal(entry.name()));
-        out.add(Component.literal("Folder: " + entry.folder() + " · " + megabytes(entry.bytes()))
-                .withStyle(ChatFormatting.GRAY));
+        List<Component> out = BuilderWords.tip(entry.name(),
+                Tr.s("screen.dynamicvillages.builder_desk.folder_line", "Folder: %s · %s", entry.folder(), BuilderWords.megabytes(entry.bytes())));
         BlueprintFiles.Summary summary = files.summary(entry);
         if (summary != null && summary.error() != null) {
             out.add(Component.literal(summary.error()).withStyle(ChatFormatting.RED));
@@ -2060,14 +2669,11 @@ final class BuilderDeskBuildTab {
 
     private List<Component> folderTooltip() {
         if (!dropMap && segment == Segment.COPIED) {
-            return List.of(Component.literal(FOLDER_LABEL),
-                    Component.literal("Opens the folder with your copies.").withStyle(ChatFormatting.GRAY),
-                    Component.literal("From there you can give one to a friend.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(folderLabel(),
+                    Tr.s("screen.dynamicvillages.builder_desk.copies_folder_tip", "Opens the folder with your copies.\nFrom there you can give one to a friend."));
         }
-        return List.of(Component.literal(FOLDER_LABEL),
-                Component.literal("Opens the schematics folder.").withStyle(ChatFormatting.GRAY),
-                Component.literal("Building files you put there").withStyle(ChatFormatting.GRAY),
-                Component.literal("show up in this list.").withStyle(ChatFormatting.GRAY));
+        return BuilderWords.tip(folderLabel(),
+                Tr.s("screen.dynamicvillages.builder_desk.files_folder_tip", "Opens the schematics folder.\nBuilding files you put there\nshow up in this list."));
     }
 
     /** Tooltips of the drop map's strip and Close button, or null. */
@@ -2075,45 +2681,36 @@ final class BuilderDeskBuildTab {
     private List<Component> stripTooltip(int mouseX, int mouseY) {
         if (inside(mouseX, mouseY, left + 6, folderY(), STRIP_W - 12, FOLDER_H)) return folderTooltip();
         if (!copyMode && inside(mouseX, mouseY, closeX(), buildY(), closeW(), BUTTON_H)) {
-            return List.of(Component.literal(CLOSE_LABEL),
-                    Component.literal("Back to the desk with the list.").withStyle(ChatFormatting.GRAY),
-                    Component.literal("Key: Esc").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(closeLabel(), Tr.s("screen.dynamicvillages.builder_desk.close_tip", "Back to the desk with the list.\nKey: Esc"));
         }
         Line line = stripLineAt(mouseX, mouseY);
         if (line == null || line.kind() != Kind.FILE || line.entry() == null) return null;
         List<Component> out = fileTooltip(line.entry());
-        out.add(Component.literal("Drag it onto the map to place it.").withStyle(ChatFormatting.GRAY));
+        BuilderWords.grey(out, Tr.s("screen.dynamicvillages.builder_desk.drag_onto", "Drag it onto the map to place it."));
         return out;
     }
 
     private static String copySizeLine(BuilderDeskPayloads.CopyResult result) {
-        return String.format(Locale.ROOT, "%d×%d×%d · %,d blocks", result.sizeX(), result.sizeY(), result.sizeZ(),
-                result.blocks());
+        return Tr.s("screen.dynamicvillages.builder_desk.copy_size", "%s · %s blocks", result.sizeX() + "×" + result.sizeY() + "×" + result.sizeZ(), BuilderWords.n(result.blocks()));
     }
 
     /** Tooltips of the copy controls, or null when the mouse is on none of them. */
     @Nullable
     private List<Component> copyTooltip(int mouseX, int mouseY) {
         if (inside(mouseX, mouseY, saveX(), saveY(), BUILD_W, BUTTON_H)) {
-            return List.of(Component.literal("Save"),
-                    Component.literal("Keeps this copy. You find it").withStyle(ChatFormatting.GRAY),
-                    Component.literal("on the Copied tab after.").withStyle(ChatFormatting.GRAY));
+            return BuilderWords.tip(saveLabel(), Tr.s("screen.dynamicvillages.builder_desk.save_copy_tip", "Keeps this copy. You find it\non the Copied tab after."));
         }
         if (copyHeader == null) return null;
         for (CopyControl control : CopyControl.values()) {
             if (!copyControlShown(control)
                     || !inside(mouseX, mouseY, copyControlX(control), copyControlY(), copyControlW(control), CONTROL_H)) continue;
             return switch (control) {
-                case SIDE -> List.of(Component.literal("Side: " + SIDE_NAMES[side]),
-                        Component.literal("The side that Less and More change.").withStyle(ChatFormatting.GRAY),
-                        Component.literal("Click: next side. Right click: go back.").withStyle(ChatFormatting.GRAY));
-                case LESS -> List.of(Component.literal("Less"),
-                        Component.literal("Makes the copy one block smaller on this side.").withStyle(ChatFormatting.GRAY));
-                case MORE -> List.of(Component.literal("More"),
-                        Component.literal("Makes the copy one block bigger on this side.").withStyle(ChatFormatting.GRAY),
-                        Component.literal("Use it to take some ground or rock along.").withStyle(ChatFormatting.GRAY));
-                case RESET -> List.of(Component.literal("Reset sides"),
-                        Component.literal("Undoes every Less and More.").withStyle(ChatFormatting.GRAY));
+                case SIDE -> BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.side", "Side: %s", sideName(side)),
+                        Tr.s("screen.dynamicvillages.builder_desk.side_tip", "The side that Less and More change.\nClick: next side. Right click: go back."));
+                case LESS -> BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.less", "Less"), Tr.s("screen.dynamicvillages.builder_desk.less_tip", "Makes the copy one block smaller on this side."));
+                case MORE -> BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.more", "More"),
+                        Tr.s("screen.dynamicvillages.builder_desk.more_tip", "Makes the copy one block bigger on this side.\nUse it to take some ground or rock along."));
+                case RESET -> BuilderWords.tip(Tr.s("screen.dynamicvillages.builder_desk.reset_sides", "Reset sides"), Tr.s("screen.dynamicvillages.builder_desk.reset_sides_tip", "Undoes every Less and More."));
             };
         }
         return null;
@@ -2182,10 +2779,22 @@ final class BuilderDeskBuildTab {
             openFolder();
             return true;
         }
+        if (button == 0 && fileButtons() && inside(mouseX, mouseY, left + 6, fileButtonsY(), LIST_W - 12, CONTROL_H)) {
+            if (!renaming()) {
+                if (mouseX < deleteX()) startRenaming(); else delete();
+            } else if (mouseX >= renameSaveX()) {
+                rename();
+            } else {
+                // The name box takes its own clicks.
+                return false;
+            }
+            return true;
+        }
         if (button == 0) {
             // The list's tabs are hidden in the full view; the view's own buttons still work there.
             for (Segment s : fullView || folded ? new Segment[0] : Segment.values()) {
                 if (inside(mouseX, mouseY, segmentX(s), top + SEGMENT_Y, segmentWidth(), 16)) {
+                    if (keepsCopy()) return true;
                     if (copyMode) leaveCopyMode();
                     savedMessage = null;
                     if (segment != s) {
@@ -2197,23 +2806,25 @@ final class BuilderDeskBuildTab {
                     return true;
                 }
             }
-            if (switchVisible()) {
-                if (inside(mouseX, mouseY, switchX(true), switchY(), SWITCH_W, CONTROL_H)) {
-                    villageMode = true;
-                    return true;
-                }
-                if (inside(mouseX, mouseY, switchX(false), switchY(), SWITCH_W, CONTROL_H)) {
-                    villageMode = false;
-                    return true;
-                }
+            Side side = sideAt(mouseX, mouseY);
+            if (side != null) {
+                show(side);
+                return true;
             }
-            if (villageShown()) {
+            if (blocksShown()) {
+                if (blockList.mouseClicked(mouseX, mouseY)) return true;
+            } else if (villageShown()) {
                 VillageModelView model = village();
                 if (model.ready() && inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20)) {
                     model.resetCamera();
                     return true;
                 }
                 if (model.ready() && clickLayers(model, mouseX, mouseY)) return true;
+                Land land = landAt(mouseX, mouseY);
+                if (land != null) {
+                    choose(land);
+                    return true;
+                }
                 if (model.ready() && !copyMode) {
                     for (Control control : Control.values()) {
                         if (inside(mouseX, mouseY, controlX(control), controlY(), controlW(control), CONTROL_H)) {
@@ -2237,8 +2848,11 @@ final class BuilderDeskBuildTab {
                     }
                     case COPY -> enterCopyMode();
                     case DROP -> openDropMap();
-                    case CANCEL -> leaveCopyMode();
+                    case CANCEL -> {
+                        if (!keepsCopy()) leaveCopyMode();
+                    }
                     case WORLD -> {
+                        if (keepsCopy()) return true;
                         BuilderPlanClient.startCopy(menu.villagerUuid());
                         PacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), "Copy", true));
                     }
@@ -2250,11 +2864,13 @@ final class BuilderDeskBuildTab {
                 return true;
             }
         }
+        if (blocksShown()) return false;
         if (villageShown()) return village().beginDrag(mouseX, mouseY, button);
         return preview.beginDrag(mouseX, mouseY, button);
     }
 
-    boolean mouseDragged(int button, double dragX, double dragY) {
+    boolean mouseDragged(double mouseY, int button, double dragX, double dragY) {
+        if (blockList.mouseDragged(mouseY)) return true;
         if (dragEntry != null) {
             if (button == 0) dragDistance += Math.abs(dragX) + Math.abs(dragY);
             return true;
@@ -2278,6 +2894,7 @@ final class BuilderDeskBuildTab {
             }
             return true;
         }
+        if (blockList.mouseReleased()) return true;
         if (village != null && village.endDrag(button, mouseX, mouseY)) return true;
         return preview.endDrag(button);
     }
@@ -2291,6 +2908,7 @@ final class BuilderDeskBuildTab {
             scroll = Mth.clamp(scroll - (int) Math.round(scrollY * 14), 0, maxScroll());
             return true;
         }
+        if (blocksShown()) return blockList.mouseScrolled(mouseX, mouseY, scrollY);
         if (villageShown()) {
             VillageModelView model = village();
             // Shift + scroll moves the Layers one block; plain scroll zooms.
@@ -2310,9 +2928,19 @@ final class BuilderDeskBuildTab {
         return preview.zoomAt(mouseX, mouseY, scrollY);
     }
 
-    /** R turns, M mirrors, Page Up and Page Down raise and lower. The screen skips this while typing. */
+    /**
+     * R turns, M mirrors, Page Up and Page Down raise and lower, the arrows move it a block that way on the screen
+     * (with Shift by its own length). The screen skips this while typing.
+     */
     boolean keyPressed(int keyCode) {
         if (copyMode || !villageShown() || village == null || !village.ready()) return false;
+        int right = keyCode == GLFW.GLFW_KEY_RIGHT ? 1 : keyCode == GLFW.GLFW_KEY_LEFT ? -1 : 0;
+        int away = keyCode == GLFW.GLFW_KEY_UP ? 1 : keyCode == GLFW.GLFW_KEY_DOWN ? -1 : 0;
+        if (right != 0 || away != 0) {
+            // Taken in any case: Minecraft would jump to the next text box.
+            village.nudge(right, away, net.minecraft.client.gui.screens.Screen.hasShiftDown());
+            return true;
+        }
         Control control = switch (keyCode) {
             case GLFW.GLFW_KEY_R -> Control.TURN;
             case GLFW.GLFW_KEY_M -> Control.MIRROR;

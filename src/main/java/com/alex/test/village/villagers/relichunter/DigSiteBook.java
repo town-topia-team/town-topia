@@ -41,6 +41,7 @@ public final class DigSiteBook {
     private static final String TAG_COUNT = "count";
     private static final String TAG_WHO = "who";
     private static final String TAG_COLLECTION = "collection";
+    private static final String TAG_PROMISED = "promised";
     /** The longest name the screen's packet takes. */
     private static final int NAME_MAX = 64;
 
@@ -59,9 +60,11 @@ public final class DigSiteBook {
         final Map<String, Integer> today = new LinkedHashMap<>();
         final Map<String, Integer> yesterday = new LinkedHashMap<>();
         final ArrayDeque<Rare> rare = new ArrayDeque<>();
+        /** The old golem has had its hand on the ground: the next block surely holds something. */
+        boolean promised;
 
         boolean isDefault() {
-            return depth == RelicHunterBalance.DIG_LIMIT && today.isEmpty() && yesterday.isEmpty() && rare.isEmpty();
+            return depth == RelicHunterBalance.DIG_LIMIT && today.isEmpty() && yesterday.isEmpty() && rare.isEmpty() && !promised;
         }
 
         /** Moves today to yesterday when {@code now} is a later day. */
@@ -81,6 +84,19 @@ public final class DigSiteBook {
     public int depth(UUID site) {
         Site record = bySite.get(site);
         return record == null ? RelicHunterBalance.DIG_LIMIT : record.depth;
+    }
+
+    /** The next block dug at this site surely holds something; not two of them, however often it is said. */
+    public void promise(UUID site) {
+        bySite.computeIfAbsent(site, id -> new Site()).promised = true;
+    }
+
+    /** Whether the block just dug is that one. True once. */
+    public boolean takePromise(UUID site) {
+        Site record = bySite.get(site);
+        if (record == null || !record.promised) return false;
+        record.promised = false;
+        return true;
     }
 
     /** Within {@link RelicHunterBalance#MIN_DEPTH} and {@link RelicHunterBalance#DIG_LIMIT}. */
@@ -168,6 +184,7 @@ public final class DigSiteBook {
             tag.putLong(TAG_DAY, site.day);
             tag.put(TAG_TODAY, counts(site.today));
             tag.put(TAG_YESTERDAY, counts(site.yesterday));
+            if (site.promised) tag.putBoolean(TAG_PROMISED, true);
             ListTag rare = new ListTag();
             for (Rare find : site.rare) {
                 CompoundTag one = new CompoundTag();
@@ -207,6 +224,7 @@ public final class DigSiteBook {
             site.day = entry.contains(TAG_DAY) ? entry.getLong(TAG_DAY) : Long.MIN_VALUE;
             readCounts(entry.getList(TAG_TODAY, Tag.TAG_COMPOUND), site.today);
             readCounts(entry.getList(TAG_YESTERDAY, Tag.TAG_COMPOUND), site.yesterday);
+            site.promised = entry.getBoolean(TAG_PROMISED);
             ListTag rare = entry.getList(TAG_RARE, Tag.TAG_COMPOUND);
             for (int r = 0; r < rare.size() && r < RARE_KEPT; r++) {
                 CompoundTag one = rare.getCompound(r);

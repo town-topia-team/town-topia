@@ -341,6 +341,26 @@ public class DynamicVillages {
             MENU_TYPES.register("stall_room_menu",
                     () -> IMenuTypeExtension.create(com.alex.test.ui.StallRoomMenu::new));
 
+    /** One Archery Range, opened from its token or from the Mayor (12-28). */
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.ArcheryRangeMenu>> ARCHERY_RANGE_MENU =
+            MENU_TYPES.register("archery_range_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.ArcheryRangeMenu::new));
+
+    /** A Town Hall, opened from its token or from the Mayor (12-29). */
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.TownHallMenu>> TOWN_HALL_MENU =
+            MENU_TYPES.register("town_hall_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.TownHallMenu::new));
+
+    /** One Golem Workshop, opened from its token or from the Mayor (a menu since 12-29). */
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.GolemWorkshopMenu>> GOLEM_WORKSHOP_MENU =
+            MENU_TYPES.register("golem_workshop_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.GolemWorkshopMenu::new));
+
+    /** One Watchtower, opened from its token or from the Mayor (12-28). */
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.WatchtowerMenu>> WATCHTOWER_MENU =
+            MENU_TYPES.register("watchtower_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.WatchtowerMenu::new));
+
     public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.InfirmaryRoomMenu>> INFIRMARY_ROOM_MENU =
             MENU_TYPES.register("infirmary_room_menu",
                     () -> IMenuTypeExtension.create(com.alex.test.ui.InfirmaryRoomMenu::new));
@@ -380,6 +400,7 @@ public class DynamicVillages {
         ModBlockEntities.register(modEventBus);
         ModItems.register(modEventBus);
         ModSounds.register(modEventBus);
+        com.alex.test.village.raid.toller.RingingEars.register(modEventBus);
         com.alex.test.village.raid.toller.CalledClips.register();
         ModCreativeModeTabs.register(modEventBus);
 
@@ -420,6 +441,7 @@ public class DynamicVillages {
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.ProjectBlueprints.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.BlueprintDownloads.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.SiteTally.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.OrderTokens.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.copy.PlacedLand.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.miner.PlacedOre.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.raid.RaidEvents.class);

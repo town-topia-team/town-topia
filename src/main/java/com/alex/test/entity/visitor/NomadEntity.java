@@ -72,6 +72,26 @@ public final class NomadEntity extends AbstractTravelerEntity {
         if (who == Newcomer.CLERIC) setHealth(getMaxHealth() * 0.4F);
     }
 
+    /** One arrival in four has heard what the village's posters ask for: the first job they know is one of those. */
+    public void arriveForPosters(java.util.List<String> wanted) {
+        if (wanted.isEmpty() || getRandom().nextInt(4) != 0) return;
+        Profession job = Profession.byName(wanted.get(getRandom().nextInt(wanted.size())));
+        if (job == Profession.NONE || job == Profession.CHILD) return;
+        ensureProfessionSkillsInitialized();
+        java.util.random.RandomGenerator random = java.util.concurrent.ThreadLocalRandom.current();
+        var skills = com.alex.test.village.villagers.core.ProfessionSkills.rollInitial(random,
+                com.alex.test.village.villagers.registry.VillagerJobManager.eligibleProfessions(), job);
+        restoreProfessionSkills(!skills.isEmpty() ? skills : com.alex.test.village.villagers.core.ProfessionSkills
+                .appendAssignedProfession(skills, job, random));
+    }
+
+    /** Every nomad has a name; whoever is hired keeps it (NomadRecruitment). */
+    private void ensureNamed(ServerLevel level) {
+        if (getCustomName() != null) return;
+        setCustomName(Component.literal(com.alex.test.village.names.VillagerNameBook.get(level.getServer())
+                .newName(getRandom()::nextInt)));
+    }
+
     @Nullable public com.alex.test.village.letters.NewcomerVisit visit() { return visit; }
 
     /** A newcomer waits as long as it takes and leaves by game time alone, days later. */
@@ -105,6 +125,7 @@ public final class NomadEntity extends AbstractTravelerEntity {
     @Override
     protected void tickTraveler(ServerLevel level) {
         ensurePublicStats();
+        ensureNamed(level);
         if (visit != null && visit.tick(level)) return;
         if (com.alex.test.village.visitors.TravelerNight.tick(this, level)) return;
         if (signing.tick(level)) return;

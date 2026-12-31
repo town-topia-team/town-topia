@@ -1,11 +1,16 @@
 package com.alex.test.network;
 
+import com.alex.test.Tr;
+import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.Component;
 import com.alex.test.DynamicVillages;
+import com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintLimits;
 import com.alex.test.village.villagers.builder.project.BlueprintDownloads;
 import com.alex.test.village.villagers.builder.project.BlueprintUploads;
 import com.alex.test.village.villagers.builder.project.BuildOrders;
 import com.alex.test.village.villagers.builder.project.BuildStatus;
+import com.alex.test.village.villagers.builder.project.OrderToken;
 import com.alex.test.village.villagers.builder.project.PutOff;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -71,15 +76,18 @@ public final class BuildOrderPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** Build the uploaded blueprint, turned and mirrored like this, with its lowest corner at {@code origin}. */
+    /**
+     * Build the uploaded blueprint, turned and mirrored like this, with its lowest corner at {@code origin}.
+     * {@code usesPlan}: the plan in the player's hand is used up by it; not from the desk, nor with "Place another".
+     */
     public record Order(int uploadId, int villagerId, String name, BlockPos origin, Rotation rotation, Mirror mirror,
-                        boolean give)
+                        boolean give, boolean usesPlan)
             implements CustomPacketPayload {
         public static final Type<Order> TYPE = new Type<>(id("build_order"));
         public static final StreamCodec<FriendlyByteBuf, Order> CODEC = new StreamCodec<>() {
             @Override public Order decode(FriendlyByteBuf buffer) {
                 return new Order(buffer.readVarInt(), buffer.readVarInt(), buffer.readUtf(64), buffer.readBlockPos(),
-                        buffer.readEnum(Rotation.class), buffer.readEnum(Mirror.class), buffer.readBoolean());
+                        buffer.readEnum(Rotation.class), buffer.readEnum(Mirror.class), buffer.readBoolean(), buffer.readBoolean());
             }
             @Override public void encode(FriendlyByteBuf buffer, Order payload) {
                 buffer.writeVarInt(payload.uploadId());
@@ -90,22 +98,22 @@ public final class BuildOrderPayloads {
                 buffer.writeEnum(payload.rotation());
                 buffer.writeEnum(payload.mirror());
                 buffer.writeBoolean(payload.give());
+                buffer.writeBoolean(payload.usesPlan());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
     /** The answer to a desk button (Give, take back, a plan there is no room for): shown on the open desk, else over the hotbar. */
-    public record Notice(boolean ok, String message) implements CustomPacketPayload {
+    public record Notice(boolean ok, Component message) implements CustomPacketPayload {
         public static final Type<Notice> TYPE = new Type<>(id("build_notice"));
         public static final StreamCodec<FriendlyByteBuf, Notice> CODEC = new StreamCodec<>() {
             @Override public Notice decode(FriendlyByteBuf buffer) {
-                return new Notice(buffer.readBoolean(), buffer.readUtf(512));
+                return new Notice(buffer.readBoolean(), readText(buffer));
             }
             @Override public void encode(FriendlyByteBuf buffer, Notice payload) {
                 buffer.writeBoolean(payload.ok());
-                String message = payload.message();
-                buffer.writeUtf(message.length() > 512 ? message.substring(0, 512) : message, 512);
+                writeText(buffer, payload.message());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -115,33 +123,97 @@ public final class BuildOrderPayloads {
      * How an order went. {@code uploadId} is the number the client gave it, so a late answer is never taken for the
      * next order's; {@code order}: the order as the desk lists it, null when it was refused.
      */
-    public record OrderResult(int uploadId, boolean ok, String message, @Nullable UUID order) implements CustomPacketPayload {
+    public record OrderResult(int uploadId, boolean ok, Component message, @Nullable UUID order) implements CustomPacketPayload {
         public static final Type<OrderResult> TYPE = new Type<>(id("build_order_result"));
         public static final StreamCodec<FriendlyByteBuf, OrderResult> CODEC = new StreamCodec<>() {
             @Override public OrderResult decode(FriendlyByteBuf buffer) {
-                return new OrderResult(buffer.readVarInt(), buffer.readBoolean(), buffer.readUtf(512),
+                return new OrderResult(buffer.readVarInt(), buffer.readBoolean(), readText(buffer),
                         buffer.readBoolean() ? buffer.readUUID() : null);
             }
             @Override public void encode(FriendlyByteBuf buffer, OrderResult payload) {
                 buffer.writeVarInt(payload.uploadId());
                 buffer.writeBoolean(payload.ok());
-                String message = payload.message();
-                buffer.writeUtf(message.length() > 512 ? message.substring(0, 512) : message, 512);
+                writeText(buffer, payload.message());
                 buffer.writeBoolean(payload.order() != null);
                 if (payload.order() != null) buffer.writeUUID(payload.order());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
+    /** Words for a player go as a key with its values: each player's own game makes the sentence. */
+    static Component readText(FriendlyByteBuf buffer) {
+        return ComponentSerialization.TRUSTED_CONTEXT_FREE_STREAM_CODEC.decode(buffer);
+    }
 
-    /** One order as the desk's Projects tab lists it: the open ones first, then the finished; {@code missed}: blocks a finished one left out. */
+    static void writeText(FriendlyByteBuf buffer, Component text) {
+        ComponentSerialization.TRUSTED_CONTEXT_FREE_STREAM_CODEC.encode(buffer, text);
+    }
+
+    /**
+     * What an order will be for the village and the token in its slot. {@code kind}: the building, null when nobody knows,
+     * {@code sure}: its file says so; {@code slot}: it takes a token now; {@code in}: the one that lies there, {@code yours}:
+     * the viewer gave it; {@code hint}: what a finished one still lacks, {@code hungAt}: where its token hangs.
+     */
+    public record TokenRow(@Nullable TokenType kind, boolean sure, boolean slot, @Nullable TokenType in, boolean yours,
+                           OrderToken.Hint hint, @Nullable BlockPos hungAt) {
+        public static final TokenRow NONE = new TokenRow(null, false, false, null, false, OrderToken.Hint.NONE, null);
+
+        static TokenRow read(FriendlyByteBuf buffer) {
+            return new TokenRow(readKind(buffer), buffer.readBoolean(), buffer.readBoolean(), readKind(buffer), buffer.readBoolean(),
+                    buffer.readEnum(OrderToken.Hint.class), buffer.readBoolean() ? buffer.readBlockPos() : null);
+        }
+
+        void write(FriendlyByteBuf buffer) {
+            writeKind(buffer, kind);
+            buffer.writeBoolean(sure);
+            buffer.writeBoolean(slot);
+            writeKind(buffer, in);
+            buffer.writeBoolean(yours);
+            buffer.writeEnum(hint);
+            buffer.writeBoolean(hungAt != null);
+            if (hungAt != null) buffer.writeBlockPos(hungAt);
+        }
+
+        @Nullable
+        private static TokenType readKind(FriendlyByteBuf buffer) {
+            return buffer.readBoolean() ? buffer.readEnum(TokenType.class) : null;
+        }
+
+        private static void writeKind(FriendlyByteBuf buffer, @Nullable TokenType kind) {
+            buffer.writeBoolean(kind != null);
+            if (kind != null) buffer.writeEnum(kind);
+        }
+
+        /** What is left to do for a finished one, in words; "" for nothing. */
+        public String words() {
+            Component words = kind == null ? null : OrderToken.words(hint, kind, sure, hungAt);
+            return words == null ? "" : words.getString();
+        }
+    }
+
+    /**
+     * Whether an order can be taken down again: nothing of it is the Builder's, he can, nobody noted which blocks are his
+     * (an order from before 12-28), or it is being taken down.
+     */
+    public enum Down { NOTHING, CAN, NOT_KNOWN, IS }
+
+    /**
+     * One order as the desk's Projects tab lists it: the open ones first, then the finished; {@code missed}: blocks a
+     * finished one left out, or left standing; {@code file}: its building's stored file, for {@link #FILE}.
+     */
     public record ProjectRow(UUID id, String name, BlockPos origin, int sizeX, int sizeY, int sizeZ, int blocks,
-                             BuildStatus status, String orderedBy, int progress, boolean paused, boolean finished, int missed) {
+                             BuildStatus status, String orderedBy, int progress, boolean paused, boolean finished, int missed,
+                             TokenRow token, Down down, String file) {
         static ProjectRow read(FriendlyByteBuf buffer) {
             return new ProjectRow(buffer.readUUID(), buffer.readUtf(64), buffer.readBlockPos(), buffer.readVarInt(),
                     buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
-                    readStatus(buffer), buffer.readUtf(64), buffer.readVarInt(), buffer.readBoolean(),
-                    buffer.readBoolean(), buffer.readVarInt());
+                    readStatus(buffer), orderer(buffer.readUtf(64)), buffer.readVarInt(), buffer.readBoolean(),
+                    buffer.readBoolean(), buffer.readVarInt(), TokenRow.read(buffer), buffer.readEnum(Down.class),
+                    buffer.readUtf(MAX_HASH));
+        }
+
+        private static String orderer(String name) {
+            return name.equals(BuildOrders.SOMEONE) ? BuildOrders.someone().getString() : name;
         }
 
         void write(FriendlyByteBuf buffer) {
@@ -158,6 +230,9 @@ public final class BuildOrderPayloads {
             buffer.writeBoolean(paused);
             buffer.writeBoolean(finished);
             buffer.writeVarInt(missed);
+            token.write(buffer);
+            buffer.writeEnum(down);
+            buffer.writeUtf(file, MAX_HASH);
         }
     }
 
@@ -259,13 +334,20 @@ public final class BuildOrderPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public static final int PAUSE = 0, UP = 1, DOWN = 2, GIVE = 3, RETRY = 4;
+    /** {@link #FILE}: the building's file, please ({@link GhostFile}); {@link #LIST}: a book with the blocks it is short of. */
+    public static final int PAUSE = 0, UP = 1, DOWN = 2, GIVE = 3, RETRY = 4, TOKEN_IN = 5, TOKEN_OUT = 6, TAKE_DOWN = 7,
+            WITHOUT = 8, RESUME = 9, FIRST = 10, FILE = 11, LIST = 12;
 
     /** Most kinds of block one {@link MaterialsRequest} asks for; a building with more asks several times. */
     public static final int MAX_KINDS = MAX_ROWS;
 
-    /** How many of these items the village storage has for the Builder. */
-    public record MaterialsRequest(int requestId, int villagerId, List<ResourceLocation> items) implements CustomPacketPayload {
+    /**
+     * How many of these items the village storage has for the Builder and how many it could make; {@code needed}: how many
+     * of each. {@code foundation}: so many more blocks go under the building, of cobblestone or dirt as the server sees
+     * fit; both are among the items then.
+     */
+    public record MaterialsRequest(int requestId, int villagerId, List<ResourceLocation> items, int[] needed, int foundation)
+            implements CustomPacketPayload {
         public static final Type<MaterialsRequest> TYPE = new Type<>(id("build_materials_request"));
         public static final StreamCodec<FriendlyByteBuf, MaterialsRequest> CODEC = new StreamCodec<>() {
             @Override public MaterialsRequest decode(FriendlyByteBuf buffer) {
@@ -273,7 +355,7 @@ public final class BuildOrderPayloads {
                 int count = Math.min(buffer.readVarInt(), MAX_ROWS);
                 List<ResourceLocation> items = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) items.add(buffer.readResourceLocation());
-                return new MaterialsRequest(requestId, villagerId, items);
+                return new MaterialsRequest(requestId, villagerId, items, buffer.readVarIntArray(MAX_ROWS), buffer.readVarInt());
             }
             @Override public void encode(FriendlyByteBuf buffer, MaterialsRequest payload) {
                 buffer.writeVarInt(payload.requestId());
@@ -281,21 +363,30 @@ public final class BuildOrderPayloads {
                 int count = Math.min(payload.items().size(), MAX_ROWS);
                 buffer.writeVarInt(count);
                 for (int i = 0; i < count; i++) buffer.writeResourceLocation(payload.items().get(i));
+                buffer.writeVarIntArray(payload.needed());
+                buffer.writeVarInt(payload.foundation());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** The answer: one count per asked item, same order; empty when the Builder can't be asked. */
-    public record MaterialsReply(int requestId, int[] counts) implements CustomPacketPayload {
+    /**
+     * The answer, one number per asked item in the same order: what storage has, and how many of the ones it lacks the
+     * Builder could make. Both empty when the Builder can't be asked. {@code cobblestone}: the foundation would be of it, not of dirt.
+     */
+    public record MaterialsReply(int requestId, int[] counts, int[] makes, boolean cobblestone, int other) implements CustomPacketPayload {
         public static final Type<MaterialsReply> TYPE = new Type<>(id("build_materials_reply"));
         public static final StreamCodec<FriendlyByteBuf, MaterialsReply> CODEC = new StreamCodec<>() {
             @Override public MaterialsReply decode(FriendlyByteBuf buffer) {
-                return new MaterialsReply(buffer.readVarInt(), buffer.readVarIntArray(MAX_ROWS));
+                return new MaterialsReply(buffer.readVarInt(), buffer.readVarIntArray(MAX_ROWS), buffer.readVarIntArray(MAX_ROWS),
+                        buffer.readBoolean(), buffer.readVarInt());
             }
             @Override public void encode(FriendlyByteBuf buffer, MaterialsReply payload) {
                 buffer.writeVarInt(payload.requestId());
                 buffer.writeVarIntArray(payload.counts());
+                buffer.writeVarIntArray(payload.makes());
+                buffer.writeBoolean(payload.cobblestone());
+                buffer.writeVarInt(payload.other());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -319,11 +410,18 @@ public final class BuildOrderPayloads {
     /**
      * One kind of block an order still places: {@code need} from the blueprint, {@code have} in
      * the village storage plus the Builder's pack, {@code given} by players. {@code own}: when he is short of it, how many
-     * lie in storage that belong to players.
+     * lie in storage that belong to players, and {@code ownMakes} how many he could make of other things there that are
+     * theirs. {@code without}: he doesn't wait for more of them. Of those that are short:
+     * {@code makes} the Builder can make, {@code other} the asking player could have made of something else they carry.
+     * {@code count} of {@code bring} would do for the rest (null: only the block itself does).
      */
-    public record BlockNeed(ResourceLocation item, int need, int have, int given, int own) {}
+    public record BlockNeed(ResourceLocation item, int need, int have, int given, int own, int ownMakes, boolean without, int makes,
+                            int other, @Nullable ResourceLocation bring, int count) {}
 
-    /** A block a finished order left out, where and why; {@code clear}: {@code block} still stands where nothing should. */
+    /**
+     * A block a finished order left out, where and why; {@code clear}: {@code block} still stands where nothing should.
+     * For an armour stand, which is no block, it is the item.
+     */
     public record GapRow(ResourceLocation block, BlockPos pos, PutOff why, boolean clear) {}
 
     /** Most of them one message carries. */
@@ -344,7 +442,8 @@ public final class BuildOrderPayloads {
                 List<BlockNeed> rows = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) {
                     rows.add(new BlockNeed(buffer.readResourceLocation(), buffer.readVarInt(), buffer.readVarInt(),
-                            buffer.readVarInt(), buffer.readVarInt()));
+                            buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readVarInt(),
+                            buffer.readVarInt(), buffer.readNullable(FriendlyByteBuf::readResourceLocation), buffer.readVarInt()));
                 }
                 int left = Math.min(buffer.readVarInt(), MAX_GAPS);
                 List<GapRow> gaps = new ArrayList<>(left);
@@ -366,6 +465,12 @@ public final class BuildOrderPayloads {
                     buffer.writeVarInt(row.have());
                     buffer.writeVarInt(row.given());
                     buffer.writeVarInt(row.own());
+                    buffer.writeVarInt(row.ownMakes());
+                    buffer.writeBoolean(row.without());
+                    buffer.writeVarInt(row.makes());
+                    buffer.writeVarInt(row.other());
+                    buffer.writeNullable(row.bring(), FriendlyByteBuf::writeResourceLocation);
+                    buffer.writeVarInt(row.count());
                 }
                 int left = Math.min(payload.gaps().size(), MAX_GAPS);
                 buffer.writeVarInt(left);
@@ -381,7 +486,10 @@ public final class BuildOrderPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** From the Projects tab: {@link #PAUSE} (toggles), {@link #UP}, {@link #DOWN}, {@link #GIVE}, or {@link #RETRY} for a finished one. */
+    /**
+     * From the Projects tab: {@link #PAUSE}, {@link #RESUME}, {@link #UP}, {@link #DOWN}, {@link #FIRST}, {@link #GIVE}, the token slot
+     * ({@link #TOKEN_IN}, {@link #TOKEN_OUT}), or {@link #RETRY} for a finished one.
+     */
     public record ProjectAction(int villagerId, UUID projectId, int action) implements CustomPacketPayload {
         public static final Type<ProjectAction> TYPE = new Type<>(id("build_project_action"));
         public static final StreamCodec<FriendlyByteBuf, ProjectAction> CODEC = new StreamCodec<>() {
@@ -530,7 +638,7 @@ public final class BuildOrderPayloads {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
             if (!BlueprintUploads.begin(player, payload.uploadId(), payload.size())) {
                 PacketDistributor.sendToPlayer(player, new OrderResult(payload.uploadId(), false,
-                        "That blueprint is bigger than " + BlueprintLimits.MAX_FILE_BYTES / (1024 * 1024) + " MB.", null));
+                        Tr.c("chat.dynamicvillages.builder.upload_too_big", "That blueprint is bigger than %s MB.", BlueprintLimits.MAX_FILE_BYTES / (1024 * 1024)), null));
             }
         }));
         registrar.playToServer(UploadChunk.TYPE, UploadChunk.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
@@ -539,7 +647,7 @@ public final class BuildOrderPayloads {
         registrar.playToServer(Order.TYPE, Order.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player) {
                 BuildOrders.order(player, payload.villagerId(), payload.uploadId(), payload.name(), payload.origin(),
-                        payload.rotation(), payload.mirror(), payload.give());
+                        payload.rotation(), payload.mirror(), payload.give(), payload.usesPlan());
             }
         }));
         registrar.playToServer(ProjectCancel.TYPE, ProjectCancel.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
@@ -561,13 +669,7 @@ public final class BuildOrderPayloads {
                     BuildOrders.giveItem(player, payload.villagerId(), payload.projectId(), item, payload.amount()));
         }));
         registrar.playToServer(MaterialsRequest.TYPE, MaterialsRequest.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
-            if (!(ctx.player() instanceof ServerPlayer player)) return;
-            List<net.minecraft.world.item.Item> items = new ArrayList<>();
-            for (ResourceLocation key : payload.items()) {
-                items.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(key));
-            }
-            PacketDistributor.sendToPlayer(player, new MaterialsReply(payload.requestId(),
-                    BuildOrders.storageCounts(player, payload.villagerId(), items)));
+            if (ctx.player() instanceof ServerPlayer player) BuildOrders.materials(player, payload);
         }));
         registrar.playToServer(OrderBlocksRequest.TYPE, OrderBlocksRequest.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player() instanceof ServerPlayer player) {
@@ -586,11 +688,11 @@ public final class BuildOrderPayloads {
         registrar.playToClient(OrderBlocksReply.TYPE, OrderBlocksReply.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
                 com.alex.test.ui.screen.BuildOrderClient.orderBlocks(payload)));
         registrar.playToClient(MaterialsReply.TYPE, MaterialsReply.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
-                com.alex.test.ui.screen.BuildOrderClient.materialsReply(payload.requestId(), payload.counts())));
+                com.alex.test.ui.screen.BuildOrderClient.materialsReply(payload)));
         registrar.playToClient(OrderResult.TYPE, OrderResult.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
                 com.alex.test.ui.screen.BuildOrderClient.result(payload)));
         registrar.playToClient(Notice.TYPE, Notice.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
-                com.alex.test.ui.screen.BuildOrderClient.notice(payload.ok(), payload.message())));
+                com.alex.test.ui.screen.BuildOrderClient.notice(payload.ok(), payload.message().getString())));
         registrar.playToClient(ProjectsSync.TYPE, ProjectsSync.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
                 com.alex.test.ui.screen.BuildOrderClient.projects(payload.containerId(), payload.rows(), payload.given(),
                         payload.freeBy())));

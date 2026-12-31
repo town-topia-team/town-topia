@@ -58,6 +58,7 @@ public final class LettersClock {
 
         boolean everybody = countWorkers(village, level, letters);
         grow(village, level, data, everybody);
+        BuildingSale.lookAround(village, level);
         Set<Newcomer> known = data.knownTo(village);
         boolean board = VillageBoards.any(village, level);
         boolean letterDue = board && letters.letterDue(today) && (clock < LAST_LETTER_CLOCK || letters.neverWritten());
@@ -70,12 +71,14 @@ public final class LettersClock {
                         known.contains(who), today);
             }
             if (letterDue) {
+                Set<Newcomer> notSold = BuildingSale.notSold(village, level);
                 Newcomer writer = letters.morning(today, facts, known);
                 if (writer != null) {
                     data.setDirty();
                     VillageBoards.changed(village, level);
                     tell(village, level, OpenJobs.villageLine(Tr.c("chat.dynamicvillages.letters.new",
                             "A letter from %s hangs on the Village Board.", writer.fullName())));
+                    if (notSold.contains(writer)) BuildingSale.tellNew(village, level, writer);
                 }
             }
         }
@@ -98,7 +101,6 @@ public final class LettersClock {
             Newcomer who = npc == null || !npc.isAlive() ? null : Newcomer.forJob(npc.getProfession().name());
             if (who == null || letters.isOpen(who)) continue;
             OpenJobs.open(village, level, who, VillageLetters.Why.HAD);
-            VillageBoards.changed(village, level);
         }
         return everybody;
     }
@@ -109,7 +111,7 @@ public final class LettersClock {
         VillageSize before = letters.size();
         VillageSize now = letters.grow(village.getVillagers().size());
         if (letters.size() != before || everybody && !letters.sizeKnown) data.setDirty();
-        letters.sizeKnown |= everybody;
+        if (everybody) letters.everybodyKnown();
         if (now == null) return;
         BlockPos bell = village.getBellPos();
         for (int i = 0; i < 3; i++) level.playSound(null, bell, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 2F, 0.9F + 0.1F * i);

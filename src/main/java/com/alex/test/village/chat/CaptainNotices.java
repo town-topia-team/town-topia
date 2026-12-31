@@ -36,7 +36,7 @@ public final class CaptainNotices {
         if (!com.alex.test.village.letters.OpenJobs.isOpen(village, com.alex.test.village.villagers.core.Profession.CAPTAIN)
                 && !hasToken) {
             TokenFeedback.announce(level, framePos, Tr.c("chat.dynamicvillages.captain.waits",
-                    "No Captain is known here yet. Invite one on the Village Board, or ask the Mayor.")
+                    "No Captain is known here yet. Invite Captain Rook on the Village Board.")
                     .withStyle(ChatFormatting.GRAY));
             return;
         }

@@ -73,14 +73,12 @@ public final class MerchantPricing {
     /**
      * Today's price in cents for a full stack of {@code item} sold to
      * {@code merchant} by {@code village}: the base moved by recent sales,
-     * doubled for a founding visit's welcome prices, never above the table's
-     * ceiling and never below one emerald.
+     * never above the table's ceiling and never below one emerald.
      */
     public static int liveCents(ServerLevel level, VillageManager village, @Nullable VisitorEntity merchant,
                                 Item item, int basePrice) {
         int cents = MarketMemory.get(level.getServer())
                 .liveCents(village.getVillageId(), marketKey(item), basePrice, today(level));
-        cents = welcome(merchant, cents, basePrice);
         // a good the last merchant asked for: half again this visit, under the table's ceiling (plan part D)
         if (merchant != null && merchant.wants(item))
             cents = Math.max(cents, Math.min(MarketPrices.ceiling(basePrice) * 100,
@@ -103,12 +101,6 @@ public final class MerchantPricing {
             prices.add(village == null ? offer.fullPrice() * 100 : liveCents(level, village, merchant, offer));
         }
         return List.copyOf(prices);
-    }
-
-    private static int welcome(@Nullable VisitorEntity merchant, int cents, int basePrice) {
-        if (merchant != null && merchant.isWelcomeVisit())
-            return Math.min(MarketPrices.ceiling(basePrice) * 100, cents * 2);
-        return cents;
     }
 
     /** Lots for the market memory: half stacks, so a drop is per 32 goods. */
@@ -170,13 +162,11 @@ public final class MerchantPricing {
     // -------------------------------------------------------------------------
 
     /** Today's price in cents for a top-level enchanted {@code book}, 0 if the merchant does not buy it. */
-    public static int liveBookCents(ServerLevel level, VillageManager village, @Nullable VisitorEntity merchant,
-                                    ItemStack book) {
+    public static int liveBookCents(ServerLevel level, VillageManager village, ItemStack book) {
         int base = EnchantBooks.price(book);
         if (base <= 0) return 0;
-        int cents = MarketMemory.get(level.getServer())
+        return MarketMemory.get(level.getServer())
                 .liveCents(village.getVillageId(), EnchantBooks.marketKey(book), base, today(level));
-        return welcome(merchant, cents, base);
     }
 
     /** Lots one enchanted book counts for: it is priced like a full stack, so two half-stack lots. */

@@ -4,6 +4,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.DiaryMoments;
 import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.golem.GolemHelpActivity;
@@ -60,6 +61,7 @@ public final class GolemFittingActivity extends Activity {
         fitting.tick();
         if (fitting.stage() == GolemFitting.Stage.OVER) {
             fitting.diary(ctx, (fitting.isDone() ? "" : "called off: ") + fitting.endReason());
+            if (fitting.isDone() && !role.leads && role.there) DiaryMoments.did(ctx.npc(), DiaryMoments.What.GOLEM_HELP, null);
             return fitting.isDone() ? Status.DONE : Status.FAILED;
         }
         NpcEntity npc = ctx.npc();
@@ -119,7 +121,7 @@ public final class GolemFittingActivity extends Activity {
                 if (fitting.project().isCeremony()) {
                     // One after the other, not all in the same tick; then some clap on.
                     if (ticks == 4 + role.at * 3) npc.startWorkAnimation(role.at % 2 == 0 ? VillagerAnimationState.TALK_CHEER : VillagerAnimationState.TAVERN_CLAP, 1f);
-                } else if (ticks == fitting.stepBack() + 6 + npc.getRandom().nextInt(4)) npc.startWorkAnimation(VillagerAnimationState.TAVERN_CLAP, 1f);
+                } else if (ticks == fitting.stepBack() + 6 + role.at) npc.startWorkAnimation(VillagerAnimationState.TAVERN_CLAP, 1f);
             }
         }
         return Status.RUNNING;

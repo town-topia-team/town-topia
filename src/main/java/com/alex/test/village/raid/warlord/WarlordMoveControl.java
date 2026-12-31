@@ -10,7 +10,7 @@ import net.minecraft.world.entity.ai.control.MoveControl;
  * a curve, not a snap of its 3-block body. With the way far off where it faces, it slows while it
  * comes round (never under a quarter), so it does not stride off the wrong way meanwhile.
  *
- * <p>Only walking goes through here (Minecraft's path, the map route's stretches). The moves that
+ * <p>Only walking goes through here (Minecraft's path). The moves that
  * face it outright (swing, spin, charge, pound, leap: {@link RaidWarlord#face}) turn as before.
  */
 final class WarlordMoveControl extends MoveControl {

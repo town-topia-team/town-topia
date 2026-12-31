@@ -52,7 +52,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  * arrive on the server.
  *
  * <p>Registered on the mod event bus by {@link com.alex.test.DynamicVillages}.
- * The protocol version ({@code "2"}) is set in {@link #register}; raise it
+ * The protocol version ({@code "4"}) is set in {@link #register}; raise it
  * whenever a payload's fields change, so an older client is told to update
  * at the door instead of failing on the first changed payload. Payload
  * types and codecs are defined by the payload classes of this package.
@@ -64,7 +64,7 @@ public final class ModPayloads {
     private ModPayloads() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("3");
+        PayloadRegistrar registrar = event.registrar("5");
         com.alex.test.compat.maps.MapPayloads.register(event);
         registrar.playToClient(BardPianoPayload.TYPE, BardPianoPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BardPianoSound.apply(payload)));
@@ -84,6 +84,10 @@ public final class ModPayloads {
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.SnowGolemStates.apply(payload)));
         registrar.playToClient(FrozenPayload.TYPE, FrozenPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.FrozenView.apply(payload)));
+        registrar.playToClient(TugRopePayload.TYPE, TugRopePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.TugRopeView.apply(payload)));
+        registrar.playToClient(SnowTargetPayload.TYPE, SnowTargetPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.SnowTargetView.apply(payload)));
         registrar.playToClient(SnowTrailPayload.TYPE, SnowTrailPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.SnowTrailView.apply(payload)));
         GolemWorkshopPayloads.register(registrar);
@@ -97,6 +101,10 @@ public final class ModPayloads {
         SchoolRoomPayloads.register(registrar);
         LibraryRoomPayloads.register(registrar);
         StallRoomPayloads.register(registrar);
+        ArcheryRangePayloads.register(registrar);
+        WatchtowerPayloads.register(registrar);
+        TownHallPayloads.register(registrar);
+        StorageChestPayloads.register(registrar);
         InfirmaryRoomPayloads.register(registrar);
         VillageMapPayloads.register(registrar);
         ButcheryRoomPayloads.register(registrar);
@@ -778,6 +786,14 @@ public final class ModPayloads {
                 MayorTradePayloads.Buy.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> handleMayorPurchase(payload, ctx.player())));
         registrar.playToServer(
+                MayorTradePayloads.ShopSeen.TYPE,
+                MayorTradePayloads.ShopSeen.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    MayorEntity mayor = MayorBook.looking(payload.mayorId(), ctx.player());
+                    VillageManager village = mayor == null ? null : mayor.resolveManager();
+                    if (village != null) com.alex.test.village.letters.BuildingSale.seen(village, ctx.player(), payload.items());
+                }));
+        registrar.playToServer(
                 MayorTradePayloads.BuyReplacementTownHall.TYPE,
                 MayorTradePayloads.BuyReplacementTownHall.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> handleReplacementTownHall(payload, ctx.player())));
@@ -1385,8 +1401,7 @@ public final class ModPayloads {
         // Village claims round 7a: only people the owner trusts buy here.
         MayorShop.Purchase purchase = com.alex.test.village.claims.ClaimLock.mayIn(player, village,
                 com.alex.test.village.claims.ClaimLock.Act.SHOP)
-                ? payload.open() ? MayorShop.openJob(player, village, payload.itemId())
-                        : MayorShop.buy(player, village, payload.itemId())
+                ? MayorShop.buy(player, village, payload.itemId())
                 : new MayorShop.Purchase(false, com.alex.test.village.claims.ClaimLock.shopRefusal(village), 0, 0);
         if (purchase.success()) {
             // Sync the item and spent emeralds without closing the slotless Mayor menu.

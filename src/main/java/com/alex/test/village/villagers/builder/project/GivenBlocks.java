@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Blocks players gave the Builder by hand ({@code BuildOrders.giveFromHand}), saved with the world
@@ -99,17 +100,28 @@ public final class GivenBlocks extends SavedData {
 
     /** The Builder places some: up to {@code amount}, {@code first}'s pile first. How many it got. */
     public int take(UUID village, @Nullable UUID first, Item item, int amount) {
-        int got = first == null ? 0 : takeBack(village, first, item, amount);
-        for (int i = 0; i < piles.size() && got < amount; i++) {
-            Pile pile = piles.get(i);
-            if (!pile.village.equals(village) || pile.item != item) continue;
-            int used = Math.min(amount - got, pile.count);
-            pile.count -= used;
-            got += used;
-            if (pile.count <= 0) piles.remove(i--);
+        return take(village, first, item, amount, giver -> {});
+    }
+
+    /** The same, and tells {@code from} whose they were. */
+    public int take(UUID village, @Nullable UUID first, Item item, int amount, Consumer<UUID> from) {
+        int got = 0;
+        for (UUID giver : givers(village, first)) {
+            if (got >= amount) break;
+            int his = takeBack(village, giver, item, amount - got);
+            if (his > 0) from.accept(giver);
+            got += his;
         }
-        if (got > 0) setDirty();
         return got;
+    }
+
+    /** One of {@code item}, {@code first}'s before anybody else's: whose it was, or null when nobody gave any. */
+    @Nullable
+    public UUID takeOne(UUID village, @Nullable UUID first, Item item) {
+        for (UUID giver : givers(village, first)) {
+            if (takeBack(village, giver, item, 1) == 1) return giver;
+        }
+        return null;
     }
 
     /** Takes up to {@code amount} from this giver's own pile only. How many it got. */

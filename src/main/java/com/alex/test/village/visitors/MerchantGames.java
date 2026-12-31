@@ -152,8 +152,8 @@ public final class MerchantGames {
             };
             else {
                 if (!free) {
-                    takeEmeralds(player, amount);
-                    AuctionEscrow.hold(level.getServer(), auctionId, player.getUUID(), amount);
+                    List<ItemStack> paid = takeEmeralds(player, amount);
+                    AuctionEscrow.hold(level.getServer(), auctionId, player.getUUID(), amount, paid);
                     freeBids.remove(player.getUUID());
                 } else {
                     freeBids.add(player.getUUID());
@@ -355,7 +355,7 @@ public final class MerchantGames {
         }
         if (!legacyHeld.isEmpty()) {
             for (var e : legacyHeld.entrySet()) {
-                if (open) AuctionEscrow.hold(server, auctionId, e.getKey(), e.getValue());
+                if (open) AuctionEscrow.hold(server, auctionId, e.getKey(), e.getValue(), List.of());
                 else MerchantParcels.giveEmeralds(server, e.getKey(), e.getValue());
             }
             legacyHeld.clear();
@@ -430,18 +430,21 @@ public final class MerchantGames {
         return stack;
     }
 
-    private static void takeEmeralds(ServerPlayer player, int owed) {
+    /** Takes {@code owed} emeralds, the first ones found; copies of the very ones taken, to give back if it comes to that. */
+    private static List<ItemStack> takeEmeralds(ServerPlayer player, int owed) {
+        List<ItemStack> taken = new ArrayList<>();
         var inv = player.getInventory();
         for (int i = 0; i < inv.getContainerSize() && owed > 0; i++) {
             ItemStack s = inv.getItem(i);
             if (!s.is(Items.EMERALD)) continue;
             int take = Math.min(owed, s.getCount());
-            s.shrink(take);
+            taken.add(s.split(take));
             owed -= take;
         }
         // a full resend: his menu has no slots, so its broadcastChanges sends nothing and the
         // client would keep showing the old emerald count (as MerchantTransactions does)
         player.inventoryMenu.sendAllDataToRemote();
+        return taken;
     }
 
     private static void tell(ServerLevel level, VisitorEntity m, Component line) { tell(level, m, line, HEAR); }

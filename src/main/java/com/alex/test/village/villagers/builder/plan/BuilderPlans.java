@@ -1,8 +1,13 @@
 package com.alex.test.village.villagers.builder.plan;
 
+import com.alex.test.Tr;
 import com.alex.test.ModItems;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.BuilderPlanPayloads;
+import com.alex.test.ui.BuilderDeskMenu;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.villagers.builder.project.BuildProjects;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -22,7 +27,9 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -32,7 +39,8 @@ import java.util.UUID;
  * <p>The item carries its plan's id. A stack whose id is not the holder's active plan
  * (a plan put away, an old copy, anything after a restart) disappears the moment it
  * ticks in a player's inventory, so a plan left in a chest goes as soon as someone
- * carries it. The plan is put away when it is confirmed or cancelled, thrown or dropped
+ * carries it. The plan is put away when it is confirmed (not with "Place another", nor by an
+ * order from the desk) or cancelled, thrown or dropped
  * on death, on logout, in another world, after {@link #UNUSED_TICKS} not held, or when
  * the Builder is gone.
  */
@@ -56,6 +64,8 @@ public final class BuilderPlans {
         /** A plan for copying a building, not for placing a blueprint. */
         public final boolean copy;
         long lastHeld;
+        /** What the holder was last told of the village's border, buildings and orders; 0: nothing yet. */
+        int villageSeen;
 
         Plan(UUID id, int villagerId, UUID villagerUuid, @Nullable UUID villageId, ResourceKey<Level> dimension,
              String blueprintName, boolean copy, long now) {
@@ -84,7 +94,7 @@ public final class BuilderPlans {
      * puts away any plan they had. Returns the reason when there is no room for it.
      */
     @Nullable
-    public static String give(ServerPlayer player, NpcEntity villager, String blueprintName, boolean copy) {
+    public static Component give(ServerPlayer player, NpcEntity villager, String blueprintName, boolean copy) {
         // No "ended" to the client here: it already shows the new plan.
         if (ACTIVE.remove(player.getUUID()) != null) removeItems(player);
         Inventory inventory = player.getInventory();
@@ -99,7 +109,7 @@ public final class BuilderPlans {
             for (int i = Inventory.getSelectionSize(); free < 0 && i < inventory.items.size(); i++) {
                 if (inventory.items.get(i).isEmpty()) free = i;
             }
-            if (free < 0) return "Make room in your inventory for the Builder's plan.";
+            if (free < 0) return Tr.c("chat.dynamicvillages.builder.plan_no_room", "Make room in your inventory for the Builder's plan.");
             inventory.setItem(free, inventory.getItem(inventory.selected));
             inventory.setItem(inventory.selected, ItemStack.EMPTY);
             slot = inventory.selected;
@@ -126,11 +136,11 @@ public final class BuilderPlans {
      * Puts the plan away: its items leave the inventory, the client stops drawing it, and
      * {@code message} (if any) shows over the hotbar.
      */
-    public static void end(ServerPlayer player, @Nullable String message) {
+    public static void end(ServerPlayer player, @Nullable Component message) {
         ACTIVE.remove(player.getUUID());
         removeItems(player);
         PacketDistributor.sendToPlayer(player, new BuilderPlanPayloads.PlanEnded());
-        if (message != null) player.displayClientMessage(Component.literal(message), true);
+        if (message != null) player.displayClientMessage(message, true);
     }
 
     private static void removeItems(ServerPlayer player) {
@@ -177,13 +187,13 @@ public final class BuilderPlans {
             return;
         }
         if (player.level().dimension() != plan.dimension) {
-            end(player, "Builder's plan put away: it only works in the Builder's world.");
+            end(player, Tr.c("chat.dynamicvillages.builder.plan_world", "Builder's plan put away: it only works in the Builder's world."));
             return;
         }
         long now = player.serverLevel().getGameTime();
         if (held || now < plan.lastHeld) plan.lastHeld = now;
         if (now - plan.lastHeld > UNUSED_TICKS) {
-            end(player, "Builder's plan put away: not used for 10 minutes.");
+            end(player, Tr.c("chat.dynamicvillages.builder.plan_unused", "Builder's plan put away: not used for 10 minutes."));
             return;
         }
         if (now % 20 == 0) {
@@ -191,9 +201,25 @@ public final class BuilderPlans {
             Entity found = player.serverLevel().getEntity(plan.villagerUuid);
             if (found != null && (!found.isAlive() || !(found instanceof NpcEntity npc)
                     || npc.getProfession() != Profession.BUILDER)) {
-                end(player, "Builder's plan put away: the Builder is gone.");
+                end(player, Tr.c("chat.dynamicvillages.builder.plan_builder_gone", "Builder's plan put away: the Builder is gone."));
+                return;
             }
+            tellVillage(player, plan);
         }
+    }
+
+    /** A building or an order that came or went, or a border that moved, is told to whoever looks for a spot with a plan. */
+    private static void tellVillage(ServerPlayer player, Plan plan) {
+        VillageManager village = plan.copy || plan.villageId == null ? null
+                : VillageManagerRegistry.get(player.server).get(plan.villageId);
+        int[] border = village == null ? null : BuilderDeskMenu.border(village);
+        if (border == null) return;
+        List<BuilderDeskMenu.BuildingRow> rows = BuilderDeskMenu.rows(village);
+        int orders = BuildProjects.get(player.server).forVillage(plan.villageId).size();
+        int seen = 31 * (31 * Arrays.hashCode(border) + rows.hashCode()) + orders + 1;
+        if (seen == plan.villageSeen) return;
+        plan.villageSeen = seen;
+        PacketDistributor.sendToPlayer(player, new BuilderPlanPayloads.PlanVillage(border, rows, orders));
     }
 
     /** A plan item turned up on the ground (thrown, dropped on death): its plan ends. */
@@ -208,7 +234,7 @@ public final class BuilderPlans {
         MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
         ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(owner);
         if (player != null) {
-            end(player, "Builder's plan put away.");
+            end(player, Tr.c("chat.dynamicvillages.builder.plan_away", "Builder's plan put away."));
         } else {
             ACTIVE.remove(owner);
         }
@@ -224,7 +250,7 @@ public final class BuilderPlans {
     @SubscribeEvent
     public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && ACTIVE.containsKey(player.getUUID())) {
-            end(player, "Builder's plan put away: it only works in the Builder's world.");
+            end(player, Tr.c("chat.dynamicvillages.builder.plan_world", "Builder's plan put away: it only works in the Builder's world."));
         }
     }
 

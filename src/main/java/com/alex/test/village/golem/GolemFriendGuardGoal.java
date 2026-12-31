@@ -33,7 +33,7 @@ final class GolemFriendGuardGoal extends TargetGoal {
         attacker = npc.getLastHurtByMob();
         // Only monsters: a villager's quarrel with a player or an animal is none of its business.
         return attacker instanceof Enemy && attacker.isAlive() && attacker != mob.getTarget()
-                && npc.tickCount - npc.getLastHurtByMobTimestamp() < REMEMBERS && mob.canAttack(attacker);
+                && npc.tickCount - npc.getLastHurtByMobTimestamp() < REMEMBERS && mob.canAttack(attacker) && own.home().mayChase(attacker);
     }
 
     @Override

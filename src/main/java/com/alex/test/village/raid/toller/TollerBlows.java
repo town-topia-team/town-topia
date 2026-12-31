@@ -30,24 +30,20 @@ public final class TollerBlows {
     /** Blocks a tick: 14 a second. */
     static final double BOLT_SPEED = 0.7;
 
-    /** Somebody he could mean: how far off, and whether he struck the last wrong note. */
-    record Mark<T>(T who, double far, boolean struckLast) {}
+    /** Somebody he could mean: how far off, whether he struck the last wrong note, and whether it is a player. */
+    record Mark<T>(T who, double far, boolean struckLast, boolean player) {}
 
-    private Object last;
-    private int running;
+    /** Whom he meant last (null: nobody yet), how many times running, whether that was a defender, and which player last. For a saved world too. */
+    record State(Object last, int running, boolean atDefender, Object lastPlayer) {}
 
-    /** Whom he meant last (null: nobody yet), and how many times running. For a saved world. */
-    Object last() {
-        return last;
+    private State state = new State(null, 0, false, null);
+
+    State state() {
+        return state;
     }
 
-    int running() {
-        return running;
-    }
-
-    void goOn(Object last, int running) {
-        this.last = last;
-        this.running = running;
+    void goOn(State state) {
+        this.state = state;
     }
 
     /** Whether a blow may begin after {@code walked} beats of this walk, {@code since} beats after the last blow or toll. */
@@ -55,18 +51,41 @@ public final class TollerBlows {
         return since >= BEATS_BETWEEN && walked <= TollerPace.WALK_BEATS - BEATS_BEFORE_TOLL;
     }
 
-    /** Whoever struck the bell last, else the nearest; after {@link #RUNNING} blows at one it is somebody else's turn. Null: nobody. */
+    /** Whether his next blow is a player's: the last one went at a defender. */
+    boolean owesPlayer() {
+        return state.atDefender;
+    }
+
+    /**
+     * Whoever struck the bell last, else the nearest; after {@link #RUNNING} blows at one it is somebody else's turn. With a player in
+     * reach never two running at defenders: every second one at least is a player's, and several players share those. Null: nobody.
+     */
     <T> T pick(List<Mark<T>> marks) {
+        return pick(marks, false);
+    }
+
+    /** {@code playerNear}: there is a player in reach, though this move cannot be done to them: then it is not done to a defender either when it is the player's turn. */
+    <T> T pick(List<Mark<T>> marks, boolean playerNear) {
+        List<Mark<T>> all = marks.stream().filter(one -> one.far <= BOLT_FAR).toList();
+        boolean owed = state.atDefender && (playerNear || all.stream().anyMatch(Mark::player));
+        if (owed) all = all.stream().filter(Mark::player).toList();
+        boolean others = state.running >= RUNNING && all.stream().anyMatch(one -> !one.who.equals(state.last));
+        // By turns among the players: whoever had the last of theirs waits, unless they struck the bell.
+        boolean shared = owed && all.stream().anyMatch(one -> !one.who.equals(state.lastPlayer));
         Mark<T> best = null;
-        boolean others = running >= RUNNING && marks.stream().anyMatch(one -> !one.who.equals(last));
-        for (Mark<T> one : marks) {
-            if (one.far > BOLT_FAR || others && one.who.equals(last)) continue;
-            if (best == null || one.struckLast && !best.struckLast || one.struckLast == best.struckLast && one.far < best.far) best = one;
+        for (Mark<T> one : all) {
+            if (others && one.who.equals(state.last)) continue;
+            if (best == null || isBefore(one, best, shared)) best = one;
         }
         if (best == null) return null;
-        running = best.who.equals(last) ? running + 1 : 1;
-        last = best.who;
+        state = new State(best.who, best.who.equals(state.last) ? state.running + 1 : 1, !best.player, best.player ? best.who : state.lastPlayer);
         return best.who;
+    }
+
+    private boolean isBefore(Mark<?> one, Mark<?> best, boolean shared) {
+        if (one.struckLast != best.struckLast) return one.struckLast;
+        boolean waits = shared && one.who.equals(state.lastPlayer), bestWaits = shared && best.who.equals(state.lastPlayer);
+        return waits != bestWaits ? bestWaits : one.far < best.far;
     }
 
     /** Whether the staff meets somebody whose near side is {@code far} blocks off and who stands that way (degrees) from straight ahead. */

@@ -16,10 +16,12 @@ import net.minecraft.world.entity.animal.IronGolem;
 final class VanillaGolemMarks extends RenderLayer<IronGolem, IronGolemModel<IronGolem>> {
 
     private final GolemPartsLayer parts;
+    private final net.minecraft.client.renderer.block.BlockRenderDispatcher blocks;
 
-    VanillaGolemMarks(RenderLayerParent<IronGolem, IronGolemModel<IronGolem>> golems, GolemPartsLayer parts) {
+    VanillaGolemMarks(RenderLayerParent<IronGolem, IronGolemModel<IronGolem>> golems, GolemPartsLayer parts, net.minecraft.client.renderer.block.BlockRenderDispatcher blocks) {
         super(golems);
         this.parts = parts;
+        this.blocks = blocks;
     }
 
     @Override
@@ -31,6 +33,15 @@ final class VanillaGolemMarks extends RenderLayer<IronGolem, IronGolemModel<Iron
         draw(GolemSeamsLayer.of(golem), poseStack, buffers, light, golem);
         if (GolemPlatesLayer.has(golem)) plates(golem, poseStack, buffers.getBuffer(GolemPlatesLayer.TYPE), light, LivingEntityRenderer.getOverlayCoords(golem, 0));
         GolemStatePayload state = GolemStates.of(golem);
+        double[] lies = state == null || state.log().isEmpty() || GolemMotion.of(golem).bears() ? null : GolemMotion.of(golem).load(golem.tickCount + partialTick);
+        if (lies != null) {                             // its arms hang, but the trunk is there: from the ground onto its shoulder and back
+            poseStack.pushPose();
+            getParentModel().root().getChild(GolemParts.On.BODY.part).translateAndRotate(poseStack);
+            poseStack.translate(-GolemParts.On.BODY.x / 16, -GolemParts.On.BODY.y / 16 + 1.5F, -GolemParts.On.BODY.z / 16);
+            poseStack.scale(-1, -1, 1);
+            GolemLogLayer.draw(blocks, GolemStates.log(golem), lies, poseStack, buffers, light);
+            poseStack.popPose();
+        }
         if (!GolemPartsLayer.hasAny(state)) return;
         for (GolemParts.On on : GolemParts.On.values()) {
             poseStack.pushPose();

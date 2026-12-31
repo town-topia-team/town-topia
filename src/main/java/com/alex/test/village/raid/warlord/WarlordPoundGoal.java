@@ -24,8 +24,8 @@ import java.util.Map;
 /**
  * Pounding on a door: when the Warlord, not fighting, stands at the closed door
  * or gate of a building with a villager or a player inside, it pounds on it
- * twice and roars. The door holds (it is never touched), and the Warlord then
- * looks for another way. The same door at most once every 20 seconds.
+ * twice and roars. The door holds (it is never touched).
+ * The same door at most once every 20 seconds.
  */
 public final class WarlordPoundGoal extends Goal {
 
@@ -95,7 +95,6 @@ public final class WarlordPoundGoal extends Goal {
     @Override
     public void stop() {
         door = null;
-        warlord.unstuck().forceDetour();
     }
 
     /** A closed door or gate near its feet, of a building someone is in, not pounded lately. */

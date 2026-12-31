@@ -533,11 +533,7 @@ public final class VisitorSpawnManager {
                 level.random.nextInt(100));
     }
 
-    /**
-     * The purse a merchant brings (MarketMemory.purseFor) and, on one of a new
-     * village's founding visits, welcome prices: everything pays double, up to
-     * the price table's ceiling, so the first stall and tradesman come sooner.
-     */
+    /** The purse a merchant brings (MarketMemory.purseFor). */
     private void fillPurse(ServerLevel level, VisitorEntity visitor) {
         int villagers = village.getVillagerIds().size();
         com.alex.test.entity.merchant.MerchantKind kind = rollKind(level, village);
@@ -548,9 +544,7 @@ public final class VisitorSpawnManager {
         // the Mini brings less, the Large more (project 2 R2); an unlimited purse (-1) stays unlimited
         if (purse > 0) purse = Math.max(1, (int) Math.round(purse * com.alex.test.entity.merchant.MerchantOdds.purseFactor(kind)));
         visitor.setPurse(purse);
-        visitor.setWelcomeVisit(foundingVisitsLeft > 0);
-        DynamicVillages.LOGGER.info("[VillageManager {}] Merchant brings {} emeralds{}.", shortId(), purse,
-                foundingVisitsLeft > 0 ? " and welcome prices" : "");
+        DynamicVillages.LOGGER.info("[VillageManager {}] Merchant brings {} emeralds.", shortId(), purse);
     }
 
     private String shortId() { return village.getVillageId().toString().substring(0, 8); }

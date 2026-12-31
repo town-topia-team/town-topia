@@ -2,13 +2,10 @@ package com.alex.test.entity.visitor;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
-import com.alex.test.village.LegShape;
 import com.alex.test.village.NavGraph;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.visitors.TravelerGraphWalk;
 import com.alex.test.village.visitors.TravelerLifecycleRules;
 import com.alex.test.village.visitors.TravelerThreatResponse;
@@ -29,8 +26,6 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -62,7 +57,6 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     private ResourceKey<Level> spawnDimension;
     private BlockPos gatheringSpot;
     private boolean lifecycleEnded;
-    private boolean loggedReturnPathFailure;
     private final TravelerThreatResponse threatResponse = new TravelerThreatResponse(this);
     private boolean fleeing;
     /**
@@ -78,12 +72,11 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     @Nullable private Object mapWalkFor;
     private static final WalkRules MAP_WALK = new WalkRules(new WalkMind.Habits(20, 8, 8, 3, 1.5, 3, 1, 0, WalkMind.FOR_GOOD, 40), WalkRules.AS_VILLAGERS);
 
-    /** The walk home on the village map; off the map, vanilla navigation walks. */
+    /** The walk home on the village map; off the map its own walk outside does it ({@link #tickWalkHomeOutside}). */
     private static final TravelerGraphWalk HOME_WALK = new TravelerGraphWalk("Return");
     /**
      * Transient: the map walk home gave up, so the traveller waits on the map
-     * until this game time, then the map walk tries again. It used to be given
-     * up for the whole trip, and vanilla walked a nomad into a village pond.
+     * until this game time, then the map walk tries again.
      */
     private long homeWalkRetryAt = -1L;
     /** A villager's failed walk is retried after a wait like this one. */
@@ -94,9 +87,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     private boolean rescueGaveUp;
     /** A swim-out still in the water after this long (30 s) is given up. */
     private static final long WATER_RESCUE_GIVE_UP_TICKS = 600L;
-    /** Vanilla walk home: hops this far toward home, which its path search can plan. */
-    private static final int RETURN_HOP_BLOCKS = 24;
-    /** Vanilla walk home: no block of progress in this long means a sidestep. */
+    /** The walk home outside: no block of progress in this long means a sidestep. */
     private static final long RETURN_NO_PROGRESS_TICKS = 600L;
     private Vec3 returnProgressPos;
     private long returnProgressAt;
@@ -167,21 +158,10 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     protected PathNavigation createNavigation(Level level) {
         // A village asleep since the world was loaded has no map before a player stands on its land: by one of the ground here meanwhile.
         OwnNavigation own = new OwnNavigation(this, level, () -> visited() instanceof VillageManager village && !village.isAwaitingInitialize() ? village : null, walk -> OUTSIDE) {
-            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkOutside; }
             @Override protected boolean helpsItself() { return rescueGaveUp || !isOverTheVillage() || isCrossing() || level().getGameTime() < outsideAgainAt + 5; }
             @Override protected boolean swimsAcross() { return isCrossing(); }
             // Beside every tile of the village: no way for now, never one of Minecraft's.
             @Override protected boolean startsHere(NavGraph graph) { return true; }
-            @Override protected PathFinder createPathFinder(int most) {
-                nodeEvaluator = new TrapdoorPlateAwareEvaluator();
-                nodeEvaluator.setCanPassDoors(true);
-                return new PathFinder(nodeEvaluator, most);
-            }
-            // With the switch off: as every villager's walk by Minecraft's ways.
-            @Override protected void followThePath() {
-                if (WalkFeel.legStart && path != null && LegShape.startSkippable(mob, path)) path.advance();
-                super.followThePath();
-            }
         };
         own.setCanOpenDoors(true);
         own.setCanPassDoors(true);
@@ -208,7 +188,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
      * bridge) it wades straight on for a while, each time a little more to the side. False: no way for now.
      */
     public final boolean walksOutside(Vec3 to, double speed) {
-        if (!WalkFeel.ownWalkOutside || !(getNavigation() instanceof OwnNavigation own)) return getNavigation().moveTo(to.x, to.y, to.z, speed);
+        if (!(getNavigation() instanceof OwnNavigation own)) return false;
         long now = level().getGameTime();
         if (own.isWading()) return true;
         double far = position().distanceTo(to);
@@ -311,9 +291,8 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     }
 
     /**
-     * Travellers swim up in deep water like vanilla mobs. Only the villager
-     * model's swim-out lifted them before, and a walk home on vanilla
-     * navigation (the map walk gave up, or off the map) sank and drowned.
+     * Travellers swim up in deep water like vanilla mobs: the villager model's
+     * swim-out lifts them only on the village map, and one off it would drown.
      */
     @Override
     protected void registerGoals() {
@@ -418,7 +397,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
      * the way it gets a villager out: swim up, head for the nearest exit, climb
      * onto dry ground. A villager's model runs every tick, but a traveller's
      * only ran during a map walk, so one in water while trading, camping, or
-     * walking home on vanilla navigation had no swim-out at all. True while
+     * walking home off the map had no swim-out at all. True while
      * the swim-out has it; everything else waits.
      */
     private boolean tickWaterRescue(ServerLevel level) {
@@ -445,7 +424,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             model.stopMoving();
             nextReturnPathAt = 0L;
             DynamicVillages.LOGGER.info("{} {} got nowhere swimming out at {} in {} s; "
-                    + "walking on vanilla navigation until out of the water.",
+                    + "going on with its own walk until out of the water.",
                     lifecycleName(), getUUID(), blockPosition().toShortString(),
                     WATER_RESCUE_GIVE_UP_TICKS / 20);
             return false;
@@ -488,10 +467,10 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             if (lifecycleEnded) return;
         } else if (correctDimension && waitsForMapWalk(level, now)) {
             // On the map, but its walk home just gave up: stand and wait for the
-            // retry. Vanilla walking here was what pushed travellers into cliffs.
+            // retry. Walking on without a way pushed travellers into cliffs.
             getNavigation().stop();
         } else if (correctDimension && now >= nextReturnPathAt) {
-            tickVanillaWalkHome(level, now, origin);
+            tickWalkHomeOutside(now, origin);
             nextReturnPathAt = now + (isCrossing() ? OUTSIDE_AGAIN_TICKS : TravelerLifecycleRules.REPATH_INTERVAL_TICKS);
         }
     }
@@ -520,7 +499,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     /**
      * True while the map walk home is waiting out its retry and the traveller
      * stands on the map. Off the map, or afloat after a failed swim-out,
-     * vanilla navigation still walks.
+     * the walk outside goes on.
      */
     private boolean waitsForMapWalk(ServerLevel level, long now) {
         if (rescueGaveUp || homeWalkRetryAt < 0 || now >= homeWalkRetryAt) return false;
@@ -595,7 +574,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     /**
      * The walk home on the village map. True while it is in charge this tick;
      * false when the traveller is off the map, or the map walk gave up, and
-     * vanilla navigation should walk instead.
+     * {@link #tickWalkHomeOutside} has it.
      */
     private boolean tickMapWalkHome(ServerLevel level) {
         if (getVillageId() == null) return false;
@@ -626,12 +605,11 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     }
 
     /**
-     * The walk home off the village map. Vanilla only plans about 32 blocks
-     * ahead, so a far-away home is walked in hops it can plan. With no
-     * progress for a while, a sidestep gets the traveller off whatever it is
-     * pressed against.
+     * The walk home off the village map, stretch by stretch by small maps of the
+     * ground there. With no progress for a while, a sidestep gets the traveller off
+     * whatever it is pressed against.
      */
-    private void tickVanillaWalkHome(ServerLevel level, long now, Vec3 origin) {
+    private void tickWalkHomeOutside(long now, Vec3 origin) {
         double speed = TravelerLifecycleRules.RETURN_WALK_SPEED;
         if (returnProgressPos == null || position().distanceToSqr(returnProgressPos) > 1.0D) {
             returnProgressPos = position();
@@ -641,43 +619,13 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             returnProgressAt = now;
             Vec3 side = DefaultRandomPos.getPos(this, 8, 4);
             if (side != null && getNavigation().moveTo(side.x, side.y, side.z, speed)) {
-                VanillaNavCount.note(VanillaNavCount.Site.HOME_SIDESTEP, this);
                 DynamicVillages.LOGGER.info("{} {} made no progress home from {}; sidestepping.",
                         lifecycleName(), getUUID(), blockPosition().toShortString());
                 return;
             }
         }
 
-        Vec3 target = origin;
-        double dx = origin.x - getX();
-        double dz = origin.z - getZ();
-        double flat = Math.sqrt(dx * dx + dz * dz);
-        if (flat > RETURN_HOP_BLOCKS) {
-            double x = getX() + dx / flat * RETURN_HOP_BLOCKS;
-            double z = getZ() + dz / flat * RETURN_HOP_BLOCKS;
-            BlockPos column = BlockPos.containing(x, getY(), z);
-            // Never load a chunk just to find the ground.
-            double y = level.hasChunkAt(column)
-                    ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ())
-                    : getY();
-            target = new Vec3(x, y, z);
-        }
-        if (WalkFeel.ownWalkOutside) {
-            // The shared walk goes from stretch to stretch by itself.
-            walksOutside(origin, speed);
-            return;
-        }
-        VanillaNavCount.note(VanillaNavCount.Site.HOME, this);
-        if (!getNavigation().moveTo(target.x, target.y, target.z, speed)) {
-            // No straight-line push when there is no path: it walked travellers
-            // into cliffs and lakes. It waits for the next try, and the stuck
-            // watch (tickStuckHome) hops it or ends the visit.
-            if (!loggedReturnPathFailure) {
-                loggedReturnPathFailure = true;
-                DynamicVillages.LOGGER.warn("{} {} could not build a return path toward {}; "
-                        + "waiting to try again.", lifecycleName(), getUUID(), origin);
-            }
-        }
+        walksOutside(origin, speed);
     }
 
     public final void finishVisit(ServerLevel level, String reason) {

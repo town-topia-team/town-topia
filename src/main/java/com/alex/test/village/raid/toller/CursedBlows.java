@@ -14,7 +14,7 @@ import net.minecraft.world.entity.player.Player;
 import javax.annotation.Nullable;
 
 /**
- * Blows between the village's defenders and the cursed round the Toller. Nobody runs after anybody: a defender in his ring strikes a
+ * Blows between the village's defenders and the cursed round the Toller. Nobody runs after anybody: a defender at him strikes a
  * cursed one within reach, and a cursed defender strikes back with half its strength. The struck cursed one lies for a while
  * ({@link CurseRules#DOWN_TICKS}); no villager dies of a cursed one's blow.
  */

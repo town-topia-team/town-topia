@@ -11,22 +11,26 @@ import javax.annotation.Nullable;
 /** One thing to fetch and where it goes: to somebody, into the main storage, or (left over) back. On the board {@link GolemErrands} while it lasts. */
 final class Errand {
 
-    enum Kind { TOOL, SUPPLY, HAUL, BACK }
+    enum Kind { TOOL, SUPPLY, MEAL, COLLECT, HAUL, BACK }
 
     final Kind kind;
-    /** Out of this chest; null once it carries it, and for {@link Kind#BACK}. */
+    /** Out of this chest; null once it carries it, and for {@link Kind#BACK} and {@link Kind#COLLECT} (that comes from {@link #who}). */
     @Nullable final StorageBuilding from;
     @Nullable final BlockPos chest;
     final ItemStack what;
     @Nullable final NpcEntity who;
     @Nullable final ProfessionToolRequirement need;
     final long since;
-    /** For {@link Kind#HAUL}: the room it is meant for; looked up anew on the way. */
+    /** For {@link Kind#HAUL} and {@link Kind#COLLECT}: the room it is meant for; looked up anew on the way. */
     @Nullable StorageBuilding to;
     /** Their tool broke: they stand and wait. */
     boolean urgent;
     /** It has the thing out of the chest: from then on it is no longer among what is there. */
     boolean took;
+    /** The player who put the tool or the food into the chest, or null. */
+    @Nullable String giver;
+    /** Ticks it was at it, whatever it was called away for in between. */
+    int worked;
     /** No longer wanted; what it carries goes back. */
     boolean off;
 

@@ -1,5 +1,10 @@
 package com.alex.test.testkit;
 
+import com.alex.test.village.VillageDays;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.golem.AncientFinds;
+import com.alex.test.village.golem.GolemBook;
 import com.alex.test.village.golem.GolemHelper;
 import com.alex.test.village.golem.GolemMove;
 import com.alex.test.village.golem.GolemWaker;
@@ -17,6 +22,8 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.IronGolem;
@@ -41,6 +48,8 @@ import java.util.function.Predicate;
  *   /vtest golem info                its village, friend, flower and where it is
  *   /vtest golem snow THROW_OVER     the nearest village snow golem plays that move
  *   /vtest golem freeze              ice round the nearest monster
+ *   /vtest golem piece               the next block a Delver of this village digs, 4 deep or more, holds a piece of the old golem
+ *   /vtest golem pieces              all its pieces are there, the Sculptor can begin
  * </pre>
  */
 final class GolemTestCommands {
@@ -64,6 +73,7 @@ final class GolemTestCommands {
                 .then(Commands.literal("stop").executes(ctx -> with(ctx, "stops", VillageGolem::stop)))
                 .then(Commands.literal("flower").executes(ctx -> with(ctx, "gives a flower", golem -> golem.wish(VillageGolem.Wish.FLOWER))))
                 .then(Commands.literal("visit").executes(ctx -> with(ctx, "goes indoors", golem -> golem.wish(VillageGolem.Wish.VISIT))))
+                .then(Commands.literal("logs").executes(ctx -> with(ctx, "goes along with a Lumberjack", golem -> golem.wish(VillageGolem.Wish.LOGS))))
                 .then(Commands.literal("waker").then(Commands.argument("who", StringArgumentType.word())
                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(Arrays.stream(GolemWaker.values()).map(Enum::name), builder))
                         .executes(ctx -> {
@@ -82,9 +92,28 @@ final class GolemTestCommands {
                 .then(Commands.literal("copper").then(Commands.argument("move", StringArgumentType.word())
                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(Arrays.stream(CopperMove.values()).map(Enum::name), builder))
                         .executes(ctx -> copper(ctx, StringArgumentType.getString(ctx, "move")))))
+                .then(Commands.literal("day").executes(ctx -> day(ctx, com.alex.test.village.golem.day.GolemCalendar.Game.TUG, null))
+                        .then(Commands.literal("golem").executes(ctx -> day(ctx, com.alex.test.village.golem.day.GolemCalendar.Game.TUG, false)))
+                        .then(Commands.literal("villagers").executes(ctx -> day(ctx, com.alex.test.village.golem.day.GolemCalendar.Game.TUG, true)))
+                        .then(Commands.literal("snow").executes(ctx -> day(ctx, com.alex.test.village.golem.day.GolemCalendar.Game.SNOW, null))))
                 .then(Commands.literal("green").executes(GolemTestCommands::green))
                 .then(Commands.literal("freeze").executes(GolemTestCommands::freeze))
+                .then(Commands.literal("piece").executes(ctx -> pieces(ctx, false)))
+                .then(Commands.literal("pieces").executes(ctx -> pieces(ctx, true)))
                 .then(Commands.literal("info").executes(ctx -> with(ctx, "", golem -> { })));
+    }
+
+    /** A golem day begins now, in the village the command is given in; who wins may be said beforehand. */
+    private static int day(CommandContext<CommandSourceStack> ctx, com.alex.test.village.golem.day.GolemCalendar.Game game, @javax.annotation.Nullable Boolean villagersWin) {
+        net.minecraft.server.level.ServerLevel level = ctx.getSource().getLevel();
+        com.alex.test.village.VillageManager village = com.alex.test.village.VillageManagerRegistry.get(level.getServer()).findVillageAt(level, net.minecraft.core.BlockPos.containing(ctx.getSource().getPosition()));
+        String trouble = village == null ? "no village here" : com.alex.test.village.golem.day.GolemDay.startNow(level, village, game, villagersWin);
+        if (trouble != null) {
+            ctx.getSource().sendFailure(Component.literal("[vtest] no golem game: " + trouble));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("[vtest] golem game begun"), true);
+        return 1;
     }
 
     /** The nearest village snow golem plays one of its moves. */
@@ -122,6 +151,21 @@ final class GolemTestCommands {
     }
 
     /** Ice round the nearest monster, as from a Mage's snow golem. */
+    private static int pieces(CommandContext<CommandSourceStack> ctx, boolean all) {
+        ServerLevel level = ctx.getSource().getLevel();
+        VillageManager village = VillageManagerRegistry.get(level.getServer()).findVillageAt(level, BlockPos.containing(ctx.getSource().getPosition()));
+        if (village == null) {
+            ctx.getSource().sendFailure(Component.literal("[vtest] no village here"));
+            return 0;
+        }
+        GolemBook book = GolemBook.get(level.getServer());
+        if (all) while (book.digDeep(village.getVillageId(), 0, 0, "Tester", VillageDays.dayIndex(level.getDayTime())) != null) { }
+        else book.dugDeepAway(village.getVillageId(), AncientFinds.SURE_AT);
+        int have = AncientFinds.count(book.ancientPieces(village.getVillageId()));
+        ctx.getSource().sendSuccess(() -> Component.literal("[vtest] old golem: " + have + " of 5 pieces" + (all ? "" : ", the next deep block holds one")), false);
+        return 1;
+    }
+
     private static int freeze(CommandContext<CommandSourceStack> ctx) {
         Mob nearest = nearest(ctx, Mob.class, one -> one instanceof Enemy);
         boolean did = nearest != null && Frost.freeze(ctx.getSource().getLevel(), nearest, SculptorBalance.FREEZE_TICKS_MAGE, true);

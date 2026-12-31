@@ -50,7 +50,7 @@ public final class SculptorBalance {
     /** Upgrades: the Sculptor's level for a golem's first and second one and for the Colossus. */
     public static final int LEVEL_UPGRADE = 20, LEVEL_SECOND_UPGRADE = 60, LEVEL_COLOSSUS = 90;
     /** The alarm bell: how far such a golem sees, how far raiders are shown to players, for how long, and how often it rings. */
-    public static final int BELL_SEES = 24, BELL_SHOWS = 48, BELL_SHOWS_TICKS = 60, BELL_EVERY = 600;
+    public static final int BELL_SEES = 24, BELL_SHOWS = 48, BELL_SHOWS_TICKS = 60, BELL_EVERY = 620;
     /** The tower shield. Share of the pace it costs; how near an archer makes it plant the shield; how long it stands; who is safe behind it. */
     public static final double SHIELD_PACE = -0.05, SHIELD_FROM = 20, SHIELD_COVERS = 3.5;
     public static final int SHIELD_STANDS = 45, SHIELD_AGAIN = 100;
@@ -66,6 +66,14 @@ public final class SculptorBalance {
     public static final int LEVEL_THIRD_GOLEM = 25, LEVEL_MENDS_IN_RAIDS = 50, LEVEL_FOURTH_GOLEM = 75, LEVEL_CHEAP_REBUILD = 100;
 
     private SculptorBalance() {}
+
+    /**
+     * What a golem's speed has to change by for it to cover {@code pace} more ground (-0.10 = a tenth less). A mob's pace goes with the square
+     * of its speed: a fifth more speed would make it 44 % faster.
+     */
+    public static double speedFor(double pace) {
+        return Math.sqrt(1 + pace) - 1;
+    }
 
     /** How many golems of each kind a village's best Sculptor can look after. Golems above it stay, no new one is made. */
     public static int golemLimit(int level) {

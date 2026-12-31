@@ -105,7 +105,7 @@ public final class MarketPrices {
     /**
      * The most a good whose base is {@code basePrice} may pay for a stack:
      * {@link #maxPrice()}, or its own base when that is higher, so a diamond
-     * stack never rises above 24 and welcome prices do not double it.
+     * stack never rises above 24.
      */
     public static int ceiling(int basePrice) {
         return Math.max(maxPrice(), basePrice);

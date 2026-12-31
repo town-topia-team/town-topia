@@ -10,7 +10,7 @@ import com.alex.test.ui.screen.mayor.MayorStatsScreen;
 import com.alex.test.ui.screen.MerchantScreen;
 import com.alex.test.ui.screen.LumberjackSettingsScreen;
 import com.alex.test.ui.screen.VillagerScreen;
-import com.alex.test.ui.screen.StorageRoomScreen;
+import com.alex.test.ui.screen.StoreroomScreen;
 import com.alex.test.client.StorageChestButton;
 import com.alex.test.client.StorageTokenHint;
 import com.alex.test.client.ChairSeatRenderer;
@@ -50,9 +50,12 @@ public class DynamicVillagesClient {
         NeoForge.EVENT_BUS.register(BuildingLocateHighlight.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.golem.GolemStatueLines.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.golem.SnowTrailView.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.client.golem.TugRopeView.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.client.golem.SnowTargetView.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.golem.FrozenView.class);
         NeoForge.EVENT_BUS.register(StorageChestButton.class);
         NeoForge.EVENT_BUS.register(StorageTokenHint.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.client.HelpUpHint.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.MerchantRugPrices.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.MerchantAuctionBoard.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.SellBoxNote.class);
@@ -122,8 +125,8 @@ public class DynamicVillagesClient {
         event.register(
                 DynamicVillages.GENERIC_SETTINGS_MENU.get(),
                 GenericSettingsScreen::windowFor);
-        event.register(DynamicVillages.STORAGE_ROOM_MENU.get(), StorageRoomScreen::new);
-        event.register(DynamicVillages.HOUSE_ROOM_MENU.get(), com.alex.test.ui.screen.HouseRoomScreen::new);
+        event.register(DynamicVillages.STORAGE_ROOM_MENU.get(), StoreroomScreen::new);
+        event.register(DynamicVillages.HOUSE_ROOM_MENU.get(), com.alex.test.ui.screen.BedRoomScreen::new);
         event.register(DynamicVillages.MINE_ROOM_MENU.get(), com.alex.test.ui.screen.MineRoomScreen::new);
         event.register(DynamicVillages.DIG_SITE_ROOM_MENU.get(), com.alex.test.ui.screen.DigSiteRoomScreen::new);
         event.register(DynamicVillages.TAVERN_ROOM_MENU.get(), com.alex.test.ui.screen.TavernRoomScreen::new);
@@ -132,6 +135,10 @@ public class DynamicVillagesClient {
         event.register(DynamicVillages.SCHOOL_ROOM_MENU.get(), com.alex.test.ui.screen.SchoolRoomScreen::new);
         event.register(DynamicVillages.LIBRARY_ROOM_MENU.get(), com.alex.test.ui.screen.LibraryRoomScreen::new);
         event.register(DynamicVillages.STALL_ROOM_MENU.get(), com.alex.test.ui.screen.StallRoomScreen::new);
+        event.register(DynamicVillages.ARCHERY_RANGE_MENU.get(), com.alex.test.ui.screen.ArcheryRangeScreen::new);
+        event.register(DynamicVillages.TOWN_HALL_MENU.get(), com.alex.test.ui.screen.TownHallScreen::new);
+        event.register(DynamicVillages.WATCHTOWER_MENU.get(), com.alex.test.ui.screen.WatchtowerScreen::new);
+        event.register(DynamicVillages.GOLEM_WORKSHOP_MENU.get(), com.alex.test.ui.screen.GolemWorkshopScreen::new);
         event.register(DynamicVillages.INFIRMARY_ROOM_MENU.get(), com.alex.test.ui.screen.InfirmaryRoomScreen::new);
         if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON) {
             event.register(DynamicVillages.VILLAGE_MAP_MENU.get(), com.alex.test.ui.screen.VillageMapScreen::new);

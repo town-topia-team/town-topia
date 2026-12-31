@@ -37,18 +37,18 @@ import java.util.Set;
 import java.util.UUID;
 
 /** Server-backed schematic of one registered storage room. No inventory slots are transferred. */
-public final class StorageRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class StorageRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
     /**
      * One selectable container. {@code framed}: items in item frames on it, which decide over
      * everything else; {@code chosen}: items picked in this screen, which decide over the
      * categories; {@code filters}: the categories, never empty; {@code keptOut}: categories it
-     * never takes; {@code discard}: a Discard Bin block (storage plan 12-21 round 7), which is no storage
+     * never takes; {@code used}: slots with something in them; {@code discard}: a Discard Bin block (storage plan 12-21 round 7), which is no storage
      * at all, so its categories, picked items and lock mean nothing.
      */
     public record ContainerMarker(BlockPos pos, @Nullable BlockPos partner, boolean barrel,
                                   Set<StorageBuilding.DepositFilter> filters, Set<StorageBuilding.DepositFilter> keptOut,
-                                  int items, int slots, List<Item> framed, List<Item> chosen, boolean locked,
-                                  boolean discard) {
+                                  int items, int used, int slots, List<Item> framed, List<Item> chosen,
+                                  boolean locked, boolean discard) {
         public ContainerMarker {
             filters = java.util.Collections.unmodifiableSet(StorageBuilding.DepositFilter.normalized(filters));
             keptOut = java.util.Collections.unmodifiableSet(StorageBuilding.DepositFilter.normalizedKeptOut(filters, keptOut));
@@ -56,10 +56,15 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
 
         ContainerMarker with(Set<StorageBuilding.DepositFilter> filters, Set<StorageBuilding.DepositFilter> keptOut,
                              List<Item> chosen, boolean locked) {
-            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, slots, framed, chosen, locked,
+            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, used, slots, framed, chosen, locked,
                     discard);
         }
 
+        /** The same container at the same place: nothing in the 3D room changes. */
+        boolean sameBlock(ContainerMarker other) {
+            return pos.equals(other.pos) && java.util.Objects.equals(partner, other.partner) && barrel == other.barrel
+                    && discard == other.discard;
+        }
     }
 
     /** A dish the stock limit can keep ingredients for, straight from the cook's recipes. */
@@ -123,40 +128,14 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
             if (!seen.add(primary) || StorageContainers.inventory(level, primary) == null) continue;
             BlockPos partner = StorageBuilding.pairedChestPos(level, primary);
             if (partner != null && !storage.getFunctionalBlocks().contains(partner)) partner = null;
-            // A Sophisticated double chest shows the whole chest from either half: count it once.
-            int items = 0;
-            int slots = 0;
-            for (StorageInventory container : StorageBuilding.inventories(level,
-                    partner == null ? List.of(primary) : List.of(primary, partner))) {
-                slots += container.size();
-                for (int slot = 0; slot < container.size(); slot++) {
-                    items += container.peek(slot).getCount();
-                }
-            }
-            containers.add(new ContainerMarker(primary, partner,
-                    StorageContainers.isBarrel(level.getBlockState(primary)),
-                    storage.depositFilters(level, primary), storage.depositKeptOut(level, primary), items, slots,
-                    List.copyOf(storage.frameFilter(level, primary)),
-                    storage.chosenItems(level, primary),
-                    storage.isLocked(level, primary), false));
+            containers.add(markerAt(level, storage, primary, partner));
         }
         // Discard bins after the storage containers, so the storage ones keep their numbers.
         // Since round 7 a bin is the Discard Bin block: one block, read through binInventories.
         for (BlockPos pos : storage.getDiscardBlocks()) {
             if (!level.isLoaded(pos) || !seen.add(pos)) continue;
-            List<StorageInventory> bin = StorageBuilding.binInventories(level, List.of(pos));
-            if (bin.isEmpty()) continue;
-            int items = 0;
-            int slots = 0;
-            for (StorageInventory container : bin) {
-                slots += container.size();
-                for (int slot = 0; slot < container.size(); slot++) {
-                    items += container.peek(slot).getCount();
-                }
-            }
-            containers.add(new ContainerMarker(pos, null, true,
-                    java.util.EnumSet.of(StorageBuilding.DepositFilter.NONE), java.util.EnumSet.noneOf(StorageBuilding.DepositFilter.class),
-                    items, slots, List.of(), List.of(), false, true));
+            ContainerMarker bin = binAt(level, pos);
+            if (bin != null) containers.add(bin);
         }
         this.initialSelection = selected == null ? null : storage.isDiscardBin(selected)
                 ? selected : storage.primaryContainerPos(level, selected);
@@ -192,6 +171,135 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
                 com.alex.test.village.claims.ClaimLock.Act.MANAGE);
     }
 
+    /** Server: one storage container as it is now. */
+    private static ContainerMarker markerAt(ServerLevel level, StorageBuilding storage, BlockPos primary, @Nullable BlockPos partner) {
+        // A Sophisticated double chest shows the whole chest from either half: count it once.
+        int[] count = count(StorageBuilding.inventories(level, partner == null ? List.of(primary) : List.of(primary, partner)), null);
+        return new ContainerMarker(primary, partner, StorageContainers.isBarrel(level.getBlockState(primary)),
+                storage.depositFilters(level, primary), storage.depositKeptOut(level, primary), count[0], count[1], count[2],
+                List.copyOf(storage.frameFilter(level, primary)), storage.chosenItems(level, primary),
+                storage.isLocked(level, primary), false);
+    }
+
+    /** Server: one Discard Bin as it is now; null when there is none at {@code pos} any more. */
+    @Nullable private static ContainerMarker binAt(ServerLevel level, BlockPos pos) {
+        List<StorageInventory> bin = StorageBuilding.binInventories(level, List.of(pos));
+        if (bin.isEmpty()) return null;
+        int[] count = count(bin, null);
+        return new ContainerMarker(pos, null, true,
+                java.util.EnumSet.of(StorageBuilding.DepositFilter.NONE), java.util.EnumSet.noneOf(StorageBuilding.DepositFilter.class),
+                count[0], count[1], count[2], List.of(), List.of(), false, true);
+    }
+
+    /** Items, slots in use, all slots, and how many of {@code of}. */
+    private static int[] count(List<StorageInventory> inventories, @Nullable Item of) {
+        int[] count = new int[4];
+        for (StorageInventory container : inventories) {
+            count[2] += container.size();
+            for (int slot = 0; slot < container.size(); slot++) {
+                ItemStack stack = container.peek(slot);
+                if (stack.isEmpty()) continue;
+                count[0] += stack.getCount();
+                count[1]++;
+                if (stack.getItem() == of) count[3] += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    // =========================================================================
+    // The containers while the window is open
+    // =========================================================================
+
+    /**
+     * One container of a fresh look: {@code marker} is null when its chunk is not loaded, and the window then keeps
+     * what it shows. {@code holds}: how many of the asked item lie in it.
+     */
+    public record ChestLook(BlockPos pos, @Nullable ContainerMarker marker, int holds) {}
+
+    /** Server: every container of the room as it is now, in the order of the opening list. Loads no chunk. */
+    public static List<ChestLook> look(ServerLevel level, StorageBuilding storage, @Nullable Item item) {
+        List<ChestLook> looks = new ArrayList<>();
+        Set<BlockPos> seen = new HashSet<>();
+        for (BlockPos pos : storage.getFunctionalBlocks()) {
+            // The other half of a double chest can stand in the next chunk.
+            if (!level.hasChunksAt(pos.offset(-1, 0, -1), pos.offset(1, 0, 1))) {
+                if (seen.add(pos)) looks.add(new ChestLook(pos, null, 0));
+                continue;
+            }
+            BlockPos primary = storage.primaryContainerPos(level, pos);
+            if (!seen.add(primary) || StorageContainers.inventory(level, primary) == null) continue;
+            BlockPos partner = StorageBuilding.pairedChestPos(level, primary);
+            if (partner != null && !storage.getFunctionalBlocks().contains(partner)) partner = null;
+            int holds = item == null ? 0 : count(StorageBuilding.inventories(level,
+                    partner == null ? List.of(primary) : List.of(primary, partner)), item)[3];
+            looks.add(new ChestLook(primary, markerAt(level, storage, primary, partner), holds));
+        }
+        for (BlockPos pos : storage.getDiscardBlocks()) {
+            if (!seen.add(pos)) continue;
+            if (!level.isLoaded(pos)) {
+                looks.add(new ChestLook(pos, null, 0));
+                continue;
+            }
+            ContainerMarker bin = binAt(level, pos);
+            if (bin != null) looks.add(new ChestLook(pos, bin, item == null ? 0 : count(StorageBuilding.binInventories(level, List.of(pos)), item)[3]));
+        }
+        return looks;
+    }
+
+    private static final int CHEST_LOOK_GAP = 5;
+    private long nextChestLook;
+
+    /** Server: whether this window may look again now. A dropped ask is simply asked again. */
+    public boolean mayLookAgain(ServerLevel level) {
+        long now = level.getGameTime();
+        if (now < nextChestLook) return false;
+        nextChestLook = now + CHEST_LOOK_GAP;
+        return true;
+    }
+
+    /** Client: number of the last ask, and of the first ask whose answer knows the last change made here. */
+    private int asked, firstGoodAnswer;
+    private int version;
+    @Nullable private Item heldItem;
+    private Map<BlockPos, Integer> holders = Map.of();
+
+    /** Client: the number the next ask goes out with. */
+    public int nextAsk() { return ++asked; }
+
+    /** Client: the chests that hold {@code item}, with how many; null while the server has not answered for it. */
+    @Nullable public Map<BlockPos, Integer> holders(Item item) {
+        return heldItem == item ? holders : null;
+    }
+
+    /** Client: a fresh look at the containers. An answer from before the last change made here is left aside. */
+    public void applyLook(int ask, @Nullable Item item, List<ChestLook> looks) {
+        if (ask < firstGoodAnswer) return;
+        Map<BlockPos, ContainerMarker> before = new java.util.HashMap<>();
+        for (ContainerMarker marker : containers) {
+            before.put(marker.pos(), marker);
+            if (marker.partner() != null) before.putIfAbsent(marker.partner(), marker);
+        }
+        List<ContainerMarker> next = new ArrayList<>();
+        Set<BlockPos> added = new HashSet<>();
+        Map<BlockPos, Integer> holding = new LinkedHashMap<>();
+        for (ChestLook look : looks) {
+            ContainerMarker marker = look.marker() != null ? look.marker() : before.get(look.pos());
+            if (marker == null || !added.add(marker.pos())) continue;
+            next.add(marker);
+            if (look.holds() > 0) holding.put(marker.pos(), look.holds());
+        }
+        boolean same = next.size() == containers.size();
+        for (int i = 0; same && i < next.size(); i++) same = next.get(i).sameBlock(containers.get(i));
+        containers.clear();
+        containers.addAll(next);
+        heldItem = item;
+        holders = holding;
+        if (!same) version++;
+    }
+
+    @Override public int version() { return version; }
+
     public StorageRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
         super(DynamicVillages.STORAGE_ROOM_MENU.get(), id);
         this.storage = null;
@@ -199,22 +307,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         this.frameId = buffer.readUUID();
         this.doorPos = buffer.readBlockPos();
         this.floor = buffer.readList(buf -> buf.readBlockPos());
-        this.containers = new ArrayList<>(buffer.readList(buf -> {
-            BlockPos pos = buf.readBlockPos();
-            BlockPos partner = buf.readBoolean() ? buf.readBlockPos() : null;
-            boolean barrel = buf.readBoolean();
-            int packed = buf.readVarInt();
-            Set<StorageBuilding.DepositFilter> filters = StorageBuilding.DepositFilter.takenOf(packed);
-            Set<StorageBuilding.DepositFilter> keptOut = StorageBuilding.DepositFilter.keptOutOf(packed);
-            int items = buf.readVarInt();
-            int slots = buf.readVarInt();
-            List<Item> framed = readItems(buf);
-            List<Item> chosen = readItems(buf);
-            boolean locked = buf.readBoolean();
-            boolean discard = buf.readBoolean();
-            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, slots, framed, chosen, locked,
-                    discard);
-        }));
+        this.containers = new ArrayList<>(buffer.readList(StorageRoomMenu::readMarker));
         this.table = buffer.readBoolean() ? buffer.readBlockPos() : null;
         this.furnace = buffer.readBoolean() ? buffer.readBlockPos() : null;
         this.initialSelection = buffer.readBoolean() ? buffer.readBlockPos() : null;
@@ -236,19 +329,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(doorPos);
         buffer.writeCollection(floor, (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(containers, (buf, marker) -> {
-            buf.writeBlockPos(marker.pos());
-            buf.writeBoolean(marker.partner() != null);
-            if (marker.partner() != null) buf.writeBlockPos(marker.partner());
-            buf.writeBoolean(marker.barrel());
-            buf.writeVarInt(StorageBuilding.DepositFilter.packed(marker.filters(), marker.keptOut()));
-            buf.writeVarInt(marker.items());
-            buf.writeVarInt(marker.slots());
-            writeItems(buf, marker.framed());
-            writeItems(buf, marker.chosen());
-            buf.writeBoolean(marker.locked());
-            buf.writeBoolean(marker.discard());
-        });
+        buffer.writeCollection(containers, StorageRoomMenu::writeMarker);
         buffer.writeBoolean(table != null);
         if (table != null) buffer.writeBlockPos(table);
         buffer.writeBoolean(furnace != null);
@@ -270,6 +351,39 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         rights.write(buffer);
     }
 
+    public static ContainerMarker readMarker(FriendlyByteBuf buf) {
+        BlockPos pos = buf.readBlockPos();
+        BlockPos partner = buf.readBoolean() ? buf.readBlockPos() : null;
+        boolean barrel = buf.readBoolean();
+        int packed = buf.readVarInt();
+        Set<StorageBuilding.DepositFilter> filters = StorageBuilding.DepositFilter.takenOf(packed);
+        Set<StorageBuilding.DepositFilter> keptOut = StorageBuilding.DepositFilter.keptOutOf(packed);
+        int items = buf.readVarInt();
+        int used = buf.readVarInt();
+        int slots = buf.readVarInt();
+        List<Item> framed = readItems(buf);
+        List<Item> chosen = readItems(buf);
+        boolean locked = buf.readBoolean();
+        boolean discard = buf.readBoolean();
+        return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, used, slots, framed, chosen, locked,
+                discard);
+    }
+
+    public static void writeMarker(FriendlyByteBuf buf, ContainerMarker marker) {
+        buf.writeBlockPos(marker.pos());
+        buf.writeBoolean(marker.partner() != null);
+        if (marker.partner() != null) buf.writeBlockPos(marker.partner());
+        buf.writeBoolean(marker.barrel());
+        buf.writeVarInt(StorageBuilding.DepositFilter.packed(marker.filters(), marker.keptOut()));
+        buf.writeVarInt(marker.items());
+        buf.writeVarInt(marker.used());
+        buf.writeVarInt(marker.slots());
+        writeItems(buf, marker.framed());
+        writeItems(buf, marker.chosen());
+        buf.writeBoolean(marker.locked());
+        buf.writeBoolean(marker.discard());
+    }
+
     private static List<Item> readItems(FriendlyByteBuf buf) {
         return buf.readList(StorageRoomMenu::readItem);
     }
@@ -286,8 +400,8 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         buf.writeResourceLocation(BuiltInRegistries.ITEM.getKey(item));
     }
 
-    public UUID frameId() { return frameId; }
-    public BlockPos doorPos() { return doorPos; }
+    @Override public UUID frameId() { return frameId; }
+    @Override public BlockPos doorPos() { return doorPos; }
     public List<BlockPos> floor() { return floor; }
     public List<ContainerMarker> containers() { return List.copyOf(containers); }
     @Nullable public BlockPos table() { return table; }
@@ -400,6 +514,8 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     private void update(BlockPos pos, java.util.function.UnaryOperator<ContainerMarker> change) {
+        // An answer already on its way does not know this change yet.
+        firstGoodAnswer = asked + 1;
         for (int i = 0; i < containers.size(); i++) {
             if (containers.get(i).pos().equals(pos)) {
                 containers.set(i, change.apply(containers.get(i)));
@@ -409,7 +525,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     /** The Mayor to go back to, or -1 when the room itself opened this screen. */
-    public int mayorId() { return mayorId; }
+    @Override public int mayorId() { return mayorId; }
     /** Village claims round 7b: false = filters, chosen items and locks look only (the owner's name is in it). */
     public com.alex.test.village.claims.RoomRights rights() { return rights; }
 

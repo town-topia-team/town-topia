@@ -87,19 +87,20 @@ final class PlanHud {
     /** A key's short name for a cap: "R", "PgUp", "Shift", an arrow. */
     static String cap(KeyMapping mapping) {
         String name = mapping.getTranslatedKeyMessage().getString();
-        return switch (name) {
-            case "Page Up" -> "PgUp";
-            case "Page Down" -> "PgDn";
-            case "Left Shift" -> "Shift";
-            case "Right Shift" -> "R Shift";
-            case "Left Control" -> "Ctrl";
-            case "Left Alt" -> "Alt";
-            case "Up Arrow", "Up" -> "↑";
-            case "Down Arrow", "Down" -> "↓";
-            case "Left Arrow", "Left" -> "←";
-            case "Right Arrow", "Right" -> "→";
-            case "Right Button" -> RIGHT;
-            case "Left Button" -> LEFT;
+        // By the key itself, not its name: that one is in the player's language.
+        return switch (mapping.getKey().getName()) {
+            case "key.keyboard.page.up" -> "PgUp";
+            case "key.keyboard.page.down" -> "PgDn";
+            case "key.keyboard.left.shift" -> "Shift";
+            case "key.keyboard.right.shift" -> "R Shift";
+            case "key.keyboard.left.control" -> "Ctrl";
+            case "key.keyboard.left.alt" -> "Alt";
+            case "key.keyboard.up" -> "↑";
+            case "key.keyboard.down" -> "↓";
+            case "key.keyboard.left" -> "←";
+            case "key.keyboard.right" -> "→";
+            case "key.mouse.right" -> RIGHT;
+            case "key.mouse.left" -> LEFT;
             default -> name;
         };
     }

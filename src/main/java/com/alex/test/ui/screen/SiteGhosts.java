@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.ClientConfig;
 import com.alex.test.client.ConstructionSiteOutline;
 import com.alex.test.client.IrisShadowPass;
@@ -23,9 +24,11 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -56,6 +59,8 @@ public final class SiteGhosts {
     };
     /** Per file: how often it was asked for, and the tick from which it may be asked for again. */
     private static final Map<String, int[]> ASKED = new HashMap<>();
+    /** Files the server doesn't have any more, as it said itself. */
+    private static final Set<String> GONE = new HashSet<>();
     private static int now, nextFile;
 
     /** A file on its way here. */
@@ -128,11 +133,28 @@ public final class SiteGhosts {
         SHOWN.clear();
     }
 
+    /** An ordered building's file, if it came already ("Build again" on the desk). */
+    @Nullable
+    static byte[] bytes(String hash) {
+        return FILES.get(hash);
+    }
+
+    /** The server said it doesn't have that file. {@link #askingFor} forgets it. */
+    static boolean gone(String hash) {
+        return GONE.contains(hash);
+    }
+
+    /** It is asked for once more: what was said about it before doesn't count. */
+    static void askingFor(String hash) {
+        GONE.remove(hash);
+    }
+
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         closeAll();
         FILES.clear();
         ASKED.clear();
+        GONE.clear();
         incoming = null;
         nextFile = 0;
     }
@@ -168,6 +190,7 @@ public final class SiteGhosts {
     }
 
     public static void file(BuildOrderPayloads.GhostFile piece) {
+        if (piece.size() == 0) GONE.add(piece.hash());
         if (piece.size() <= 0 || piece.size() > BlueprintLimits.MAX_FILE_BYTES) return;
         if (piece.from() == 0) incoming = new Incoming(piece.hash(), piece.size());
         Incoming in = incoming;
@@ -181,6 +204,7 @@ public final class SiteGhosts {
         if (in.received == in.bytes.length) {
             incoming = null;
             FILES.put(in.hash, in.bytes);
+            GONE.remove(in.hash);
             return;
         }
         // Slow, but coming: nothing else is asked for meanwhile, nor this one again.
@@ -224,8 +248,8 @@ public final class SiteGhosts {
 
     private static int report(CommandSourceStack source) {
         boolean on = ClientConfig.showBuildGhosts();
-        source.sendSuccess(() -> Component.literal(on ? "Ghosts of ordered buildings are on."
-                : "Ghosts of ordered buildings are off. /buildghosts on shows them again."), false);
+        source.sendSuccess(() -> on ? Tr.c("screen.dynamicvillages.builder_desk.ghosts_command_on", "Ghosts of ordered buildings are on.")
+                : Tr.c("screen.dynamicvillages.builder_desk.ghosts_command_off", "Ghosts of ordered buildings are off. /buildghosts on shows them again."), false);
         if (on) for (SiteGhost ghost : SHOWN) source.sendSuccess(() -> Component.literal(ghost.report()), false);
         return 1;
     }

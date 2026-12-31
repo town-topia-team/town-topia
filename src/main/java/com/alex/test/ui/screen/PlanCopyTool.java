@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.village.villagers.builder.project.BuildingNames;
+import com.alex.test.Tr;
 import com.alex.test.network.BuilderDeskPayloads;
 import com.alex.test.network.BuilderPlanPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
@@ -38,10 +40,10 @@ import java.util.concurrent.CompletableFuture;
  * that side; sneak + right click names and saves it ({@link BuilderPlanSaveScreen}).
  */
 final class PlanCopyTool {
-    /** Ticks between two copy requests, a little over the server's own wait. */
-    private static final int SEND_GAP = 4;
+    /** Milliseconds between two copy requests, and after an answer: more than the server's own wait. */
+    static final int SEND_GAP = 200, ANSWER_GAP = 150;
     private static final int LINE = 0xFF7FE08A, SIDE = 0x506BAF72;
-    private static final String[] SIDE_NAMES = {"west", "east", "bottom", "top", "north", "south"};
+
 
     /** The Builder it is for, by the id he keeps when he is loaded again. */
     final UUID villagerUuid;
@@ -51,7 +53,8 @@ final class PlanCopyTool {
     /** Box copy: the first corner clicked, waiting for the second. */
     @Nullable private BlockPos corner;
     private final int[] grow = new int[BuildingCopier.SIDES];
-    private int requestCounter, pendingRequest = -1, sendWait;
+    private int requestCounter, pendingRequest = -1;
+    private long notBefore;
     private boolean resend;
     @Nullable private BuilderDeskPayloads.CopyResult header;
     @Nullable private byte[] bytes;
@@ -77,7 +80,8 @@ final class PlanCopyTool {
     }
 
     @Nullable String label() {
-        return header == null ? null : "Building".equals(header.label()) ? "Copied building" : header.label();
+        return header == null ? null : "Building".equals(header.label()) ? Tr.s("screen.dynamicvillages.builder_desk.copied_building", "Copied building")
+                : BuildingNames.of(header.label()).getString();
     }
 
     boolean canSave() {
@@ -118,7 +122,7 @@ final class PlanCopyTool {
         header = null;
         bytes = null;
         dropShape();
-        message = boxEnd != null ? "Copying the box..." : "Finding the building...";
+        message = boxEnd != null ? Tr.s("screen.dynamicvillages.builder_desk.copying_box", "Copying the box...") : Tr.s("screen.dynamicvillages.builder_desk.finding", "Finding the building...");
         messageBad = false;
         pendingRequest = -1;
         resend = false;
@@ -129,7 +133,7 @@ final class PlanCopyTool {
     void resize(int direction) {
         if (header == null) return;
         if (lookSide < 0) {
-            message = "Look at a side of the box first.";
+            message = Tr.s("screen.dynamicvillages.builder_desk.look_side", "Look at a side of the box first.");
             messageBad = true;
             return;
         }
@@ -151,12 +155,13 @@ final class PlanCopyTool {
 
     private void request() {
         if (pick == null) return;
-        if (pendingRequest >= 0 || sendWait > 0) {
+        long now = Util.getMillis();
+        if (pendingRequest >= 0 || now < notBefore) {
             resend = true;
             return;
         }
         pendingRequest = ++requestCounter;
-        sendWait = SEND_GAP;
+        notBefore = now + SEND_GAP;
         PacketDistributor.sendToServer(new BuilderPlanPayloads.PlanCopyScan(pendingRequest, pick, grow.clone(), boxEnd));
     }
 
@@ -175,13 +180,14 @@ final class PlanCopyTool {
     // =========================================================================
 
     void tick(Minecraft minecraft) {
-        if (sendWait > 0) sendWait--;
+        long now = Util.getMillis();
         BuilderDeskMenu.CopyInbox.Finished done = BuilderPlanClient.copyInbox().take();
         if (done != null && done.header().requestId() == pendingRequest) {
             pendingRequest = -1;
+            notBefore = Math.max(notBefore, now + ANSWER_GAP);
             receive(done);
         }
-        if (resend && pendingRequest < 0 && sendWait == 0) {
+        if (resend && pendingRequest < 0 && now >= notBefore) {
             resend = false;
             request();
         }
@@ -201,7 +207,7 @@ final class PlanCopyTool {
     private void receive(BuilderDeskMenu.CopyInbox.Finished done) {
         BuilderDeskPayloads.CopyResult result = done.header();
         if (result.error() != null) {
-            message = result.error();
+            message = result.error().getString();
             messageBad = true;
             // A side moved too far: back to the copy still shown.
             if (header != null) System.arraycopy(header.grow(), 0, grow, 0, grow.length);
@@ -210,7 +216,8 @@ final class PlanCopyTool {
         header = result;
         bytes = done.bytes();
         System.arraycopy(result.grow(), 0, grow, 0, grow.length);
-        message = !result.cut().isEmpty() ? result.cut() : result.noFloor() ? BuilderDeskBuildTab.NO_FLOOR_MESSAGE : null;
+        String cut = result.cut().getString();
+        message = !cut.isEmpty() ? cut : result.noFloor() ? BuilderDeskBuildTab.noFloorMessage() : null;
         messageBad = false;
         frameDirty = true;
         dropShape();
@@ -259,48 +266,59 @@ final class PlanCopyTool {
     // The line over the hotbar
     // =========================================================================
 
+    /** What + and - do now: to the side looked at. */
+    private String sizeLabel() {
+        return switch (lookSide) {
+            case 0 -> Tr.s("screen.dynamicvillages.builder_desk.hud_size_west", "Bigger / smaller: west side");
+            case 1 -> Tr.s("screen.dynamicvillages.builder_desk.hud_size_east", "Bigger / smaller: east side");
+            case 2 -> Tr.s("screen.dynamicvillages.builder_desk.hud_size_bottom", "Bigger / smaller: bottom side");
+            case 3 -> Tr.s("screen.dynamicvillages.builder_desk.hud_size_top", "Bigger / smaller: top side");
+            case 4 -> Tr.s("screen.dynamicvillages.builder_desk.hud_size_north", "Bigger / smaller: north side");
+            case 5 -> Tr.s("screen.dynamicvillages.builder_desk.hud_size_south", "Bigger / smaller: south side");
+            default -> Tr.s("screen.dynamicvillages.builder_desk.hud_size", "Bigger / smaller");
+        };
+    }
+
     PlanHud.Content hud(boolean more) {
-        PlanHud.Content out = new PlanHud.Content("Copy a building");
+        PlanHud.Content out = new PlanHud.Content(Tr.s("screen.dynamicvillages.builder_desk.copy_building", "Copy a building"));
         String sneak = PlanHud.sneak(), help = PlanHud.cap(BuilderPlanClient.HELP);
-        if (pick == null) {
-            if (corner != null) {
-                out.status(Component.literal("First corner set"));
-                out.row(0xFF7FE08A, "Second corner: copy", PlanHud.RIGHT);
-                out.row("Redo first corner", PlanHud.LEFT);
-            } else {
-                out.status(Component.literal("Look at a building"));
-                out.row("Copy it", PlanHud.RIGHT);
-                out.row("Copy a box: first corner", PlanHud.LEFT);
-            }
+        if (corner != null) {
+            // Also with a copy already there: the next right click ends a new one.
+            out.status(Component.literal(Tr.s("screen.dynamicvillages.builder_desk.hud_corner_set", "First corner set")));
+            out.row(0xFF7FE08A, Tr.s("screen.dynamicvillages.builder_desk.hud_second_corner", "Second corner: copy"), PlanHud.RIGHT);
+            out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_redo_corner", "Redo first corner"), PlanHud.LEFT);
+        } else if (pick == null) {
+            out.status(Component.literal(Tr.s("screen.dynamicvillages.builder_desk.hud_look_building", "Look at a building")));
+            out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_copy_it", "Copy it"), PlanHud.RIGHT);
+            out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_copy_box", "Copy a box: first corner"), PlanHud.LEFT);
         } else if (header == null) {
-            out.status(Component.literal(message == null ? "Finding the building..." : message)
+            out.status(Component.literal(message == null ? Tr.s("screen.dynamicvillages.builder_desk.finding", "Finding the building...") : message)
                     .withStyle(messageBad ? ChatFormatting.RED : ChatFormatting.GRAY));
-            out.row("Pick another", PlanHud.RIGHT);
+            out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_pick_another", "Pick another"), PlanHud.RIGHT);
         } else {
             if (message != null) {
                 out.status(Component.literal(message).withStyle(messageBad ? ChatFormatting.RED : ChatFormatting.GOLD));
             } else {
-                out.status(Component.literal(canSave() ? String.format(Locale.ROOT, "%d×%d×%d, %,d blocks",
-                        header.sizeX(), header.sizeY(), header.sizeZ(), header.blocks()) : "Updating...")
+                out.status(Component.literal(canSave() ? Tr.s("screen.dynamicvillages.builder_desk.copy_size", "%s · %s blocks", header.sizeX() + "×" + header.sizeY() + "×" + header.sizeZ(), BuilderWords.n(header.blocks()))
+                        : Tr.s("screen.dynamicvillages.builder_desk.updating", "Updating..."))
                         .withStyle(canSave() ? ChatFormatting.GREEN : ChatFormatting.GRAY));
             }
-            if (canSave()) out.row(0xFF7FE08A, "Save", sneak, PlanHud.RIGHT);
-            out.anyOf("Move the box", PlanHud.cap(BuilderPlanClient.FORWARD), PlanHud.cap(BuilderPlanClient.LEFT_KEY),
+            if (canSave()) out.row(0xFF7FE08A, Tr.s("screen.dynamicvillages.builder_desk.save", "Save"), sneak, PlanHud.RIGHT);
+            out.anyOf(Tr.s("screen.dynamicvillages.builder_desk.hud_move_box", "Move the box"), PlanHud.cap(BuilderPlanClient.FORWARD), PlanHud.cap(BuilderPlanClient.LEFT_KEY),
                     PlanHud.cap(BuilderPlanClient.BACK), PlanHud.cap(BuilderPlanClient.RIGHT_KEY));
-            out.anyOf(lookSide >= 0 ? "Bigger / smaller: " + SIDE_NAMES[lookSide] + " side" : "Bigger / smaller",
-                    PlanHud.cap(BuilderPlanClient.BIGGER), PlanHud.cap(BuilderPlanClient.SMALLER));
-            out.row("Pick another", PlanHud.RIGHT);
+            out.anyOf(sizeLabel(), PlanHud.cap(BuilderPlanClient.BIGGER), PlanHud.cap(BuilderPlanClient.SMALLER));
+            out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_pick_another", "Pick another"), PlanHud.RIGHT);
         }
-        if (!more) return out.row("More", help);
+        if (!more) return out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_more", "More"), help);
         if (header != null) {
-            out.anyOf("Box up / down", PlanHud.cap(BuilderPlanClient.UP), PlanHud.cap(BuilderPlanClient.DOWN));
+            out.anyOf(Tr.s("screen.dynamicvillages.builder_desk.hud_box_up_down", "Box up / down"), PlanHud.cap(BuilderPlanClient.UP), PlanHud.cap(BuilderPlanClient.DOWN));
         }
-        out.row("Put away", sneak, PlanHud.LEFT);
-        out.row("Less", help);
-        out.note("Look at a side of the box: it lights up.");
-        out.note("Bigger and smaller change that side.");
-        out.note("Green: what gets copied.");
-        out.note("A box copies everything in it, ground too. Up to 48 blocks each way.");
+        out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_put_away", "Put away"), sneak, PlanHud.LEFT);
+        out.row(Tr.s("screen.dynamicvillages.builder_desk.hud_less", "Less"), help);
+        out.note(Tr.s("screen.dynamicvillages.builder_desk.hud_note_side", "Look at a side of the box: it lights up."));
+        out.note(Tr.s("screen.dynamicvillages.builder_desk.hud_note_size", "Bigger and smaller change that side."));
+        out.note(Tr.s("screen.dynamicvillages.builder_desk.hud_note_green", "Green: what gets copied."));
+        out.note(Tr.s("screen.dynamicvillages.builder_desk.hud_note_box", "A box copies everything in it, ground too. Up to %s blocks each way.", BuildingCopier.MAX_BOX_AXIS));
         return out;
     }
 

@@ -681,7 +681,7 @@ public final class GuardAlertSystem {
         long[] memo = EMERGENCY_THIS_TICK.computeIfAbsent(npc.getNpcId(), id -> new long[]{-1L, -1L, 0L});
         if (memo[0] == now && memo[1] == npc.tickCount) return memo[2] != 0L;
         boolean answer = computeEmergencyForGuard(ctx);
-        // With the Risen about, half of those round the Toller stay on him and leave these to the others.
+        // The two whose turn it is at the Toller, and whoever holds somebody or goes for his bell, leave the Risen to the others.
         if (answer) {
             com.alex.test.village.raid.toller.Toller toller = com.alex.test.village.raid.TollerRaid.tollerOf(ctx.mgr());
             if (toller != null && toller.guards().staysOnHim(npc)) answer = com.alex.test.village.raid.toller.TollerGuards.hasOtherMonster(npc);
@@ -1705,11 +1705,16 @@ public final class GuardAlertSystem {
         if (threat != null) threat.assignedGuardIds.remove(guardId);
     }
 
+    /** On the ground with nobody who could get him up: the living are looked after first. */
+    private static boolean isLost(NpcEntity npc) {
+        return npc.knockedDown() != null && !npc.knockedDown().canBeSaved();
+    }
+
     private static double nearestProtectedNpcDistanceSqr(VillageManager manager, BlockPos pos) {
         double best = Double.MAX_VALUE;
         for (VillagerModel model : manager.getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || !npc.isAlive() || npc.isRemoved()) continue;
+            if (npc == null || !npc.isAlive() || npc.isRemoved() || isLost(npc)) continue;
             best = Math.min(best, npc.blockPosition().distSqr(pos));
         }
         return best;
@@ -1721,7 +1726,7 @@ public final class GuardAlertSystem {
         double best = Double.MAX_VALUE;
         for (VillagerModel model : manager.getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || !npc.isAlive() || npc.isRemoved()) continue;
+            if (npc == null || !npc.isAlive() || npc.isRemoved() || isLost(npc)) continue;
             double dist = npc.blockPosition().distSqr(monsterPos);
             if (dist < best) {
                 best = dist;

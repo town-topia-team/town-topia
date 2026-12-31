@@ -437,25 +437,25 @@ final class DiaryNewsWords {
     static DiaryWords.W building(String name) {
         return new DiaryWords.W(
                 Tr.s("screen.dynamicvillages.diary.w.news.building",
-                        "%1$s is ready now.\nNew in the village: %1$s.\nSomething new to look at: %1$s.\n"
+                        "The %1$s is ready now.\nNew in the village: %1$s.\nSomething new to look at: %1$s.\n"
                                 + "The village grew a little: %1$s."
                         + "\n%1$s! I like seeing the village grow."
                         + "\nOne more for the village: %1$s.\nThe news of the day: %1$s.\nThe map of the village needs one more word: %1$s.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.hard",
-                        "%1$s is ready. That's good, solid work.\nA new building: %1$s. Somebody worked hard on that.", name),
+                        "The %1$s is ready. That's good, solid work.\nA new building: %1$s. Somebody worked hard on that.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.easy",
-                        "%1$s is ready. Building sounds like a lot of work.\nNew in the village: %1$s. I'll go and see it. Later.", name),
+                        "The %1$s is ready. Building sounds like a lot of work.\nNew in the village: %1$s. I'll go and see it. Later.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.chatty",
-                        "%1$s is ready! Come and see!\nA new building, %1$s! Everyone has to go and look!"
+                        "The %1$s is ready! Come and see!\nA new building, %1$s! Everyone has to go and look!"
                         + "\n%1$s! I'll tell everybody, in case they haven't seen it!\nNew: %1$s! I've got a lot to say about it already!", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.quiet",
-                        "%1$s is ready. I'll look when nobody's there.\nNew in the village: %1$s. I hope it's a quiet spot.", name),
+                        "The %1$s is ready. I'll look when nobody's there.\nNew in the village: %1$s. I hope it's a quiet spot.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.quick",
-                        "%1$s is ready! I want to see it now.\nA new building: %1$s. What's next?", name),
+                        "The %1$s is ready! I want to see it now.\nA new building: %1$s. What's next?", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.steady",
-                        "%1$s is ready. Block by block, that's how.\nNew in the village: %1$s. It'll stand a long time.", name),
+                        "The %1$s is ready. Block by block, that's how.\nNew in the village: %1$s. It'll stand a long time.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building.child",
-                        "%1$s is ready! Can I go in?\nA new building! %1$s! I want to see it!\n"
+                        "The %1$s is ready! Can I go in?\nA new building! %1$s! I want to see it!\n"
                                 + "%1$s is new! I'm going to run all the way round it!"
                         + "\n%1$s! I'm going to look at every bit of it!\nLook, %1$s! I want to be the first to see it!", name));
     }
@@ -464,22 +464,22 @@ final class DiaryNewsWords {
     static DiaryWords.W buildingReady(String name) {
         return new DiaryWords.W(
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready",
-                        "%1$s is ready now.\nReady for use: %1$s.\n%1$s: open and ready. Good for us.\nGood news: %1$s is ready.\n"
-                                + "%1$s is ready. One thing less to wait for.\nReady when we are: %1$s.\nAll set: %1$s.", name),
+                        "The %1$s is ready now.\nReady for use: %1$s.\n%1$s: open and ready. Good for us.\nGood news: the %1$s is ready.\n"
+                                + "The %1$s is ready. One thing less to wait for.\nReady when we are: %1$s.\nAll set: %1$s.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.hard",
-                        "%1$s is ready. That's good, solid work.\n%1$s is ready. Now it can earn its keep.", name),
+                        "The %1$s is ready. That's good, solid work.\nThe %1$s is ready. Now it can earn its keep.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.easy",
-                        "%1$s is ready. Building sounds like a lot of work.\n%1$s is ready. I'll go and see it. Later.", name),
+                        "The %1$s is ready. Building sounds like a lot of work.\nThe %1$s is ready. I'll go and see it. Later.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.chatty",
-                        "%1$s is ready! Come and see!\n%1$s is ready! I'll tell everybody, in case they haven't heard!", name),
+                        "The %1$s is ready! Come and see!\nThe %1$s is ready! I'll tell everybody, in case they haven't heard!", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.quiet",
-                        "%1$s is ready. I'll look when nobody's there.\n%1$s is ready. I nodded at the news.", name),
+                        "The %1$s is ready. I'll look when nobody's there.\nThe %1$s is ready. I nodded at the news.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.quick",
-                        "%1$s is ready! I want to see it now.\nReady: %1$s. What's next?", name),
+                        "The %1$s is ready! I want to see it now.\nReady: %1$s. What's next?", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.steady",
-                        "%1$s is ready. Block by block, that's how.\n%1$s is ready. Everything in its time.", name),
+                        "The %1$s is ready. Block by block, that's how.\nThe %1$s is ready. Everything in its time.", name),
                 Tr.s("screen.dynamicvillages.diary.w.news.building_ready.child",
-                        "%1$s is ready! Can I go and look?\n%1$s is ready! Hooray!", name));
+                        "The %1$s is ready! Can I go and look?\nThe %1$s is ready! Hooray!", name));
     }
 
     /** Storage is nearly full; the ask for a Discard Bin follows it. */
@@ -538,9 +538,9 @@ final class DiaryNewsWords {
     static DiaryWords.W peddlerChasedFight() {
         return new DiaryWords.W(
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight",
-                        "Spotted a hooded stranger at the edge of town. Chased him off!\n"
+                        "Spotted a hooded stranger at the edge of town. Chased them off!\n"
                                 + "A hooded stranger at the edge of town. Not on our watch!\nWe sent a hooded stranger packing last night.\n"
-                                + "Somebody in a hood was up to no good. He's gone now.\nWe ran a hooded stranger out of town."),
+                                + "Somebody in a hood was up to no good. Not any more.\nWe ran a hooded stranger out of town."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight.hard",
                         "We chased off a hooded stranger. That's the job.\nA hooded stranger? Not while I'm on watch."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight.easy",
@@ -548,11 +548,11 @@ final class DiaryNewsWords {
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight.chatty",
                         "We chased off a hooded stranger! You should have seen it!\nA hooded stranger! And now there isn't one!"),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight.quiet",
-                        "We chased off a hooded stranger. Nobody needed to say much.\nA hooded stranger. He's gone. It's quiet again."),
+                        "We chased off a hooded stranger. Nobody needed to say much.\nA hooded stranger. Gone now. It's quiet again."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight.quick",
                         "We chased off a hooded stranger. That was quick work.\nA hooded stranger! Gone in seconds."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased_fight.steady",
-                        "We saw a hooded stranger out of town. Firmly.\nA hooded stranger came. He won't hurry back."),
+                        "We saw a hooded stranger out of town. Firmly.\nA hooded stranger came. They won't hurry back."),
                 null);
     }
 
@@ -560,7 +560,7 @@ final class DiaryNewsWords {
     static DiaryWords.W peddlerChased() {
         return new DiaryWords.W(
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased",
-                        "The guards chased a hooded stranger out of town.\nThe guards were after a hooded stranger. He's gone.\nThere was a hooded stranger about. The guards saw to it.\nThe guards sent somebody in a hood away last night.\nA hooded stranger, and then the guards. Then no stranger."),
+                        "The guards chased a hooded stranger out of town.\nThe guards were after a hooded stranger. Gone now.\nThere was a hooded stranger about. The guards saw to it.\nThe guards sent somebody in a hood away last night.\nA hooded stranger, and then the guards. Then no stranger."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased.hard",
                         "The guards chased off a hooded stranger. They earn their keep.\n"
                                 + "A hooded stranger got chased away. Good work, guards."),
@@ -578,7 +578,7 @@ final class DiaryNewsWords {
                         "The guards saw off a hooded stranger. All in order again.\n"
                                 + "A hooded stranger came and went, with a little help from the guards."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_chased.child",
-                        "The guards chased a man in a hood! It was like a story!\nThere was a hooded man, and the guards sent him away!"));
+                        "The guards chased somebody in a hood! It was like a story!\nThere was somebody in a hood, and the guards sent them away!"));
     }
 
     /** Someone bought from the Night Peddler. */
@@ -609,7 +609,7 @@ final class DiaryNewsWords {
                         "Someone traded with that hooded stranger. I'd sleep on it first.\n"
                                 + "A deal in the dark. Good trades don't hide."),
                 Tr.s("screen.dynamicvillages.diary.w.news.peddler_traded.child",
-                        "Somebody bought something from a spooky man! What was it?\nA secret shop in the dark! I want to see it!"));
+                        "Somebody bought something from a spooky stranger! What was it?\nA secret shop in the dark! I want to see it!"));
     }
 
     /** A lumberjack with no trees left. */
@@ -618,7 +618,9 @@ final class DiaryNewsWords {
                 Tr.s("screen.dynamicvillages.diary.w.wait.no_trees",
                         "Not a tree left standing in reach.\nI've looked, and there's nothing left to cut.\nNo trees left to cut. Someone should plant saplings.\nSaplings take their time. I wish they didn't.\nNothing to chop. I'm waiting for saplings to grow.\nNothing for the axe to do. No trees left."
                         + "\nI came with an axe and found an empty sky.\nGrass, and me, and no trees.\nEvery tree I could reach is down. Now they need time."
-                        + "\nA lumberjack without trees is only somebody with an axe.\nMy axe is sharp and has nowhere to go."),
+                        + "\nA lumberjack without trees is only somebody with an axe.\nMy axe is sharp and has nowhere to go."
+                        + "\nNo tree, no work. It's a simple trade.\nI'd cut a tree if there was one. There isn't.\nThe forest and I need a break from each other."
+                        + "\nLittle saplings, please hurry up and be big.\nSomebody has to plant before I can chop.\nI know how long a tree takes. I'd rather not think about it."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.no_trees.hard",
                         "No trees left! I could fell ten today if they were there.\n"
                                 + "Nothing left to chop. I hate standing about with a clean axe.\n"
@@ -630,9 +632,9 @@ final class DiaryNewsWords {
                 Tr.s("screen.dynamicvillages.diary.w.wait.no_trees.quiet",
                         "No trees left. It's very still out there.\nNothing to chop. Just me and a clean axe."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.no_trees.quick",
-                        "No trees left! I was too fast for them.\nCut them all already. Grow faster, please."),
+                        "No trees left! I was too fast for them.\nCut them all already. Grow faster, please.\nTrees grow slowly. I don't do anything slowly."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.no_trees.steady",
-                        "No trees left to cut. Trees take their time. So can I.\nNothing to chop. I'll wait for the saplings."),
+                        "No trees left to cut. Trees take their time. So can I.\nNothing to chop. I'll wait for the saplings.\nFirst the sapling, then the tree, then me."),
                 null);
     }
 
@@ -643,24 +645,34 @@ final class DiaryNewsWords {
                         "The druid is growing the rock back. I waited my turn.\nNo rock yet. The druid will see to it.\nNothing to dig until the druid has grown the rock back.\nThe mine's growing back. I'm waiting for the druid.\nThe rock isn't ready. The druid's working on it.\nMy pickaxe has to wait until the rock is back."
                         + "\nI dug it all out, and now it needs time to come back.\nThe druid makes rock out of nothing. I make nothing out of rock. We're a good team."
                         + "\nI'm waiting for the rock. I've never written that before.\nGive it time, I tell myself. I'm giving it time.\nNothing to hit until the mine has grown back."
-                        + "\nMy pickaxe and I are waiting for the druid's work."),
+                        + "\nMy pickaxe and I are waiting for the druid's work."
+                        + "\nThe rock is coming back. It's taking the long way.\nThe mine's growing back. I'd help, but I only know how to take rock away."
+                        + "\nNobody told me a miner waits this much.\nYou can't hurry rock. I tried being cross with it.\nDig, wait, dig, wait. Right now it's wait."
+                        + "\nAn empty mine is only a very big hole. It needs its rock back.\nThe druid grows it, I break it. Right now it's the druid's turn."
+                        + "\nI never thought I'd miss a wall of stone.\nRock takes longer to grow than to break. I noticed.\nUntil the rock is back, I'm a miner without a mine."
+                        + "\nBetween one rock and the next there's a lot of waiting.\nThe mine needs a while to be a mine again."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.mine_regrowing.hard",
                         "The rock's still growing back. I could be digging!\n"
                                 + "Waiting for the druid to finish the mine. My pickaxe is getting bored.\n"
                                 + "The mine's growing back. I can't stand still for long."
-                        + "\nI'd dig with a spoon if there was anything to dig!\nNo rock! I sharpened my pickaxe until there was hardly any left."),
+                        + "\nI'd dig with a spoon if there was anything to dig!\nNo rock! I sharpened my pickaxe until there was hardly any left."
+                        + "\nThe druid's turn. I can't wait until it's mine!\nNothing to dig! What am I to do with two good arms?"),
                 Tr.s("screen.dynamicvillages.diary.w.wait.mine_regrowing.easy",
                         "The mine's growing back. No hurry, druid.\nWaiting for the druid to grow the rock. I don't mind.\nNo rock yet. A rest, then. Not bad."
-                        + "\nThe rock's growing. I'm not going to hurry it.\nThe mine needs a rest. So do I, as it happens."),
+                        + "\nThe rock's growing. I'm not going to hurry it.\nThe mine needs a rest. So do I, as it happens."
+                        + "\nThe rock's growing back. I'm keeping an eye on it. A closed one.\nNo rock, no digging. I didn't make the rules."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.mine_regrowing.chatty",
-                        "The mine's growing back. I've got time for a chat!\nWaiting for rock to grow! Who wants to hear a story?"),
+                        "The mine's growing back. I've got time for a chat!\nWaiting for rock to grow! Who wants to hear a story?"
+                        + "\nThe mine's growing back! Ask me how rock grows! I've got no idea!\nI told the rock to hurry up! It doesn't say much!"),
                 Tr.s("screen.dynamicvillages.diary.w.wait.mine_regrowing.quiet",
                         "The mine's growing back. I listened to the rock.\nWaiting for the druid. It's nice and still down there."
                         + "\nThe mine is growing back. You can nearly hear it.\nI'm waiting for the rock. We're both quiet about it."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.mine_regrowing.quick",
-                        "The mine's growing back. Can't it grow faster?\nI dug it out too fast. Now I'm waiting for the druid."),
+                        "The mine's growing back. Can't it grow faster?\nI dug it out too fast. Now I'm waiting for the druid."
+                        + "\nNothing is slower than rock that has to grow.\nWaiting for rock. I wasn't built for it."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.mine_regrowing.steady",
-                        "The mine's growing back. Rock takes the time it takes.\nWaiting for the druid to finish. No hurry."),
+                        "The mine's growing back. Rock takes the time it takes.\nWaiting for the druid to finish. No hurry."
+                        + "\nFirst the rock, then the pickaxe. In that order.\nIt took the mountain a long time, too. I can wait."),
                 null);
     }
 
@@ -670,21 +682,31 @@ final class DiaryNewsWords {
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full",
                         "The pens are full. No room for little ones.\nEvery pen is packed. I let the animals be.\nNo more animals for now. The pens are full.\nThe ranch is full. Not one more fits.\nThe pens can't hold any more, so no little ones today.\nFull pens. That's a good thing, mostly."
                         + "\nNot even room for a small one. The pens are full.\nI counted noses. It's full in there.\nA full pen is a warm pen."
-                        + "\nNo little ones for now. They'd have to stand on each other.\nThe pens are as full as they get. I'm a bit proud."),
+                        + "\nNo little ones for now. They'd have to stand on each other.\nThe pens are as full as they get. I'm a bit proud."
+                        + "\nThe pens are full to the gate.\nIf one more moved in, I'd have to move out.\nFull is full. The pens said no before I did."
+                        + "\nWhile the pens are full, nobody new gets in.\nThere's a limit to every pen, and we're at it.\nMore animals than gaps between them. The pens are full."
+                        + "\nI could do with a bigger ranch. This one's full.\nA full ranch is a problem I like having.\nThere's no room in there for anybody, not even for a small idea."
+                        + "\nThe pens are full. The little ones will have to wait for a place.\nEvery place in the pens is taken."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full.hard",
                         "The pens are full. I'd raise more if there was room.\nFull ranch. That's good work, but I want to do more.\n"
-                                + "No room for more animals. A bigger pen would keep me busy."),
+                                + "No room for more animals. A bigger pen would keep me busy."
+                        + "\nThe pens are full, and I still have two free hands!\nI could raise twice as many, if I had the pens for it."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full.easy",
                         "The pens are full. The animals and I took it easy.\nFull pens. Nothing to do but lean on the fence.\n"
-                                + "The ranch is full. Suits me."),
+                                + "The ranch is full. Suits me."
+                        + "\nThe pens are full, so nobody can ask me for more.\nFull is good. Full means finished."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full.chatty",
-                        "The pens are full! So many animals to talk to!\nFull ranch! I've got a name for every one of them!"),
+                        "The pens are full! So many animals to talk to!\nFull ranch! I've got a name for every one of them!"
+                        + "\nThe pens are full! It's like a party in there, and I wasn't asked!"),
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full.quiet",
-                        "The pens are full. The animals don't mind. Nor do I.\nFull pens. The animals are good company."),
+                        "The pens are full. The animals don't mind. Nor do I.\nFull pens. The animals are good company."
+                        + "\nThe pens are full. I like them full. They ask for so little."),
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full.quick",
-                        "The pens filled up fast. No room left.\nFull already! I can't keep up with them."),
+                        "The pens filled up fast. No room left.\nThe pens are full already! I can't keep up with them."
+                        + "\nThe pens are full! And I was just getting going!"),
                 Tr.s("screen.dynamicvillages.diary.w.wait.ranch_full.steady",
-                        "The pens are full. That's enough for now.\nA full ranch. We'll wait until there's room."),
+                        "The pens are full. That's enough for now.\nA full ranch. We'll wait until there's room."
+                        + "\nOne out, one in. That's how it goes with full pens."),
                 null);
     }
 

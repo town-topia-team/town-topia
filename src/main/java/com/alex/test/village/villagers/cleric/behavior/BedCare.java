@@ -134,6 +134,9 @@ final class BedCare implements ClericMove {
         return over;
     }
 
+    /** May be left for somebody on the ground. A meal it hands over first: that is short. */
+    boolean canWait() { return gift.isEmpty(); }
+
     private void begin() {
         working = true;
         ticks = 0;

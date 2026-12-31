@@ -63,7 +63,7 @@ public final class RanchKeepers {
      * animal is at another pen of the village. {@code managed}: bit i set when kind i of
      * {@link RanchStatus#KINDS} is ticked. {@code buckets}: empty buckets it may use.
      */
-    public record Keeper(String name, Doing doing, @Nullable EntityType<?> kind, boolean elsewhere,
+    public record Keeper(int entityId, String name, Doing doing, @Nullable EntityType<?> kind, boolean elsewhere,
                          boolean work, boolean collecting, boolean breeding, boolean roundUp, int range,
                          int managed, boolean shears, Lead lead, int buckets) {
         public boolean manages(int kindIndex) {
@@ -100,7 +100,7 @@ public final class RanchKeepers {
             Lead lead = LeadSupply.hasLead(npc) ? Lead.CARRIED
                     : leadInStorage.test(ctx) ? Lead.IN_STORAGE : Lead.NONE;
             String name = VillageManager.displayName(model);
-            keepers.add(new Keeper(name, doing, target == null ? null : target.getType(), elsewhere,
+            keepers.add(new Keeper(npc.getId(), name, doing, target == null ? null : target.getType(), elsewhere,
                     settings.getBool(RancherSettingsSchema.WORK_ENABLED),
                     settings.getBool(RancherSettingsSchema.PRODUCT_COLLECTION_ENABLED),
                     settings.getBool(RancherSettingsSchema.BREEDING_ENABLED),

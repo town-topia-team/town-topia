@@ -123,6 +123,10 @@ public record GolemStatue(UUID id, UUID village, ResourceKey<Level> dimension, B
         return finished ? this : new GolemStatue(id, village, dimension, base, front, madeBy, true, shaped, core, name, helper, helps, kind);
     }
 
+    GolemStatue turnedTo(Direction way) {
+        return new GolemStatue(id, village, dimension, base, way, madeBy, finished, shaped, core, name, helper, helps, kind);
+    }
+
     GolemStatue carvedTo(int amount) {
         return new GolemStatue(id, village, dimension, base, front, madeBy, finished, amount, core, name, helper, helps, kind);
     }
@@ -142,6 +146,11 @@ public record GolemStatue(UUID id, UUID village, ResourceKey<Level> dimension, B
 
     GolemStatue helped() {
         return new GolemStatue(id, village, dimension, base, front, madeBy, finished, shaped, core, name, helper, helps + 1, kind);
+    }
+
+    /** The rest of a statue that had lost a block is built on: it keeps the name it was given and whoever has lent a hand with it. */
+    GolemStatue goesOnFrom(GolemStatue before) {
+        return new GolemStatue(id, village, dimension, base, front, madeBy, finished, shaped, core, before.name, before.helper, before.helps, kind);
     }
 
     /** Whom the finished golem takes after. */

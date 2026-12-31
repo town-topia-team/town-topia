@@ -21,6 +21,7 @@ import com.alex.test.village.golem.GolemCount;
 import com.alex.test.village.golem.GolemHelping;
 import com.alex.test.village.golem.GolemKind;
 import com.alex.test.village.golem.GolemMove;
+import com.alex.test.village.golem.GolemRecord;
 import com.alex.test.village.golem.SnowMove;
 import com.alex.test.village.golem.copper.CopperGolemEntity;
 import com.alex.test.village.golem.copper.CopperMove;
@@ -120,10 +121,10 @@ public final class GolemWaking {
      *
      * @param by whose magic the player wants, or NONE for either
      */
-    public static boolean tryBegin(Activity.Context ctx, GolemWaker by, @Nullable BlockPos skip) {
+    public static boolean tryBegin(Activity.Context ctx, GolemWaker by, Set<BlockPos> skip) {
         ServerLevel level = ctx.level();
         List<GolemStatue> ready = new ArrayList<>(GolemBook.get(level.getServer()).statues(ctx.mgr().getVillageId()));
-        ready.removeIf(s -> !s.isReady() || !hasRoom(ctx, s.kind()) || ACTIVE.containsKey(s.id()) || hasToWait(s.id(), level) || GolemHelping.waitsForHelper(ctx.mgr(), s) || s.base().equals(skip)
+        ready.removeIf(s -> !s.isReady() || !hasRoom(ctx, s) || ACTIVE.containsKey(s.id()) || hasToWait(s.id(), level) || GolemHelping.waitsForHelper(ctx.mgr(), s) || skip.contains(s.base())
                 || !s.dimension().equals(level.dimension()) || !s.isLoaded(level));
         if (ready.isEmpty() || GuardAlertSystem.isVillageAlarmed(ctx.mgr(), level)) return false;
         ready.sort(Comparator.comparingDouble(s -> s.base().distSqr(ctx.npc().blockPosition())));
@@ -144,8 +145,10 @@ public final class GolemWaking {
         return false;
     }
 
-    /** Whether his Sculptor can look after one more of this kind. */
-    private static boolean hasRoom(Activity.Context ctx, GolemKind kind) {
+    /** Whether his Sculptor can look after one more of this kind. The old one from the ground comes on top. */
+    private static boolean hasRoom(Activity.Context ctx, GolemStatue statue) {
+        if (GolemBook.get(ctx.level().getServer()).isAncient(statue)) return true;
+        GolemKind kind = statue.kind();
         return GolemCount.living(ctx.level(), ctx.mgr(), kind) + underWay(ctx.mgr().getVillageId(), kind) < SculptorBalance.golemLimit(ctx.brain().sculptorSkillLevel());
     }
 
@@ -154,10 +157,11 @@ public final class GolemWaking {
         ServerLevel level = ctx.level();
         boolean full = false, waits = false, room = false, helper = false;
         GolemKind cheapest = GolemKind.IRON;
-        for (GolemStatue statue : GolemBook.get(level.getServer()).statues(ctx.mgr().getVillageId())) {
+        GolemBook book = GolemBook.get(level.getServer());
+        for (GolemStatue statue : book.statues(ctx.mgr().getVillageId())) {
             if (ACTIVE.containsKey(statue.id()) || !statue.dimension().equals(level.dimension()) || !statue.isLoaded(level)
                     || !statue.isReady() && !com.alex.test.village.golem.workshop.GolemWorkshops.isInOne(ctx.mgr(), statue.base())) continue;
-            if (GolemCount.living(level, ctx.mgr(), statue.kind()) >= SculptorBalance.golemLimit(ctx.brain().sculptorSkillLevel())) {
+            if (!book.isAncient(statue) && GolemCount.living(level, ctx.mgr(), statue.kind()) >= SculptorBalance.golemLimit(ctx.brain().sculptorSkillLevel())) {
                 full = true;
                 continue;
             }
@@ -192,7 +196,8 @@ public final class GolemWaking {
     /** Statues of this village that are being woken and are no golems yet. */
     private static int underWay(UUID village, GolemKind kind) {
         int count = 0;
-        for (GolemWaking waking : ACTIVE.values()) if (waking.golem == null && waking.statue.kind() == kind && waking.statue.village().equals(village)) count++;
+        for (GolemWaking waking : ACTIVE.values()) if (waking.golem == null && waking.statue.kind() == kind && waking.statue.village().equals(village)
+                && !GolemBook.get(waking.level.getServer()).isAncient(waking.statue)) count++;
         return count;
     }
 
@@ -392,13 +397,15 @@ public final class GolemWaking {
             end("nothing to pay the magic with");
             return false;
         }
+        GolemRecord core = statue.core() == null ? null : GolemBook.get(level.getServer()).record(statue.village(), statue.core());
+        boolean slept = core != null && core.isUnearthed();
         golem = GolemStatues.wake(level, statue, waker, makers());
         if (golem == null) {
             end("the statue did not wake");
             return false;
         }
         WakingCost.pay(caster, mage, statue.kind());
-        if (golem instanceof IronGolem iron) VillageGolem.of(iron).play(mage ? GolemMove.WAKE_MAGE : GolemMove.WAKE_DRUID);
+        if (golem instanceof IronGolem iron) VillageGolem.of(iron).play(slept ? GolemMove.WAKE_ANCIENT : mage ? GolemMove.WAKE_MAGE : GolemMove.WAKE_DRUID);
         else if (golem instanceof SnowGolem snow) VillageSnowGolem.of(snow).play(SnowMove.WAKE);
         else if (golem instanceof CopperGolemEntity copper) copper.play(CopperMove.WAKE);
         return true;

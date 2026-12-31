@@ -60,7 +60,7 @@ public final class GolemErrands {
     private static final Map<UUID, Long> LET_BE_UNTIL = new HashMap<>(), SUPPLIED = new HashMap<>();
     /** Rooms with nothing in them that may go: not looked at before this game time. */
     private static final Map<UUID, Long> PASSED_BY = new HashMap<>();
-    /** Villages whose main room no golem gets to: no hauling before this game time. */
+    /** Golems that did not get to the main room with their load: no hauling for these before this game time. The others go on. */
     private static final Map<UUID, Long> NO_HAULING = new HashMap<>();
     /** Other rooms with a chest for something that no golem got to: not chosen before this game time. */
     private static final Map<UUID, Long> NOT_THERE = new HashMap<>();
@@ -89,11 +89,29 @@ public final class GolemErrands {
         NO_HAULING.clear();
         NOT_THERE.clear();
         SPILLING.clear();
+        GolemLunch.forgetAll();
+        GolemCollect.forgetAll();
+        GolemHold.forgetAll();
     }
+
+    static Set<Map.Entry<CopperGolemEntity, Errand>> all() { return ACTIVE.entrySet(); }
 
     public static boolean isOnOne(CopperGolemEntity golem) { return ACTIVE.containsKey(golem); }
 
     @Nullable static Errand of(CopperGolemEntity golem) { return ACTIVE.get(golem); }
+
+    /** For the workshop's window. */
+    public static com.alex.test.village.golem.GolemDoing doing(CopperGolemEntity golem) {
+        Errand errand = ACTIVE.get(golem);
+        if (errand == null) return com.alex.test.village.golem.GolemDoing.NOTHING;
+        return switch (errand.kind) {
+            case TOOL, SUPPLY -> com.alex.test.village.golem.GolemDoing.TOOL;
+            case MEAL -> com.alex.test.village.golem.GolemDoing.LUNCH;
+            case COLLECT -> com.alex.test.village.golem.GolemDoing.COLLECT;
+            case HAUL -> com.alex.test.village.golem.GolemDoing.HAUL;
+            case BACK -> com.alex.test.village.golem.GolemDoing.BACK;
+        };
+    }
 
     static void begin(CopperGolemEntity golem, Errand errand) {
         end(golem);
@@ -111,7 +129,7 @@ public final class GolemErrands {
         if (errand.kind != Errand.Kind.HAUL) return;
         if (!carries && errand.from != null) PASSED_BY.put(errand.from.getItemFrameId(), until);
         if (!carries || golem.village() == null) return;
-        if (errand.to == null || errand.to == MainStorage.of(golem.village(), (ServerLevel) golem.level())) NO_HAULING.put(golem.village().getVillageId(), until);
+        if (errand.to == null || errand.to == MainStorage.of(golem.village(), (ServerLevel) golem.level())) NO_HAULING.put(golem.getUUID(), until);
         else NOT_THERE.put(errand.to.getItemFrameId(), until);
     }
 
@@ -153,11 +171,7 @@ public final class GolemErrands {
             return soon;
         }
         if (isLetBe(npc) || GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level())) return false;
-        CopperGolemEntity best = null;
-        for (CopperGolemEntity golem : ctx.level().getEntitiesOfClass(CopperGolemEntity.class, npc.getBoundingBox().inflate(48))) {
-            if (golem.village() != ctx.mgr() || !golem.isFreeForErrands() || ACTIVE.containsKey(golem)) continue;
-            if (best == null || golem.distanceToSqr(npc) < best.distanceToSqr(npc)) best = golem;
-        }
+        CopperGolemEntity best = nearestFree(ctx);
         if (best == null) return false;
         Errand errand = toolFor(ctx, need, stack -> true);
         if (errand == null) return false;
@@ -168,6 +182,17 @@ public final class GolemErrands {
         errand.urgent = true;
         begin(best, errand);
         return true;
+    }
+
+    /** The nearest golem of the village with nothing to do. */
+    @Nullable
+    static CopperGolemEntity nearestFree(Activity.Context ctx) {
+        CopperGolemEntity best = null;
+        for (CopperGolemEntity golem : ctx.level().getEntitiesOfClass(CopperGolemEntity.class, ctx.npc().getBoundingBox().inflate(48))) {
+            if (golem.village() != ctx.mgr() || !golem.isFreeForErrands() || ACTIVE.containsKey(golem)) continue;
+            if (best == null || golem.distanceToSqr(ctx.npc()) < best.distanceToSqr(ctx.npc())) best = golem;
+        }
+        return best;
     }
 
     private static boolean isSoon(CopperGolemEntity golem, boolean hasIt, BlockPos chest, NpcEntity npc) {
@@ -184,7 +209,7 @@ public final class GolemErrands {
     }
 
     /** Not while it hides, is mended, stands frozen or is on a lead. */
-    private static boolean canCome(CopperGolemEntity golem) {
+    static boolean canCome(CopperGolemEntity golem) {
         return golem.mayRunErrands() && golem.village() instanceof VillageManager village && !GuardAlertSystem.isVillageAlarmed(village, (ServerLevel) golem.level());
     }
 
@@ -258,7 +283,7 @@ public final class GolemErrands {
         return tool.isDamageableItem() && ToolSelectionHelper.durabilityLeft(tool) <= Math.min(WORN, tool.getMaxDamage() / 10);
     }
 
-    private static boolean canBeVisited(CopperGolemEntity golem, NpcEntity npc) {
+    static boolean canBeVisited(CopperGolemEntity golem, NpcEntity npc) {
         return npc.isAlive() && !npc.isSleeping() && !npc.isPassenger() && !isLetBe(npc) && bringing(npc, null) == null && Math.abs(npc.getY() - golem.getY()) < 16
                 && golem.village().contains(npc.blockPosition());
     }
@@ -272,6 +297,10 @@ public final class GolemErrands {
     static Errand next(CopperGolemEntity golem, ServerLevel level) {
         VillageManager village = golem.village();
         if (village == null) return null;
+        Errand lunch = GolemLunch.next(golem, village, level);
+        if (lunch != null) return lunch;
+        Errand goods = GolemCollect.next(golem, village, level);
+        if (goods != null) return goods;
         Errand supply = null;
         for (UUID id : village.getVillagerIds()) {
             VillagerModel model = village.getModel(id);
@@ -317,9 +346,13 @@ public final class GolemErrands {
             if (!MainStorage.isLoaded(level, room)) continue;
             for (BlockPos pos : room.getFunctionalBlocks()) {
                 StorageInventory chest = StorageContainers.inventory(level, pos);
-                for (int slot = 0; chest != null && slot < chest.size(); slot++) {
+                // Locked or set to Nothing it is the player's own. Picked items are for the villagers, so they may be brought to one.
+                if (chest == null || room.isEitherHalfLocked(level, pos)) continue;
+                StorageBuilding.ChestRules rules = room.chestRules(level, pos);
+                for (int slot = 0; slot < chest.size(); slot++) {
                     ItemStack stack = chest.peek(slot);
-                    if (stack.isEmpty() || !what.test(stack) || !room.mayUse(level, stack) || Math.min(held.free(village, level, stack.getItem()), held.villageTotal(village, level, stack.getItem())) < count + STAYS_IN_STOCK
+                    if (stack.isEmpty() || !what.test(stack) || !room.mayUse(level, stack)) continue;
+                    if (rules.belongs(stack) == HaulRules.Belongs.OWN || Math.min(held.free(village, level, stack.getItem()), held.villageTotal(village, level, stack.getItem())) < count + STAYS_IN_STOCK
                             || room.countItem(level, stack.getItem()) < count) continue;
                     ItemStack some = stack.copyWithCount(Math.min(count, stack.getCount()));
                     if (who.getInventory().capacityFor(some) < some.getCount()) continue;
@@ -337,7 +370,7 @@ public final class GolemErrands {
 
     @Nullable
     private static Errand haul(CopperGolemEntity golem, VillageManager village, ServerLevel level) {
-        if (level.getGameTime() < NO_HAULING.getOrDefault(village.getVillageId(), 0L)) return null;
+        if (level.getGameTime() < NO_HAULING.getOrDefault(golem.getUUID(), 0L)) return null;
         StorageBuilding main = MainStorage.of(village, level);
         if (main == null || !MainStorage.isLoaded(level, main)) return null;
         StorageBuilding from = null;
@@ -363,6 +396,11 @@ public final class GolemErrands {
     /** A thing in a chest that may go, and how much it wants to: the room's stacks of it, those its chest does not take any more far before all others. */
     private record Candidate(BlockPos pos, ItemStack stack, int inRoom, double stacks, boolean ofCategory) {}
 
+    private static boolean isIn(List<ItemStack> met, ItemStack stack) {
+        for (ItemStack one : met) if (ItemStack.isSameItemSameComponents(one, stack)) return true;
+        return false;
+    }
+
     /**
      * What its chests do not take any more first, then the thing the room has most of beyond what stays. All chests are read once; what costs more (the
      * village's counts, where it could go) is asked from the best one down, and the first that passes goes.
@@ -383,6 +421,8 @@ public final class GolemErrands {
             boolean remembers = rules.hasCategories();
             Map<Item, HaulRules.Belongs> seen = new HashMap<>();
             Set<Item> done = new HashSet<>();
+            // The same item in another shape (renamed, half worn) goes on its own: a few odd ones in front must not hide the many behind them.
+            List<ItemStack> met = new ArrayList<>();
             Boolean spills = null;
             for (int slot = 0, size = chest.size(); slot < size; slot++) {
                 ItemStack stack = chest.peek(slot);
@@ -401,8 +441,9 @@ public final class GolemErrands {
                 int rank = HaulRules.rank(belongs, false, spills != null && spills);
                 double stacks = (double) inRoom / stack.getMaxStackSize() + (rank - 1) * 10_000;
                 if (rank == 0 || !enough) done.add(item);
-                else if (mayBeHauled(level, room, stack)) {
-                    done.add(item);
+                else if (!isIn(met, stack) && mayBeHauled(level, room, stack)) {
+                    if (stack.getMaxStackSize() == 1) done.add(item);
+                    else met.add(stack);
                     all.add(new Candidate(pos, stack, inRoom, stacks, belongs == HaulRules.Belongs.CATEGORY));
                 }
             }
@@ -415,7 +456,7 @@ public final class GolemErrands {
             ItemStack stack = one.stack;
             Item item = stack.getItem();
             int count = goes.computeIfAbsent(item, i -> goes(room, village, level, stack, one.inRoom, null));
-            if (count > 0) count = HaulRules.fromOneChest(count, room.countInChest(level, one.pos, item), stack.getMaxStackSize());
+            if (count > 0) count = HaulRules.fromOneChest(count, room.countInChest(level, one.pos, stack), stack.getMaxStackSize());
             if (count <= 0) continue;
             ItemStack load = stack.copyWithCount(count);
             // A category's chest that is too full gives to the main room only: another room could be too full tomorrow, and it would never end.
@@ -469,17 +510,20 @@ public final class GolemErrands {
         if (goal(errand, errand.what, village, level) == null) return 0;
         Item item = errand.what.getItem();
         int count = Math.min(errand.what.getCount(), goes(errand.from, village, level, errand.what, errand.from.countItem(level, item), errand));
-        return count <= 0 ? 0 : HaulRules.fromOneChest(count, errand.from.countInChest(level, errand.chest, item), errand.what.getMaxStackSize());
+        return count <= 0 ? 0 : HaulRules.fromOneChest(count, errand.from.countInChest(level, errand.chest, errand.what), errand.what.getMaxStackSize());
     }
 
     /** Nothing to take after all: that room is left alone for a while, or it would walk there again at once. */
     static void cameForNothing(Errand errand, ServerLevel level) {
-        if (errand.from != null) PASSED_BY.put(errand.from.getItemFrameId(), level.getGameTime() + LOOKS_ABOUT);
+        if (errand.kind == Errand.Kind.HAUL && errand.from != null) PASSED_BY.put(errand.from.getItemFrameId(), level.getGameTime() + LOOKS_ABOUT);
     }
 
     /** The room a load goes to, as things are now; null when nobody takes it. */
     @Nullable
     static StorageBuilding goal(Errand errand, ItemStack load, VillageManager village, ServerLevel level) {
+        // What comes from a worker goes to the room he would have gone to himself.
+        if (errand.kind == Errand.Kind.COLLECT && errand.to != null && MainStorage.rooms(village).contains(errand.to) && MainStorage.isLoaded(level, errand.to)
+                && errand.to.canAccept(level, load)) return errand.to;
         StorageBuilding main = MainStorage.of(village, level);
         if (main == null || !MainStorage.isLoaded(level, main)) return null;
         // On its way to a chest meant for it, and that still is.

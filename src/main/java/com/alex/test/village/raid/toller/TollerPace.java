@@ -100,6 +100,11 @@ final class TollerPace {
         return beats >= WALK_BEATS && room || beats >= WALK_BEATS_MOST ? Next.TOLL : Next.WALK;
     }
 
+    /** Ticks from {@code now} until he tolls at the soonest, if nothing comes in between. */
+    int tollsIn(long now) {
+        return (int) Math.max(0, (WALK_BEATS - beats) * act.beat() - Math.floorMod(now - start, (long) act.beat()));
+    }
+
     void breakOff() {
         brokenOff = true;
     }

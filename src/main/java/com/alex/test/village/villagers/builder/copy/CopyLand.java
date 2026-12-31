@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.copy;
 
+import net.minecraft.network.chat.Component;
+import com.alex.test.Tr;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.building.Building;
@@ -102,8 +104,9 @@ final class CopyLand {
     }
 
     /** The player's extra line when the land was not trusted and stone or dirt was left out because of it. */
-    static String untrustedLine(@Nullable Setup setup) {
-        if (setup == null || setup.vote() == null || setup.vote().trusted() || setup.test().untrusted == 0) return "";
-        return "Some stone or dirt may be missing: this land was made by an older game version or a mod.";
+    @Nullable
+    static Component untrustedLine(@Nullable Setup setup) {
+        if (setup == null || setup.vote() == null || setup.vote().trusted() || setup.test().untrusted == 0) return null;
+        return Tr.c("chat.dynamicvillages.builder.copy_untrusted", "Some stone or dirt may be missing: this land was made by an older game version or a mod.");
     }
 }

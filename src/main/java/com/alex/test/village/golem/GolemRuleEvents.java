@@ -1,5 +1,6 @@
 package com.alex.test.village.golem;
 
+import com.alex.test.village.VillageManagerRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.alex.test.village.golem.copper.errand.GolemErrands;
 import com.alex.test.village.golem.copper.errand.GolemLoads;
@@ -30,6 +31,7 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import java.util.UUID;
 
 /** What the village rule for golems hears of: who used a block, a broken statue, a fallen golem. */
 public final class GolemRuleEvents {
@@ -65,16 +67,16 @@ public final class GolemRuleEvents {
         if (!(event.getEntity() instanceof AbstractGolem golem) || !(golem.level() instanceof ServerLevel level)) return;
         GolemRecord record = GolemBook.get(level.getServer()).record(golem.getUUID());
         if (record == null) return;
-        VillageManager village = null;
         if (golem instanceof IronGolem iron) {
             VillageGolem self = VillageGolem.of(iron);
-            village = self.village();
-            record.setLikes(self.friend(), BuiltInRegistries.ITEM.getKey(self.flower()).toString());
+            record.setLikes(self.friend(), self.friendInVillage(), BuiltInRegistries.ITEM.getKey(self.flower()).toString());
             record.add(GolemRecord.Count.FLOWERS, self.flowersGiven());
-        } else if (SmallGolem.of(golem) instanceof SmallGolem small) village = small.village();
+        }
         if (golem.getCustomName() != null) record.setName(golem.getCustomName().getString());
         record.fell();
-        GolemRule.tellItFell(level, golem, village);
+        // The village that made it has its pieces, wherever it lived since; with that one deleted nobody can put it together.
+        UUID keeper = GolemBook.get(level.getServer()).villageOf(golem.getUUID());
+        GolemRule.tellItFell(level, golem, keeper == null ? null : VillageManagerRegistry.get(level.getServer()).get(keeper));
     }
 
     /** A name tag on a statue: that is what the golem will be called. */
@@ -107,10 +109,13 @@ public final class GolemRuleEvents {
                 && maker.getRemovalReason() != null && maker.getRemovalReason().shouldSave()) GolemBook.get(level.getServer()).makerLeft(maker.getNpcId());
         if (event.getEntity() instanceof AbstractGolem golem && event.getLevel() instanceof ServerLevel level) {
             GolemBook book = GolemBook.get(level.getServer());
-            book.left(golem.getUUID());
+            // Through a portal it is only in another part of the same world, which is not saved yet either.
+            if (golem.getRemovalReason() != Entity.RemovalReason.CHANGED_DIMENSION) book.left(golem.getUUID());
             if (golem.getRemovalReason() == Entity.RemovalReason.KILLED && golem instanceof IronGolem iron) VillageGolem.of(iron).shutItsDoor(level);
-            GolemRecord record = golem.getRemovalReason() == Entity.RemovalReason.DISCARDED ? book.record(golem.getUUID()) : null;
-            if (record != null) record.setAway(true);
+            GolemRecord record = book.record(golem.getUUID());
+            // Taken away by another mod, also without ever falling: it is nobody's to look after any more.
+            if (record != null && (golem.getRemovalReason() == Entity.RemovalReason.DISCARDED
+                    || golem.getRemovalReason() == Entity.RemovalReason.KILLED && record.state() == GolemRecord.State.ALIVE)) record.setAway(true);
         }
     }
 
@@ -126,6 +131,7 @@ public final class GolemRuleEvents {
         record.setAway(false);
         // The book is written at once when a golem wakes, the world later: after a crash it can know of a death that never was.
         if (golem.isAlive()) record.neverFell();
+        if (golem.isAlive() && record.takeRenamed()) golem.setCustomName(record.name().isEmpty() ? null : Component.literal(record.name()));
         if (golem instanceof IronGolem iron && golem.isAlive() && VillageGolem.isIronGolem(iron)) VillageGolem.of(iron).setUpgrades(record.upgrades());
     }
 
@@ -145,10 +151,12 @@ public final class GolemRuleEvents {
     public static void onServerTick(ServerTickEvent.Post event) {
         GolemLoads.get(event.getServer()).look();
         GolemErrands.tick(event.getServer());
+        com.alex.test.village.golem.day.GolemDay.tick(event.getServer());
         if (event.getServer().getTickCount() % 40 != 0) return;
         GolemWaking.endForgotten();
         com.alex.test.village.golem.upgrade.GolemFitting.endForgotten();
         GolemBook.get(event.getServer()).tellPlayers();
+        GolemBook.get(event.getServer()).forgetRests();
         GolemHelping.look(event.getServer());
     }
 
@@ -159,5 +167,11 @@ public final class GolemRuleEvents {
         GolemWaking.forgetAll();
         GolemHelping.forgetAll();
         com.alex.test.village.golem.upgrade.GolemFitting.forgetAll();
+        com.alex.test.village.golem.day.GolemDay.forgetAll();
+        GolemSeat.forgetAll();
+        GolemLogs.clear();
+        GolemRescueGoal.clearAll();
+        VillageFires.clear();
+        SnowDouseGoal.clear();
     }
 }

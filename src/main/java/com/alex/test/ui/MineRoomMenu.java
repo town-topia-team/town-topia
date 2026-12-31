@@ -11,7 +11,6 @@ import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.claims.RoomRights;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.druid.behavior.MineRegrowth;
-import com.alex.test.village.villagers.miner.MineReport;
 import com.alex.test.village.villagers.miner.MineReservations;
 import com.alex.test.village.villagers.miner.MineSettings;
 import com.alex.test.village.villagers.miner.MineShaftPlan;
@@ -53,13 +52,27 @@ import java.util.UUID;
  * while it is open when anything changed. Nothing here loads a chunk: with the
  * mine's chunks unloaded only its status and settings are sent.
  */
-public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMenu {
+public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMenu, WorkRoomMenu {
 
     /** Cobblestone the miner set against water or lava. */
     public record Seal(BlockPos pos, boolean lava) {}
 
     /** A village miner or druid standing in the mine. */
-    public record Worker(BlockPos pos, String name, boolean druid) {}
+    public record Worker(BlockPos pos, String name, boolean druid, int entityId) {}
+
+    /**
+     * How the tunnels run in this rock: lengths, what stops the main tunnel (null: its set length) and how many side
+     * tunnels are cut short by what. {@code main} is -1 while the plan is not known.
+     */
+    public record Tunnel(int main, @Nullable MineShaftPlan.Stop stop, int left, int right, int byBorder, int byMine, int byDig) {
+        static final Tunnel UNKNOWN = new Tunnel(-1, null, 0, 0, 0, 0, 0);
+        static Tunnel of(MineShaftPlan plan) {
+            return new Tunnel(plan.corridorLength(), plan.corridorStop(), plan.leftLength(), plan.rightLength(),
+                    plan.branchesCut(MineShaftPlan.Stop.BORDER), plan.branchesCut(MineShaftPlan.Stop.NEXT_MINE),
+                    plan.branchesCut(MineShaftPlan.Stop.DIG_SITE));
+        }
+        public boolean known() { return main >= 0; }
+    }
 
     /**
      * Everything the screen shows.
@@ -69,14 +82,15 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
      * @param dug      plan cells (floor level) with nothing left to dig
      * @param undug    plan cells with rock still in them
      * @param ores     ore blocks touching an open cell, so only ore the tunnels show
-     * @param tunnel   the Mayor card's tunnel lines ({@link MineReport#tunnelRows}), "label\tvalue"
+     * @param tunnel   how far the tunnels really go
+     * @param mainOres the ores most common at this height, by {@link OreHeights.Ore#id}
      * @param holder   who holds the mine's claim, or ""
      */
     public record Snapshot(boolean valid, boolean loaded, BlockPos mouth, Direction direction,
                            MineSettings settings, int villageSides,
                            List<BlockPos> dug, List<BlockPos> undug, List<BlockPos> ores,
                            List<MineShaftPlan.End> ends, List<Seal> seals, List<Worker> workers,
-                           List<String> tunnel, int shaftY, String oresHere,
+                           Tunnel tunnel, List<String> mainOres,
                            String holder, boolean holderDruid) {
         /** Nothing left to dig, as far as the server could see. */
         public boolean workedOut() { return loaded && undug.isEmpty(); }
@@ -85,7 +99,7 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
 
         public Snapshot withSettings(MineSettings next) {
             return new Snapshot(valid, loaded, mouth, direction, next, villageSides, dug, undug, ores,
-                    ends, seals, workers, tunnel, shaftY, oresHere, holder, holderDruid);
+                    ends, seals, workers, tunnel, mainOres, holder, holderDruid);
         }
     }
 
@@ -142,10 +156,6 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         rights.write(buffer);
     }
 
-    public static String titleFor(MineBuilding mine) {
-        return "Manage " + mine.getDisplayName();
-    }
-
     // =========================================================================
     // Snapshot
     // =========================================================================
@@ -156,9 +166,9 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         MineSettings settings = village.mineSettings().get(id);
         int villageSides = village.minerSideBranchDistance();
         int shaftY = mine.mouth().getY();
-        List<String> oreNames = new ArrayList<>();
-        for (OreHeights.Ore ore : OreHeights.mainOres(shaftY)) oreNames.add(ore.label());
-        String oresHere = String.join(", ", oreNames);
+        List<String> oreIds = new ArrayList<>();
+        for (OreHeights.Ore ore : OreHeights.mainOres(shaftY)) oreIds.add(ore.id());
+        List<String> mainOres = List.copyOf(oreIds);
 
         String holder = "";
         boolean holderDruid = false;
@@ -175,15 +185,15 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         if (direction == null || !reservations.knows(id)) {
             return new Snapshot(mine.isValid(), false, mine.mouth(), direction == null ? Direction.NORTH : direction,
                     settings, villageSides, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), shaftY, oresHere, holder, holderDruid);
+                    Tunnel.UNKNOWN, mainOres, holder, holderDruid);
         }
         MineShaftPlan plan = MineReservations.planFor(mine, reservations, village);
-        List<String> tunnel = MineReport.tunnelRows(plan);
+        Tunnel tunnel = Tunnel.of(plan);
         BlockPos far = mine.mouth().relative(direction, Math.max(0, plan.corridorLength()));
         if (!level.isLoaded(mine.mouth()) || !level.isLoaded(far)) {
             return new Snapshot(mine.isValid(), false, mine.mouth(), direction, settings, villageSides,
                     List.of(), List.of(), List.of(), List.copyOf(plan.ends()), List.of(), List.of(),
-                    tunnel, shaftY, oresHere, holder, holderDruid);
+                    tunnel, mainOres, holder, holderDruid);
         }
 
         // Every read below asks isLoaded first: getBlockState on an unloaded
@@ -238,12 +248,12 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
             if (profession != Profession.MINER && profession != Profession.DRUID) continue;
             if (!box.contains(npc.getX(), npc.getY(), npc.getZ())) continue;
             workers.add(new Worker(npc.blockPosition(), VillageManager.displayName(model),
-                    profession == Profession.DRUID));
+                    profession == Profession.DRUID, npc.getId()));
         }
 
         return new Snapshot(mine.isValid(), true, mine.mouth(), direction, settings, villageSides,
                 List.copyOf(dug), List.copyOf(undug), List.copyOf(ores), List.copyOf(plan.ends()),
-                List.copyOf(sealList), List.copyOf(workers), tunnel, shaftY, oresHere, holder, holderDruid);
+                List.copyOf(sealList), List.copyOf(workers), tunnel, mainOres, holder, holderDruid);
     }
 
     /** True for lava, false for water, null when neither touches {@code pos}. */
@@ -296,10 +306,17 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
             buf.writeBlockPos(worker.pos());
             buf.writeUtf(worker.name(), 64);
             buf.writeBoolean(worker.druid());
+            buf.writeVarInt(worker.entityId());
         });
-        buffer.writeCollection(snapshot.tunnel(), (buf, line) -> buf.writeUtf(line, 256));
-        buffer.writeVarInt(snapshot.shaftY());
-        buffer.writeUtf(snapshot.oresHere(), 256);
+        Tunnel tunnel = snapshot.tunnel();
+        buffer.writeVarInt(tunnel.main() + 1);
+        buffer.writeVarInt(tunnel.stop() == null ? 0 : tunnel.stop().ordinal() + 1);
+        buffer.writeVarInt(tunnel.left());
+        buffer.writeVarInt(tunnel.right());
+        buffer.writeVarInt(tunnel.byBorder());
+        buffer.writeVarInt(tunnel.byMine());
+        buffer.writeVarInt(tunnel.byDig());
+        buffer.writeCollection(snapshot.mainOres(), (buf, ore) -> buf.writeUtf(ore, 32));
         buffer.writeUtf(snapshot.holder(), 64);
         buffer.writeBoolean(snapshot.holderDruid());
     }
@@ -323,14 +340,15 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
                     buf.readBoolean());
         });
         List<Seal> seals = buffer.readList(buf -> new Seal(buf.readBlockPos(), buf.readBoolean()));
-        List<Worker> workers = buffer.readList(buf -> new Worker(buf.readBlockPos(), buf.readUtf(64), buf.readBoolean()));
-        List<String> tunnel = buffer.readList(buf -> buf.readUtf(256));
-        int shaftY = buffer.readVarInt();
-        String oresHere = buffer.readUtf(256);
+        List<Worker> workers = buffer.readList(buf -> new Worker(buf.readBlockPos(), buf.readUtf(64), buf.readBoolean(), buf.readVarInt()));
+        int main = buffer.readVarInt() - 1, stop = buffer.readVarInt() - 1;
+        Tunnel tunnel = new Tunnel(main, stop >= 0 && stop < stops.length ? stops[stop] : null, buffer.readVarInt(), buffer.readVarInt(),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt());
+        List<String> mainOres = buffer.readList(buf -> buf.readUtf(32));
         String holder = buffer.readUtf(64);
         boolean holderDruid = buffer.readBoolean();
         return new Snapshot(valid, loaded, mouth, direction, settings, villageSides, dug, undug, ores, ends,
-                seals, workers, tunnel, shaftY, oresHere, holder, holderDruid);
+                seals, workers, tunnel, mainOres, holder, holderDruid);
     }
 
     // =========================================================================
@@ -351,13 +369,15 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
     }
 
     public Snapshot snapshot() { return snapshot; }
-    public UUID frameId() { return frameId; }
+    @Override public UUID frameId() { return frameId; }
+    /** The way in, at the height of feet. */
+    @Override public BlockPos doorPos() { return snapshot.mouth(); }
     public BlockPos framePos() { return framePos; }
     public String message() { return message; }
     public RoomRights rights() { return rights; }
-    public int version() { return version; }
+    @Override public int version() { return version; }
     /** The Mayor to go back to, or -1 when the mine's token opened this screen. */
-    public int mayorId() { return mayorId; }
+    @Override public int mayorId() { return mayorId; }
     @Nullable public VillageManager serverVillage() { return village; }
     @Nullable public MineBuilding serverMine() { return mine; }
 

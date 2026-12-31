@@ -242,8 +242,8 @@ public final class LibraryRoomScreen extends WorkRoomScreen<LibraryRoomMenu> {
 
     private static Component purpose(Book book) {
         return (switch (book.purpose()) {
-            case ORDER -> book.who().isBlank() ? Tr.c("screen.dynamicvillages.library.for.order", "Ordered on the Stock tab")
-                    : Tr.c("screen.dynamicvillages.library.for.order_by", "Ordered by %s on the Stock tab", book.who());
+            case ORDER -> book.who().isBlank() ? Tr.c("screen.dynamicvillages.library.for.order", "Ordered in a storage room")
+                    : Tr.c("screen.dynamicvillages.library.for.order_by", "Ordered by %s in a storage room", book.who());
             case TOOL -> Tr.c("screen.dynamicvillages.library.for.tool", "For %1$s: %2$s", book.who(), thing(book.tool()));
             case SPARE -> Tr.c("screen.dynamicvillages.library.for.spare", "A spare for new tools");
             case SALE -> Tr.c("screen.dynamicvillages.library.for.sale", "To sell to the visiting merchant");
@@ -305,6 +305,8 @@ public final class LibraryRoomScreen extends WorkRoomScreen<LibraryRoomMenu> {
     }
 
     /** Orders that are not on the enchanter's list, each with why. */
+    @Override String slipTitle() { return Tr.s("screen.dynamicvillages.library.slips", "Books now and next"); }
+
     @Override List<Slip> moreSlips(boolean anyWork) {
         List<Slip> slips = new ArrayList<>();
         for (Waiting waiting : outlook().waiting()) {
@@ -385,7 +387,7 @@ public final class LibraryRoomScreen extends WorkRoomScreen<LibraryRoomMenu> {
             case LAPIS_KEPT -> idea(Items.LAPIS_LAZULI, Tr.s("screen.dynamicvillages.library.idea.kept", "The lapis is kept for you"),
                     Tr.s("screen.dynamicvillages.library.idea.kept.how", "The enchanter leaves %s in storage for you, so the next book waits. Lower Lapis to leave for me in its settings, or wait for miners to bring more.", count));
             case LAPIS_HELD -> idea(Items.LAPIS_LAZULI, Tr.s("screen.dynamicvillages.library.idea.held", "The lapis is held back"),
-                    Tr.s("screen.dynamicvillages.library.idea.held.how", "Orders on the Stock tab of the storage room keep it for something else, so the next book waits."));
+                    Tr.s("screen.dynamicvillages.library.idea.held.how", "Orders in a storage room keep it for something else, so the next book waits."));
             case BLANKS -> idea(Items.BOOK, Tr.s("screen.dynamicvillages.library.idea.blanks", "No blank book to use"),
                     Tr.s("screen.dynamicvillages.library.idea.blanks.how", "With Paper and Book Crafting on in its settings, the enchanter makes them from a Farmer's sugar cane and a Butcher's leather. Things you put in storage yourself don't count."));
             case TABLE -> idea(Items.ENCHANTING_TABLE, count == 1 ? Tr.s("screen.dynamicvillages.library.idea.table", "1 more enchanting table")
@@ -571,7 +573,7 @@ public final class LibraryRoomScreen extends WorkRoomScreen<LibraryRoomMenu> {
             hit(x, y, width, BOOK_H, null, bookTip(book, best, needShelves, needLevel), List.of());
             y += BOOK_H;
         }
-        return drawNote(graphics, Tr.s("screen.dynamicvillages.library.books.note", "Order a book on the Stock tab of the storage room."), x + 1, y + 5, width - 2, StorageUi.MUTED);
+        return drawNote(graphics, Tr.s("screen.dynamicvillages.library.books.note", "Order a book on the Orders tab of the storage room."), x + 1, y + 5, width - 2, StorageUi.MUTED);
     }
 
     private static List<Component> bookTip(int book, int best, int shelves, int level) {

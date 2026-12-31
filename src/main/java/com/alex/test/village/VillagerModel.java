@@ -286,6 +286,8 @@ public final class VillagerModel {
     private int waterExitStuckCheckTimer;
     private int waterExitStuckPeriods;
     private int uiPauseTicks;
+    /** That pause is a player's open screen: on a ladder it stays at its height ({@link NpcEntity#holdOnLadder}). */
+    private boolean hangsOn;
     private double lastWaterExitCheckX = Double.NaN;
     private double lastWaterExitCheckZ = Double.NaN;
     /** Game time the current swim-out began, or -1. Only its log lines read it. */
@@ -580,9 +582,11 @@ public final class VillagerModel {
     public void pauseMovingForUi() {
         if (puppet == null) return;
         uiPauseTicks = UI_PAUSE_GRACE_TICKS;
+        hangsOn = !brain.careHoldActive();   // a cleric's patient comes down to the cleric all the same
         puppet.setLadderClimbTarget(null);
         puppet.getNavigation().stop();
         puppet.holdStillForAnimation();
+        if (hangsOn) puppet.holdOnLadder();
         puppet.setAnimation(VillagerAnimationState.IDLE);
     }
 
@@ -594,6 +598,7 @@ public final class VillagerModel {
     public void holdStillForCare() {
         if (puppet == null) return;
         uiPauseTicks = UI_PAUSE_GRACE_TICKS;
+        hangsOn = false;                 // on a ladder it comes down, or the cleric could not get to it
         puppet.setLadderClimbTarget(null);
         puppet.getNavigation().stop();
         puppet.holdStillForAnimation();
@@ -733,6 +738,7 @@ public final class VillagerModel {
                 puppet.setLadderClimbTarget(null);
                 puppet.getNavigation().stop();
                 puppet.holdStillForAnimation();
+                if (hangsOn && !rising) puppet.holdOnLadder();
             }
             return;
         }
@@ -1890,21 +1896,7 @@ public final class VillagerModel {
     private boolean tryRecoverToBestVillageNode(NavGraph graph) {
         if (puppet == null || graph == null || !(puppet.level() instanceof ServerLevel sl)) return false;
 
-        NavNode best = null;
-        double bestDist = Double.MAX_VALUE;
-        BlockPos current = puppet.blockPosition();
-        for (NavNode node : graph.allNodes()) {
-            if (!node.isRoutable()) continue;
-            if (!NavGraph.hasStandingRoom(sl, node)) continue;
-            if (!hasEntityRoomAt(puppet, node)) continue;
-
-            double dist = node.feetPos().distSqr(current);
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = node;
-            }
-        }
-
+        NavNode best = InsideBorder.nearestInside(graph, sl, puppet);
         if (best == null) return false;
         if (!placeReady(best, "border rescue")) return false;
 

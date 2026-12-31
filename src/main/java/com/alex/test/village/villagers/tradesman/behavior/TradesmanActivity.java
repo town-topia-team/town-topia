@@ -1975,6 +1975,8 @@ public final class TradesmanActivity extends WorkActivity {
         // A merchant with an empty purse buys nothing more today.
         if (merchant.purse() == 0) return List.of();
         Map<Item, Integer> stored = TradesmanSalePolicy.storedSaleItems(ctx.level(), ctx.mgr());
+        // What a building on order still takes is not for sale.
+        Map<Item, Integer> forOrders = com.alex.test.village.villagers.builder.project.BuildOrders.keptForOrders(ctx.mgr(), ctx.level());
         List<Good> goods = new ArrayList<>();
         Set<Item> seen = new HashSet<>();
         for (MerchantOffer offer : merchant.getOffers()) {
@@ -1982,7 +1984,7 @@ public final class TradesmanActivity extends WorkActivity {
             Item item = MerchantCatalog.item(offer);
             if (!seen.add(item) || !salePermitted(ctx, item) || isBenched(ctx, item)) continue;
             int inStorage = stored.getOrDefault(item, 0);
-            int units = inStorage + saleCount(ctx, item) - reserveFor(ctx, new ItemStack(item, 1));
+            int units = inStorage + saleCount(ctx, item) - reserveFor(ctx, new ItemStack(item, 1), forOrders.getOrDefault(item, 0));
             int price = priceFor(ctx, merchant, offer);
             int lot = MerchantPricing.lotSize(item);
             // Not even one lot left in the merchant's purse for this good.
@@ -2273,13 +2275,15 @@ public final class TradesmanActivity extends WorkActivity {
      * reserve, so the floor never actually held anything back.
      *
      * <p>The Sale items tab's own number for the item beats the Behaviour tab's.
+     *
+     * @param forOrders what the Builder's orders still need of it
      */
-    private static int reserveFor(Context ctx, ItemStack sample) {
+    private static int reserveFor(Context ctx, ItemStack sample, int forOrders) {
         // The storage screen's stock limit keeps dish ingredients back from sale
         // too, and so do the archers' quivers and arrow makings.
         int stock = StockReserves.get(ctx.level().getServer())
                 .reservedAmount(ctx.mgr(), ctx.level(), sample.getItem())
-                + com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(ctx.mgr(), sample.getItem());
+                + com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(ctx.mgr(), sample.getItem()) + forOrders;
         int foodPerVillager = ProfessionSettings.of(ctx.npc(), TradesmanSettingsSchema.SCHEMA)
                 .getInt(TradesmanSettingsSchema.FOOD_KEEP_PER_VILLAGER);
         return TradesmanSalePolicy.keptBack(VillageItemOwnership.isVillagerFood(sample),

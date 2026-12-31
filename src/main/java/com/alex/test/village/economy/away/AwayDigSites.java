@@ -272,6 +272,13 @@ public final class AwayDigSites implements DigGrid {
     private record Find(java.util.UUID site, long day, String item, int count, boolean rare, String who) {}
 
     private final List<Find> finds = new ArrayList<>();
+    /** Blocks brushed so deep that a piece of the old golem could have lain there. */
+    private int deep;
+
+    /** A block dug away, {@code depth} below the rim's ground. */
+    public void noteDepth(int depth) {
+        if (com.alex.test.village.golem.AncientFinds.isDeepEnough(depth)) deep++;
+    }
 
     /** A Relic Hunter's find away, for the Dig Site screen's finds list. */
     public void noteFind(DigSiteBuilding site, long day, net.minecraft.world.item.ItemStack find, boolean rare, String who) {
@@ -287,6 +294,10 @@ public final class AwayDigSites implements DigGrid {
         }
         if (!finds.isEmpty()) mgr.markPersistentDataDirty();
         finds.clear();
+        if (deep > 0 && com.alex.test.village.WalkFeel.ancientGolem) {
+            com.alex.test.village.golem.GolemBook.get(level.getServer()).dugDeepAway(mgr.getVillageId(), deep);
+        }
+        deep = 0;
         for (int pass = 0; pass < 2; pass++) {
             List<Long> keys = new ArrayList<>();
             for (Map.Entry<Long, BlockState> entry : seen.entrySet()) {

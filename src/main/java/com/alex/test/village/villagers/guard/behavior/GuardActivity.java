@@ -217,6 +217,7 @@ public final class GuardActivity extends WorkActivity {
     /** Ticks until the swing in progress lands its blow; 0 when none is pending. */
     private int strikeIn;
     private int patrolPause;
+    private final com.alex.test.village.villagers.guard.behavior.patrol.OffTheToller offTheToller = new com.alex.test.village.villagers.guard.behavior.patrol.OffTheToller();
     private int protectPause;
     private int protectRepathCooldown;
     private int combatCooldown;
@@ -506,6 +507,15 @@ public final class GuardActivity extends WorkActivity {
             return Status.DONE;
         }
 
+        // Nothing to do about the Toller: away from him before any patrol, or it stood there and looked on.
+        if (offTheToller.isNeeded(ctx)) {
+            if (!offTheToller.isWalking()) {
+                cancelPatrol(ctx);
+                cancelGuardPostPatrol(ctx);
+            }
+            if (offTheToller.tick(ctx)) return Status.RUNNING;
+        }
+
         // A patrol drawn on the village map comes before the guard posts and before walking about.
         if (routePatrol.isWanted(ctx)) {
             stopVillagePatrol(ctx);
@@ -537,6 +547,7 @@ public final class GuardActivity extends WorkActivity {
     }
 
     private void cancelPatrol(Context ctx) {
+        offTheToller.stop(ctx);
         routePatrol.cancel(ctx);
         stopVillagePatrol(ctx);
     }
@@ -1243,7 +1254,7 @@ public final class GuardActivity extends WorkActivity {
     }
 
     /**
-     * Closes on {@code foe}: straight at it with vanilla navigation when it is
+     * Closes on {@code foe}: by the walk every body shares ({@code GuardFootwork}) when it is
      * near, level and in sight, else along the village graph to a spot within
      * reach of it. The target is dropped only after several tries find no way.
      */
@@ -1730,6 +1741,7 @@ public final class GuardActivity extends WorkActivity {
             patrolMove = null;
             patrolPause = 0;
         }
+
 
         if (patrolPause > 0) {
             patrolPause--;

@@ -22,7 +22,19 @@ public enum PutOff {
     /** The place of its other half (a door's top, a bed's head) is taken. */
     OTHER_HALF,
     /** Placed four times, and gone again each time (leaves that wither, ice that melts). Only once the order is done. */
-    WONT_STAY;
+    WONT_STAY,
+    /** Taking down: something that is not his hangs on it or stands on it, and would fall. */
+    HOLDS_UP,
+    /** Taking down: somebody sleeps in this bed. */
+    IN_USE,
+    /** An armour stand ({@link OrderStands}): something fills its place. */
+    NO_ROOM,
+    /** Taking down: somebody hung armour on this armour stand. */
+    DRESSED,
+    /** Somebody put a door, bed or window of their own there before he came to it; it stays. */
+    YOURS,
+    /** There was none of the block, and he was not to wait for it ({@link BuildProjects.Project#goesWithout}). Only once the order is done. */
+    NONE_HAD;
 
     private static final PutOff[] ALL = values();
 

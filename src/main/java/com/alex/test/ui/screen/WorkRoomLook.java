@@ -8,8 +8,9 @@ import javax.annotation.Nullable;
 
 /**
  * What the windows of the work rooms ({@link WorkRoomScreen}) are made of (12-26): the mod's own window with the room's
- * wall behind it, in the mod's greys, and the paper order slips. The Kitchen's wall is tiled, the Forge's is of iron
- * plates, the School's of boards with a blackboard, the Library's of shelves full of books, the Merchant Stall's of bricks under an awning. All that is read or clicked is the mod's: the villager window's header with its green line,
+ * wall behind it, in the mod's greys. The paper slips are only the Tradesman's settings window's now ({@link TradesmanSettingsScreen}). The Kitchen's wall is tiled, the Forge's is of iron
+ * plates, the School's of boards, the Library's of shelves full of books, the Infirmary's of plaster, the Merchant Stall's of bricks, the
+ * Archery Range's of upright logs, the Watchtower's of cut stone. All that is read or clicked is the mod's: the villager window's header with its green line,
  * panels and bars, the Mayor's tabs with item icons, and the cards, slots and switches of {@link StorageUi}.
  */
 final class WorkRoomLook {
@@ -32,11 +33,10 @@ final class WorkRoomLook {
     private static final int PLATE_W = 44, PLATE_H = 30, PLATE = 0xFF2E2F31, PLATE_OTHER = 0xFF292A2C, PLATE_LIGHT = 0xFF414346,
             PLATE_DARK = 0xFF151617, RIVET = 0xFF54575B, RIVET_DARK = 0xFF1B1C1E;
 
-    /** One upright board of the School's wall: how wide, the colours of two next to each other and its edges; then the blackboard. */
-    private static final int BOARD_W = 20, BOARD = 0xFF2D2C2A, BOARD_OTHER = 0xFF292826, BOARD_LIGHT = 0xFF3B3A37, BOARD_DARK = 0xFF171615,
-            SLATE = 0xFF1F2A25, SLATE_FRAME = 0xFF45413A, CHALK_LEDGE = 0xFF314139, CHALK = 0x24FFFFFF;
+    /** One upright board of the School's wall: how wide, the colours of two next to each other and its edges. */
+    private static final int BOARD_W = 20, BOARD = 0xFF2D2C2A, BOARD_OTHER = 0xFF292826, BOARD_LIGHT = 0xFF3B3A37, BOARD_DARK = 0xFF171615;
 
-    /** One shelf of the Library's wall: how high, how far apart its uprights are, the wood and the dark behind the books; the books' colours, dull enough to read slips before. */
+    /** One shelf of the Library's wall: how high, how far apart its uprights are, the wood and the dark behind the books; the books' colours. */
     private static final int SHELF_H = 30, UPRIGHT_STEP = 88, SHELF_WOOD = 0xFF3A2D21, SHELF_LIGHT = 0xFF4C3C2C, SHELF_DARK = 0xFF1C150F, SHELF_BACK = 0xFF14110E;
     private static final int[] SPINES = {0xFF3D2620, 0xFF27332A, 0xFF27303D, 0xFF3A3427, 0xFF33292F, 0xFF2F2E2C};
 
@@ -44,9 +44,30 @@ final class WorkRoomLook {
     private static final int BRICK_W = 22, BRICK_H = 9, BRICK = 0xFF2B2A29, BRICK_OTHER = 0xFF302E2C, BRICK_LIGHT = 0xFF373533, MORTAR = 0xFF191817,
             AWNING_H = 20, STRIPE_W = 14, AWNING = 0xFF2F5237, AWNING_OTHER = 0xFF4A4C4A;
 
-    /** An order slip: its size, and how far apart two hang. */
+    /** One upright log of the Archery Range's wall: how wide, and its bark from the lit side to the dark one with the cracks in it. */
+    private static final int LOG_W = 18, LOG = 0xFF2E2923, LOG_OTHER = 0xFF2A2620, LOG_LIGHT = 0xFF3C362E, LOG_SHADE = 0xFF221E19, LOG_DARK = 0xFF13110E, LOG_CRACK = 0xFF1D1915;
+
+    /** One cut stone of the Watchtower's wall: how big, the colours of the stones, their lit and dark edges and what is between two. */
+    private static final int ASHLAR_W = 38, ASHLAR_H = 18, ASHLAR_LIGHT = 0xFF3D3E3F, ASHLAR_DARK = 0xFF1F2021, JOINT = 0xFF131414;
+    private static final int[] ASHLAR = {0xFF2D2E2F, 0xFF2A2B2C, 0xFF303132, 0xFF2B2C2C};
+
+    /** The Town Hall's wall: dark red paper with dots over dark panels. */
+    private static final int HALL_PAPER = 0xFF3A1F22, PAPER_STRIPE = 0xFF41242A, PAPER_DOT = 0xFF6E4A35, WAINSCOT = 0xFF2B1D12, MOULDING = 0xFF6B4A2A,
+            PANEL_LIGHT = 0xFF3A281A, PANEL_IN = 0xFF2F2015, PANEL_EDGE = 0xFF17100A;
+
+    /** The Infirmary's wall: plaster in two shades with its flecks between dark posts. */
+    private static final int POST_STEP = 84, POST_W = 6, PLASTER = 0xFF2F302D, PLASTER_LIGHT = 0xFF353632, PLASTER_DARK = 0xFF282926,
+            POST_WOOD = 0xFF33291F, POST_LIGHT = 0xFF44372A, POST_DARK = 0xFF19140F;
+
+    /** One board of the storeroom's wall: how big, its colours, its grain, what is between two, and the nails. */
+    private static final int PLANK_W = 74, PLANK_H = 16, PLANK_LIGHT = 0xFF42362A, PLANK_GRAIN = 0xFF261E16, PLANK_GAP = 0xFF17110C, NAIL = 0xFF5B5348;
+    private static final int[] PLANK = {0xFF2F261D, 0xFF2B231B, 0xFF33291F};
+
+    /** A paper slip: its size, and how far apart two hang. */
     static final int SLIP_W = 22, SLIP_H = 27, SLIP_STEP = 28;
     static final int SLOT = 18, SLOT_STEP = 20;
+    /** On a tab that never moves: from the left of its picture to its name. */
+    static final int TAB_TEXT = 20;
     /** How far the header sticks out over the wall on both sides, as the hood over a stove. */
     private static final int HOOD_OVER = 4;
 
@@ -64,9 +85,9 @@ final class WorkRoomLook {
         wall(graphics, x, y, width, height, headH, () -> plates(graphics, x, y + headH, x + width, y + height));
     }
 
-    /** The School's wall of upright boards, the same way, with a blackboard from the header down to {@code slateBottom}, as wide as {@code slateRight}. */
+    /** The School's wall of upright boards, the same way. */
     @SuppressWarnings("deprecation")
-    static void boardedWall(GuiGraphics graphics, int x, int y, int width, int height, int headH, int slateRight, int slateBottom) {
+    static void boardedWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
         wall(graphics, x, y, width, height, headH, () -> graphics.drawManaged(() -> {
             int top = y + headH, right = x + width, bottom = y + height;
             int column = 0;
@@ -75,13 +96,6 @@ final class WorkRoomLook {
                 graphics.fill(left, top, end, bottom, column % 2 == 0 ? BOARD : BOARD_OTHER);
                 graphics.fill(left, top, left + 1, bottom, BOARD_LIGHT);
                 if (end == left + BOARD_W) graphics.fill(end - 1, top, end, bottom, BOARD_DARK);
-            }
-            graphics.fill(x, top, slateRight, slateBottom, SLATE_FRAME);
-            graphics.fill(x, top, slateRight - 2, slateBottom - 2, SLATE);
-            graphics.fill(x, slateBottom - 3, slateRight - 2, slateBottom - 2, CHALK_LEDGE);
-            // Chalk that was not wiped off well, past the seven slips of a day.
-            for (int i = 0, at = x + 8 + 7 * SLIP_STEP + 24; at + 24 < slateRight - 6; i++, at += 37) {
-                graphics.fill(at, top + 9 + i * 5 % 11, at + 24, top + 10 + i * 5 % 11, CHALK);
             }
         }));
     }
@@ -125,14 +139,14 @@ final class WorkRoomLook {
         graphics.disableScissor();
     }
 
-    /** The Merchant Stall's wall, the same way: dark bricks, and under the header a striped awning that the slips hang before. */
-    static void stallWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
-        wall(graphics, x, y, width, height, headH, () -> bricks(graphics, x, y + headH, x + width, y + height));
+    /** The Merchant Stall's wall, the same way: dark bricks; {@code awning}: under the header a striped one, for the slips of the Tradesman's window. */
+    static void stallWall(GuiGraphics graphics, int x, int y, int width, int height, int headH, boolean awning) {
+        wall(graphics, x, y, width, height, headH, () -> bricks(graphics, x, y + headH, x + width, y + height, awning));
     }
 
     /** Drawn in one go. The awning is as wide as the window; its stripes end in scallops with a shadow on the bricks. */
     @SuppressWarnings("deprecation")
-    private static void bricks(GuiGraphics graphics, int x, int y, int right, int bottom) {
+    private static void bricks(GuiGraphics graphics, int x, int y, int right, int bottom, boolean awning) {
         graphics.enableScissor(x, y, right, bottom);
         graphics.drawManaged(() -> {
             graphics.fill(x, y, right, bottom, MORTAR);
@@ -145,7 +159,7 @@ final class WorkRoomLook {
                 }
             }
             int stripe = 0;
-            for (int left = x; left < right; left += STRIPE_W, stripe++) {
+            for (int left = x; awning && left < right; left += STRIPE_W, stripe++) {
                 int end = left + STRIPE_W, color = stripe % 2 == 0 ? AWNING : AWNING_OTHER, low = y + AWNING_H;
                 graphics.fill(left, low, end, low + 6, 0x70000000);
                 graphics.fill(left, y, end, low, color);
@@ -157,7 +171,154 @@ final class WorkRoomLook {
         graphics.disableScissor();
     }
 
-    private static void wall(GuiGraphics graphics, int x, int y, int width, int height, int headH, Runnable cladding) {
+    /** The Archery Range's wall, the same way: a palisade of upright logs. */
+    static void logWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        wall(graphics, x, y, width, height, headH, () -> logs(graphics, x, y + headH, x + width, y + height));
+    }
+
+    /** Where the bark is cracked goes by the log, so it never changes. Drawn in one go. */
+    @SuppressWarnings("deprecation")
+    private static void logs(GuiGraphics graphics, int x, int y, int right, int bottom) {
+        graphics.enableScissor(x, y, right, bottom);
+        graphics.drawManaged(() -> {
+            int log = 0;
+            for (int left = x; left < right; left += LOG_W, log++) {
+                int end = left + LOG_W;
+                graphics.fill(left, y, end, bottom, log % 2 == 0 ? LOG : LOG_OTHER);
+                graphics.fill(left + 2, y, left + 5, bottom, LOG_LIGHT);
+                graphics.fill(end - 5, y, end - 1, bottom, LOG_SHADE);
+                graphics.fill(end - 1, y, end, bottom, LOG_DARK);
+                graphics.fill(left, y, left + 1, bottom, LOG_SHADE);
+                int mix = log * 7919 + 17;
+                for (int top = y - 10; top < bottom; ) {
+                    mix = mix * 1103515245 + 12345;
+                    int pick = mix >>> 16, crack = left + 5 + pick % 8, high = 9 + (pick >> 3) % 15;
+                    graphics.fill(crack, top, crack + 1, top + high, LOG_CRACK);
+                    top += high + 3 + (pick >> 7) % 8;
+                }
+            }
+        });
+        graphics.disableScissor();
+    }
+
+    /** The Watchtower's wall, the same way: big cut stones. */
+    static void stoneWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        wall(graphics, x, y, width, height, headH, () -> stones(graphics, x, y + headH, x + width, y + height));
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void stones(GuiGraphics graphics, int x, int y, int right, int bottom) {
+        graphics.enableScissor(x, y, right, bottom);
+        graphics.drawManaged(() -> {
+            graphics.fill(x, y, right, bottom, JOINT);
+            int row = 0;
+            for (int top = y; top < bottom; top += ASHLAR_H, row++) {
+                int column = 0, low = top + ASHLAR_H - 1;
+                for (int left = x - (row % 2 == 0 ? 0 : ASHLAR_W / 2); left < right; left += ASHLAR_W, column++) {
+                    int end = left + ASHLAR_W - 1;
+                    graphics.fill(left, top, end, low, ASHLAR[(row * 5 + column * 3) % ASHLAR.length]);
+                    graphics.fill(left, top, end, top + 1, ASHLAR_LIGHT);
+                    graphics.fill(left, top, left + 1, low, ASHLAR_LIGHT);
+                    graphics.fill(left, low - 1, end, low, ASHLAR_DARK);
+                    graphics.fill(end - 1, top, end, low, ASHLAR_DARK);
+                }
+            }
+        });
+        graphics.disableScissor();
+    }
+
+    /** The storeroom's wall: long boards nailed up lying, their ends shifted from row to row. */
+    static void storeWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        wall(graphics, x, y, width, height, headH, () -> lyingBoards(graphics, x, y + headH, x + width, y + height));
+    }
+
+    /** The grain of a board goes by its place, so it never changes. Drawn in one go. */
+    @SuppressWarnings("deprecation")
+    private static void lyingBoards(GuiGraphics graphics, int x, int y, int right, int bottom) {
+        graphics.enableScissor(x, y, right, bottom);
+        graphics.drawManaged(() -> {
+            int row = 0;
+            for (int top = y; top < bottom; top += PLANK_H, row++) {
+                int board = 0, low = top + PLANK_H - 1;
+                for (int left = x - row * 37 % PLANK_W; left < right; left += PLANK_W, board++) {
+                    int end = left + PLANK_W - 1, grain = (row * 13 + board * 29) % 40;
+                    graphics.fill(left, top, end, low, PLANK[(row * 3 + board) % 3 == 0 ? 2 : (row + board) % 2]);
+                    graphics.fill(left, top, end, top + 1, PLANK_LIGHT);
+                    graphics.fill(left + 8 + grain, top + 6, Math.min(end, left + 30 + grain), top + 7, PLANK_GRAIN);
+                    graphics.fill(left + 20 + grain / 2, top + 10, left + 34 + grain / 2, top + 11, PLANK_GRAIN);
+                    graphics.fill(end, top, end + 1, low, PLANK_GAP);
+                    for (int nail = left + 2; nail < end; nail += PLANK_W - 7) {
+                        for (int at = top + 4; at < low; at += 7) {
+                            graphics.fill(nail, at, nail + 2, at + 2, PLANK_GAP);
+                            graphics.fill(nail, at, nail + 1, at + 1, NAIL);
+                        }
+                    }
+                }
+                graphics.fill(x, low, right, low + 1, PLANK_GAP);
+            }
+        });
+        graphics.disableScissor();
+    }
+
+    /** The Infirmary's wall, the same way: plaster between timber posts. */
+    static void plasterWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        wall(graphics, x, y, width, height, headH, () -> plaster(graphics, x, y + headH, x + width, y + height));
+    }
+
+    /** Drawn in one go. */
+    @SuppressWarnings("deprecation")
+    private static void plaster(GuiGraphics graphics, int x, int y, int right, int bottom) {
+        graphics.enableScissor(x, y, right, bottom);
+        graphics.drawManaged(() -> {
+            graphics.fill(x, y, right, bottom, PLASTER);
+            int mix = 4211;
+            for (int top = y + 2; top < bottom; top += 5) {
+                for (int left = x; left < right; ) {
+                    mix = mix * 1103515245 + 12345;
+                    int pick = mix >>> 16, wide = 3 + pick % 7;
+                    left += 6 + (pick >> 3) % 30;
+                    graphics.fill(left, top + (pick >> 8) % 4, left + wide, top + 1 + (pick >> 8) % 4, (pick >> 11) % 2 == 0 ? PLASTER_LIGHT : PLASTER_DARK);
+                    left += wide;
+                }
+            }
+            for (int left = x; left < right; left += POST_STEP) {
+                graphics.fill(left, y, left + POST_W, bottom, POST_WOOD);
+                graphics.fill(left, y, left + 1, bottom, POST_LIGHT);
+                graphics.fill(left + POST_W - 1, y, left + POST_W, bottom, POST_DARK);
+            }
+        });
+        graphics.disableScissor();
+    }
+
+    /** The Town Hall's wall, the same way: striped paper over wooden panels. */
+    static void hallWall(GuiGraphics graphics, int x, int y, int width, int height, int headH) {
+        wall(graphics, x, y, width, height, headH, () -> paperAndPanels(graphics, x, y + headH, x + width, y + height));
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void paperAndPanels(GuiGraphics graphics, int x, int y, int right, int bottom) {
+        int rail = y + (bottom - y) * 3 / 5;
+        graphics.enableScissor(x, y, right, bottom);
+        graphics.drawManaged(() -> {
+            graphics.fill(x, y, right, rail, HALL_PAPER);
+            for (int left = x; left < right; left += 16) {
+                graphics.fill(left, y, left + 8, rail, PAPER_STRIPE);
+                for (int dot = y + 8 + (left - x) / 16 % 2 * 8; dot < rail; dot += 16) graphics.fill(left + 11, dot, left + 13, dot + 2, PAPER_DOT);
+            }
+            graphics.fill(x, rail, right, bottom, WAINSCOT);
+            graphics.fill(x, rail, right, rail + 3, MOULDING);
+            graphics.fill(x, rail + 3, right, rail + 4, PANEL_EDGE);
+            for (int left = x + 6; left < right; left += 46) {
+                graphics.fill(left, rail + 10, left + 38, bottom - 8, PANEL_EDGE);
+                graphics.fill(left + 1, rail + 11, left + 38, bottom - 8, PANEL_LIGHT);
+                graphics.fill(left + 2, rail + 12, left + 37, bottom - 9, PANEL_IN);
+            }
+        });
+        graphics.disableScissor();
+    }
+
+    /** The wall, its shadow and the header; {@code cladding} draws what the wall is made of. */
+    static void wall(GuiGraphics graphics, int x, int y, int width, int height, int headH, Runnable cladding) {
         int right = x + width, bottom = y + height;
         graphics.fill(x + 3, y + headH, right + 3, bottom + 3, 0x55000000);
         graphics.fill(x - 1, y + headH, right + 1, bottom + 1, StorageUi.OUTER);
@@ -259,6 +420,43 @@ final class WorkRoomLook {
         } else if (mark != null) {
             graphics.renderItemDecorations(font, icon, iconX, y + 3, mark);
         }
+    }
+
+    /** A tab that is as wide open as shut, so none of them ever moves: always its picture with its name beside it; only the colour says which is open. */
+    static void steadyTab(GuiGraphics graphics, Font font, int x, int y, int width, int height, ItemStack icon, String label,
+                          @Nullable String mark, boolean open, boolean hover) {
+        graphics.fill(x - 1, y - 1, x + width + 1, y + height + 1, StorageUi.OUTER);
+        graphics.fill(x, y, x + width, y + height, StorageUi.PANEL_BORDER);
+        graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, open ? TAB_OPEN : hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
+        int left = x + (width - TAB_TEXT - font.width(label)) / 2;
+        graphics.renderFakeItem(icon, left, y + 3);
+        if (mark != null) graphics.renderItemDecorations(font, icon, left, y + 3, mark);
+        graphics.drawString(font, label, left + TAB_TEXT, y + 7, open ? StorageUi.TEXT : StorageUi.MUTED, false);
+        if (open) graphics.fill(x + 1, y + height - 2, x + width - 1, y + height, StorageUi.ACCENT);
+    }
+
+    /** A wide button, green while it can be clicked. */
+    static void bigButton(GuiGraphics graphics, Font font, ItemStack icon, String label, boolean on, boolean hover, int x, int y, int width, int height) {
+        graphics.fill(x, y, x + width, y + height, on ? hover ? StorageUi.TEXT : StorageUi.ACCENT : StorageUi.PANEL_BORDER);
+        graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, on ? hover ? 0xFF4A6E50 : StorageUi.ROW_SELECTED : StorageUi.ROW_DISABLED);
+        String shown = StorageUi.trim(font, label, width - 30);
+        int left = x + (width - 20 - font.width(shown)) / 2;
+        graphics.renderFakeItem(icon, left, y + 3);
+        if (!on) fade(graphics, left - 1, y + 2, SLOT, SLOT, false);
+        graphics.drawString(font, shown, left + 20, y + 7, on ? StorageUi.TEXT : StorageUi.MUTED, false);
+    }
+
+    /** The same without a colour of its own, for what is no everyday click. */
+    static void plainButton(GuiGraphics graphics, Font font, String label, boolean on, boolean hover, int x, int y, int width, int height) {
+        StorageUi.row(graphics, x, y, width, height, false, hover);
+        String shown = StorageUi.trim(font, label, width - 6);
+        graphics.drawString(font, shown, x + (width - font.width(shown)) / 2, y + 7, on ? StorageUi.TEXT : StorageUi.MUTED, false);
+    }
+
+    /** The line under a slot: how far along the thing in it is. */
+    static void under(GuiGraphics graphics, int x, int y, double share, int color) {
+        graphics.fill(x, y, x + SLOT, y + 2, BAR_TRACK);
+        graphics.fill(x, y, x + (int) Math.round(SLOT * Math.max(0, Math.min(1, share))), y + 2, color == SLIP_NOW ? StorageUi.ACCENT : color);
     }
 
     /** A bar as on a villager's window, 6 high inside its line; {@code share} of 1 is full. */

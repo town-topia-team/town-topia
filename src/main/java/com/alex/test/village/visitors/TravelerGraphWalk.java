@@ -21,7 +21,7 @@ import java.util.WeakHashMap;
  * <p>The model is the traveller's own ({@link AbstractTravelerEntity#travelMovement}),
  * shared with its flee. It is only ticked while the traveller stands inside
  * the village bounds: outside, the model would pull it back in, so the caller
- * walks on vanilla navigation there.
+ * walks on its own there ({@code village/walk/OwnNavigation}).
  */
 public final class TravelerGraphWalk {
 
@@ -32,7 +32,7 @@ public final class TravelerGraphWalk {
         ARRIVED,
         /** The model gave up on the goal after its own stuck recovery. */
         FAILED,
-        /** The traveller or the goal is off the village graph: walk on vanilla. */
+        /** The traveller or the goal is off the village graph: the walk outside goes on. */
         OUTSIDE
     }
 

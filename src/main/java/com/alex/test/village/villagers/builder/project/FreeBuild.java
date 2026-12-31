@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.builder.project;
 
+import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.nbt.CompoundTag;
@@ -59,7 +60,7 @@ public final class FreeBuild {
         if (server == null) return false;
         ServerPlayer player = server.getPlayerList().getPlayer(id);
         if (player != null) {
-            player.displayClientMessage(Component.literal("The Builder's free building stopped: you left Creative."),
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.builder.free_stopped", "The Builder's free building stopped: you left Creative."),
                     false);
         }
         DynamicVillages.LOGGER.info("[Builder] {}: free building stopped, its player left Creative",

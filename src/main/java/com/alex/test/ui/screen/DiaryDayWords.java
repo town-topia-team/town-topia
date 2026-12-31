@@ -10,6 +10,76 @@ final class DiaryDayWords {
 
     private DiaryDayWords() {}
 
+    // ---------------------------------------------------------------------
+    // What a guard, an archer or a mage does off duty (diary polish round 2)
+    // ---------------------------------------------------------------------
+
+    /** Drill at the Barracks: at a stand, with another one or alone, so none of these. */
+    static DiaryWords.W drill() {
+        return new DiaryWords.W(
+                Tr.s("screen.dynamicvillages.diary.w.drill",
+                        "Drill at the barracks. My arms know the moves by now.\nWent through my moves at the barracks.\nDrill. I counted my swings until I lost count.\nTrained at the barracks for a bit."
+                                + "\nDrill. Feet first, then the arms. I used to forget the feet.\nPractised at the barracks. If I'm lucky, I'll never need it.\nDrill. One move, until it's boring. Then once more."
+                                + "\nSome drill, to keep my arms awake.\nDrill time. My shoulders have opinions about it.\nPractised at the barracks. Swing, breathe, swing."),
+                Tr.s("screen.dynamicvillages.diary.w.drill.hard",
+                        "Drill! One more set, and one after that.\nTrained hard at the barracks. It has to hurt a little.\nDrill at the barracks. Nobody gets better by sitting."),
+                Tr.s("screen.dynamicvillages.diary.w.drill.easy",
+                        "Drill. I took the breaks seriously.\nTrained a little at the barracks. Standing still is also a move.\nDrill. My arms went, I followed."),
+                Tr.s("screen.dynamicvillages.diary.w.drill.chatty",
+                        "Drill at the barracks! I'd tell you every move, but there's no room on the page!\nDrill! I shout the moves out loud. It helps. Me, at least."),
+                Tr.s("screen.dynamicvillages.diary.w.drill.quiet",
+                        "Drill. Only my breath and my feet.\nPractised at the barracks. No words needed."),
+                null, null, null);
+    }
+
+    /** An archer at the Archery Range. How well it shot, the book does not know. */
+    static DiaryWords.W range() {
+        return new DiaryWords.W(
+                Tr.s("screen.dynamicvillages.diary.w.range",
+                        "Practised at the range. Breathe in, breathe out, let go.\nTime at the archery range, me and my bow.\nTarget practice. The target never complains.\nAt the range with my bow. One arrow, then the next."
+                                + "\nPractised my aim. I'm not saying how it went.\nTarget practice. I talk to the arrows. They don't listen.\nBow practice. Slow hands, quick eyes.\nWent to the range to keep my aim awake."
+                                + "\nAt the range. My fingers will feel it tomorrow.\nTarget practice. It's a long way to such a small circle."),
+                Tr.s("screen.dynamicvillages.diary.w.range.hard",
+                        "At the range. Again, and again, and again.\nTarget practice. Good enough isn't."),
+                Tr.s("screen.dynamicvillages.diary.w.range.easy",
+                        "At the range. No hurry. The target isn't going anywhere.\nSome target practice, with long looks in between."),
+                Tr.s("screen.dynamicvillages.diary.w.range.chatty",
+                        "Target practice! Ask me about it! Really, ask me!"),
+                Tr.s("screen.dynamicvillages.diary.w.range.quiet",
+                        "At the range. It's quiet there between two arrows."),
+                null, null, null);
+    }
+
+    /** A mage studies at a table, a lectern or a bookshelf: standing, with nothing in its hands. */
+    static DiaryWords.W study() {
+        return new DiaryWords.W(
+                Tr.s("screen.dynamicvillages.diary.w.study",
+                        "Studied my magic for a while.\nStudied. I nearly understood something.\nTime to study. The more I learn, the less I know.\nSome study. My head hums a little.\nStudied my spells. One of them is only pretending to be easy."
+                                + "\nStudy time. There's a lot of standing in magic.\nStudied, and still have my eyebrows. A good sign.\nA while with my magic, just thinking.\nStudied one tricky spell. We're not friends yet.\nWent over my spells, the hard ones first."),
+                Tr.s("screen.dynamicvillages.diary.w.study.hard",
+                        "Studied until my head was full, and then a bit more.\nStudy. That spell will do as it's told one day."),
+                Tr.s("screen.dynamicvillages.diary.w.study.easy",
+                        "Studied a little. Magic can't be rushed. Luckily.\nSome study, with my eyes half closed. It counts."),
+                Tr.s("screen.dynamicvillages.diary.w.study.chatty",
+                        "Studied! I said the spells out loud, all the voices, too!"),
+                Tr.s("screen.dynamicvillages.diary.w.study.quiet",
+                        "Studied. Quiet, light, and my own thoughts."),
+                null, null, null);
+    }
+
+    /** A mage casts practice bolts at a target. */
+    static DiaryWords.W spells() {
+        return new DiaryWords.W(
+                Tr.s("screen.dynamicvillages.diary.w.spells",
+                        "Practised my spells on a target. It was a brave target.\nSpell practice. One bolt, then the next.\nThrew a few spells at a target.\nTarget practice, with magic. My fingers tingle."
+                                + "\nPractised my casting. It's all in the wrists.\nSpell practice. Bright, and nobody gets hurt.\nPractice makes a mage. So I practised.\nCast at a target for a while. It didn't say how I did."),
+                Tr.s("screen.dynamicvillages.diary.w.spells.hard",
+                        "Spell practice. Again, until my hands glow by themselves.\nPractised my bolts. And then practised them again."),
+                Tr.s("screen.dynamicvillages.diary.w.spells.easy",
+                        "Spell practice. The bolts do the running, not me."),
+                null, null, null, null, null);
+    }
+
     /** The day's meals in one line: times = "twice", "four times"; foods = "cookies, carrots and bread". */
     static DiaryWords.W mealDay(String times, String foods) {
         return new DiaryWords.W(
@@ -111,6 +181,18 @@ final class DiaryDayWords {
     }
 
     /** One of the day's foods was off. */
+    static String mealBoring(String food) {
+        return Tr.s("screen.dynamicvillages.diary.w.meal.day_boring",
+                "I've had %1$s too often lately.\n%1$s again, though. My plate could do with something new.\nI know %1$s by heart by now.\n"
+                        + "I could do without %1$s for a while.\nI wouldn't mind a week without %1$s.\nThe rest was fine. But %1$s, again?\n"
+                        + "My tongue falls asleep at %1$s by now.", food);
+    }
+
+    static String mealBoringChild(String food) {
+        return Tr.s("screen.dynamicvillages.diary.w.meal.day_boring.child",
+                "%1$s again? Yuck.\nI don't want %1$s any more this week.\nNot %1$s again...\nI pushed the %1$s round my plate.", food);
+    }
+
     static String mealSpoiled(String food) {
         return Tr.s("screen.dynamicvillages.diary.w.meal.day_spoiled",
                 "The %1$s had gone off, though. Yuck.\nI shouldn't have eaten the %1$s. Spoiled.\n"
@@ -273,10 +355,10 @@ final class DiaryDayWords {
     }
 
     /** Rancher: times it fed an animal (the same one counts again). */
-    static String fed(String n) {
+    static String fed(String n, String times) {
         return Tr.s("screen.dynamicvillages.diary.w.work.fed",
-                "Fed the animals %1$s times today.\nThe animals got %1$s treats from me today.\n"
-                        + "Gave out %1$s treats at the pen today.", n);
+                "Fed the animals %2$s today.\nThe animals got %1$s treats from me today.\n"
+                        + "Gave out %1$s treats at the pen today.", n, times);
     }
 
     /** Rancher: one animal fed. */
@@ -578,9 +660,9 @@ final class DiaryDayWords {
     }
 
     /** Golem Sculptor: times he hammered iron or copper into a golem, or scraped one. */
-    static String mended(String n) {
+    static String mended(String n, String times) {
         return Tr.s("screen.dynamicvillages.diary.w.work.mended",
-                "Saw to a hurt golem %1$s times today. It sat very still for me.\n%1$s mends, and hardly a mark left to see.", n);
+                "Saw to a hurt golem %2$s today. It sat very still for me.\n%1$s mends, and hardly a mark left to see.", n, times);
     }
 
     static String mended1() {
@@ -596,7 +678,7 @@ final class DiaryDayWords {
 
     static String carved1() {
         return Tr.s("screen.dynamicvillages.diary.w.work.carved1",
-                "Cut one practice stone today. It has a good chin.");
+                "Cut one practice stone today. It has a good chin.\nOne practice stone carved today. I took my time with it.");
     }
 
     /** Delver: things made in the workshop. */

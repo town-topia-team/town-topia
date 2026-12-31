@@ -86,7 +86,6 @@ final class GolemCompanyGoal extends Goal {
         Vec3 ahead = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw)), right = new Vec3(-ahead.z, 0, ahead.x);
         Vec3 spot = with.position().add(right.scale(side * BESIDE)).add(ahead.scale(-1));
         if (golem.position().distanceToSqr(spot) < 1.2) return;
-        if (!com.alex.test.village.golem.walk.GolemNavigation.isOnTheMap(golem)) com.alex.test.village.VanillaNavCount.note(com.alex.test.village.VanillaNavCount.Site.GOLEM, golem);
         if (!golem.getNavigation().moveTo(spot.x, spot.y, spot.z, own.pace())
                 && golem.distanceToSqr(with) > 16) golem.getNavigation().moveTo(with, own.pace());
     }

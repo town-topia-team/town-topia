@@ -49,6 +49,7 @@ import net.minecraft.world.phys.Vec3;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Mending one golem that sits in the workshop: he fetches iron, kneels down in front of it and hammers it in, ingot by
@@ -96,12 +97,14 @@ final class GolemMending {
         this.anvil = anvil;
     }
 
+    java.util.UUID golem() { return golem.getUUID(); }
+
     /**
      * The one worst off that sits in this workshop.
      *
-     * @param skip a seat he could not get to a moment ago
+     * @param skip seats he could not get to a moment ago
      */
-    static Plan begin(Context ctx, GolemWorkshopBuilding workshop, @Nullable BlockPos skip) {
+    static Plan begin(Context ctx, GolemWorkshopBuilding workshop, Set<BlockPos> skip) {
         boolean iron = SculptorSupplies.ironToUse(ctx.mgr(), ctx.level(), ctx.npc()) > 0, snow = SculptorSupplies.snowToUse(ctx.mgr(), ctx.level(), ctx.npc()) > 0;
         boolean copper = SculptorSupplies.copperToUse(ctx.mgr(), ctx.level(), ctx.npc()) > 0;
         AbstractGolem worst = null;
@@ -115,7 +118,7 @@ final class GolemMending {
         }
         for (AbstractGolem golem : waiting) {
             if (golem instanceof CopperGolemEntity one) {
-                if (MendPlace.of(golem).seat().equals(skip)) continue;
+                if (skip.contains(MendPlace.of(golem).seat())) continue;
                 if (one.getHealth() < one.getMaxHealth() && !copper && !one.needsScraping()) {
                     if (missing == WorkReason.NONE) missing = WorkReason.GOLEM_MEND_NEEDS_COPPER;
                     continue;
@@ -123,7 +126,7 @@ final class GolemMending {
                 if (worst == null || golem.getHealth() / golem.getMaxHealth() < worst.getHealth() / worst.getMaxHealth()) worst = golem;
                 continue;
             }
-            if (MendPlace.of(golem).seat().equals(skip) || golem.getHealth() >= golem.getMaxHealth()) continue;
+            if (skip.contains(MendPlace.of(golem).seat()) || golem.getHealth() >= golem.getMaxHealth()) continue;
             if (golem instanceof SnowGolem ? !snow : !iron) {
                 // Without iron the big one waits, and that is what the player hears of first.
                 if (missing != WorkReason.GOLEM_MEND_NEEDS_IRON) missing = golem instanceof SnowGolem ? SculptorSupplies.noSnow(ctx.mgr(), ctx.level()) : WorkReason.GOLEM_MEND_NEEDS_IRON;

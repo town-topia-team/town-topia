@@ -23,18 +23,39 @@ public final class MayorTradePayloads {
 
     private MayorTradePayloads() {}
 
-    /** "Sell me this", or with {@code open} "let me hire for this job": the one payment that opens a waiting job. */
-    public record Buy(int mayorId, String itemId, boolean open) implements CustomPacketPayload {
+    /** These buildings stood in the shop as new, by item id: they are not new to this player any more. Not answered. */
+    public record ShopSeen(int mayorId, java.util.List<String> items) implements CustomPacketPayload {
+        private static final int MOST = 32;
+        public static final Type<ShopSeen> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_shop_seen"));
+        public static final StreamCodec<FriendlyByteBuf, ShopSeen> CODEC = new StreamCodec<>() {
+            @Override public ShopSeen decode(FriendlyByteBuf buffer) {
+                int mayorId = buffer.readVarInt();
+                java.util.List<String> items = new java.util.ArrayList<>();
+                for (int i = Math.min(MOST, buffer.readVarInt()); i > 0; i--) items.add(buffer.readUtf(128));
+                return new ShopSeen(mayorId, items);
+            }
+            @Override public void encode(FriendlyByteBuf buffer, ShopSeen payload) {
+                buffer.writeVarInt(payload.mayorId());
+                int count = Math.min(MOST, payload.items().size());
+                buffer.writeVarInt(count);
+                for (int i = 0; i < count; i++) buffer.writeUtf(payload.items().get(i), 128);
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** "Sell me this." */
+    public record Buy(int mayorId, String itemId) implements CustomPacketPayload {
         public static final Type<Buy> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_shop_buy"));
         public static final StreamCodec<FriendlyByteBuf, Buy> CODEC = new StreamCodec<>() {
             @Override public Buy decode(FriendlyByteBuf buffer) {
-                return new Buy(buffer.readVarInt(), buffer.readUtf(128), buffer.readBoolean());
+                return new Buy(buffer.readVarInt(), buffer.readUtf(128));
             }
             @Override public void encode(FriendlyByteBuf buffer, Buy payload) {
                 buffer.writeVarInt(payload.mayorId());
                 buffer.writeUtf(payload.itemId(), 128);
-                buffer.writeBoolean(payload.open());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

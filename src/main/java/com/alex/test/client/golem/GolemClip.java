@@ -16,9 +16,13 @@ import com.alex.test.client.golem.GolemGait.Pose;
  * @param look     how much the golem still looks at what it looks at, 0 to 1
  * @param turns    by {@link Part}: its turn keys, null when the move leaves it alone
  * @param shifts   by {@link Part}: its shift keys, null likewise
+ * @param load     the trunk it handles in this move, null for none
  */
 record GolemClip(String name, double length, boolean loop, double holdFrom, double holdTo, boolean legs, double look,
-                 double[] flower, Track[] turns, Track[] shifts) {
+                 double[] flower, Track[] turns, Track[] shifts, Load load) {
+
+    /** A trunk in its hands or on its shoulder, in the space of its chest: where its middle is and how it is turned; it lies along x. */
+    record Load(Track turns, Track shifts) {}
 
     /** Seconds from the hold, wherever it is in its round, over into the end of the move. */
     private static final double LETS_GO = 0.3;

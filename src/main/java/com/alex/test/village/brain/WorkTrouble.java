@@ -186,8 +186,11 @@ public final class WorkTrouble {
             case SLEEPY: return WorkReason.TIRED;
             default: break;
         }
-        // The Builder looks at houses while his order is paused.
-        if (working) return noted == WorkReason.BUILD_PAUSED ? noted : WorkReason.NONE;
+        // The Builder looks at houses while his order is paused or can't go on yet.
+        if (working) {
+            return noted == WorkReason.BUILD_PAUSED || noted == WorkReason.BUILD_FAR || noted == WorkReason.BUILD_LATER ? noted
+                    : WorkReason.NONE;
+        }
         Profession job = npc.getProfession();
         // Guards and the like keep night shifts: never "off duty" for them.
         if (job != Profession.NONE && job != Profession.CHILD && !ctx.brain().isDefender()

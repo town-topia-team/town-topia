@@ -28,7 +28,7 @@ import java.util.UUID;
 final class DiaryFamily {
 
     /** What somebody is to a villager, as the book writes it. */
-    static final String CHILD = "CHILD", PARENT = "PARENT", HOUSEMATE = "HOUSEMATE", NOBODY = "-";
+    static final String CHILD = "CHILD", PARENT = "PARENT", HOUSEMATE = "HOUSEMATE", FRIEND = "FRIEND", NOBODY = "-";
 
     /** BrainData keys: its children and parents (id -> CHILD or PARENT); the house it wrote about, who it knows there, when. */
     private static final String TAG_KIN = "DiaryKin", TAG_HOUSE = "DiaryHouse", TAG_MATES = "DiaryMates", TAG_TOLD = "DiaryHouseTold";
@@ -53,13 +53,25 @@ final class DiaryFamily {
         npc.getBrainData().put(TAG_KIN, all);
     }
 
-    /** What {@code who} is to {@code npc}: CHILD, PARENT, HOUSEMATE or "-". */
+    /** What {@code who} is to {@code npc}: CHILD, PARENT, HOUSEMATE, FRIEND (one of the three it talks with most) or "-". */
     static String closeness(VillageManager village, NpcEntity npc, @Nullable UUID who) {
         if (who == null || who.equals(npc.getNpcId())) return NOBODY;
         String kin = npc.getBrainData().getCompound(TAG_KIN).getString(who.toString());
         if (!kin.isEmpty()) return kin;
         UUID house = houseOf(village, npc.getNpcId());
-        return house != null && house.equals(houseOf(village, who)) ? HOUSEMATE : NOBODY;
+        if (house != null && house.equals(houseOf(village, who))) return HOUSEMATE;
+        VillagerModel friend = village.getModel(who);
+        return friend != null && DiaryBook.isFriend(npc, friend.name()) ? FRIEND : NOBODY;
+    }
+
+    /** A child or parent of its is one of {@code others}. */
+    static boolean hasKinAmong(NpcEntity npc, Set<UUID> others) {
+        CompoundTag kin = npc.getBrainData().getCompound(TAG_KIN);
+        if (kin.isEmpty()) return false;
+        for (UUID other : others) {
+            if (kin.contains(other.toString())) return true;
+        }
+        return false;
     }
 
     /** The house its bed is in; null for a barracks, the Town Hall and the like, or without a bed. */

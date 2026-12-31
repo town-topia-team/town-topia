@@ -2,10 +2,8 @@ package com.alex.test.village.visitors;
 
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
 import com.alex.test.entity.visitor.NomadEntity;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import com.alex.test.village.WalkFeel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
@@ -38,41 +36,29 @@ public final class NomadLogic {
             return;
         }
 
-        // Outside the Town Hall door and off to one side, not the door itself:
-        // vanilla navigation will not path onto a door block, so a nomad aimed
-        // at one stops short and never counts itself arrived. Not the doorstep
-        // either, where nomads stood blocking the way in.
+        // Outside the Town Hall door and off to one side, not the door itself nor
+        // the doorstep, where nomads stood blocking the way in.
         BlockPos bell = TravelerGatheringSpots.claimAtTownHall(nomad, level, mgr);
         BlockPos pos = nomad.blockPosition();
         boolean atBell = pos.getX() == bell.getX() && pos.getZ() == bell.getZ()
                 && Math.abs(pos.getY() - bell.getY()) <= ARRIVAL_MAX_DY;
 
         if (!atBell) {
-            // Inside the village the nomad follows the nav graph, as villagers
-            // do. Founding nomads begin outside the graph's bounds, so vanilla
-            // navigation covers that approach, and the last step onto the
-            // exact tile once the graph route has finished.
+            // Inside the village by its map, as villagers walk. Founding nomads
+            // begin outside of it: up to there by a small map of the ground.
             TravelerApproach.Result result = APPROACH.tick(nomad, mgr, bell, (float) WALK_SPEED);
             if (result == TravelerApproach.Result.WALKING) return;
             double dx = nomad.getX() - (bell.getX() + 0.5);
             double dz = nomad.getZ() - (bell.getZ() + 0.5);
             if (result == TravelerApproach.Result.FINISHED && dx * dx + dz * dz <= LAST_STEP_SQ) {
                 // The map walk ended beside the tile (someone stood on it): the
-                // last step straight, as the camp walks do, not a Minecraft path.
+                // last step straight, as the camp walks do.
                 nomad.getMoveControl().setWantedPosition(bell.getX() + 0.5, bell.getY(), bell.getZ() + 0.5,
                         WALK_SPEED);
-            } else if (WalkFeel.nomadMap && result != TravelerApproach.Result.USE_VANILLA) {
+            } else if (result != TravelerApproach.Result.OFF_THE_MAP) {
                 waitWithoutRoute(nomad, level, bell, result);
             } else if (nomad.getNavigation().isDone()) {
-                // Off the map (a founding nomad's walk in), or with nomadmap off no
-                // map route or a tile the map does not have: Minecraft's own path.
-                VanillaNavCount.note(result == TravelerApproach.Result.USE_VANILLA
-                        ? VanillaNavCount.Site.NOMAD_OFF_MAP : VanillaNavCount.Site.NOMAD, nomad);
-                if (WalkFeel.ownWalkOutside) nomad.walksOutside(Vec3.atBottomCenterOf(bell), WALK_SPEED);
-                else {
-                    var path = nomad.getNavigation().createPath(bell, 1);
-                    if (path != null) nomad.getNavigation().moveTo(path, WALK_SPEED);
-                }
+                nomad.walksOutside(Vec3.atBottomCenterOf(bell), WALK_SPEED);
             }
             return;
         }
@@ -82,11 +68,9 @@ public final class NomadLogic {
     }
 
     /**
-     * Leftovers step 5 ({@link WalkFeel#nomadMap}): inside the village with no map
-     * route to its tile ({@code NO_ROUTE}: asked again every 2 s, or the walk gave up
-     * after 3 stucks), or with the route
+     * Inside the village with no map route to its tile ({@code NO_ROUTE}), or with the route
      * ended away from it ({@code FINISHED}: as near as the map gets), the nomad waits
-     * where it is instead of trying Minecraft's path. With no route, a minute without
+     * where it is. With no route, a minute without
      * headway hops it once onto an open map tile nearby (off whatever ledge or roof
      * holds it), and the map is asked again from there.
      */

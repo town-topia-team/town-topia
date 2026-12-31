@@ -8,15 +8,25 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.GrowingPlantBlock;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.StainedGlassBlock;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
+import net.minecraft.world.level.block.TintedGlassBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -36,6 +46,9 @@ import java.util.Set;
  */
 public final class BuildSite {
     private BuildSite() {}
+
+    /** He builds at most this many layers over the lowest gap in the walls, so no roof hangs over a missing one. */
+    public static final int GAP_LAYERS = 3;
 
     /** What a cell needs now. TURN: dirt lies there already and becomes a path or farmland, for no item. */
     public enum Need { NOTHING, CLEAR, PLACE, TURN }
@@ -61,6 +74,14 @@ public final class BuildSite {
         if (layer % 2 == 1) z = sz - 1 - z;
         int x = (z + layer) % 2 == 0 ? step : sx - 1 - step;
         return blueprint.index(x, y, z);
+    }
+
+    /** The other way round: the index in {@code phase} of a cell inside the box. */
+    public static int index(Blueprint blueprint, int phase, int x, int y, int z) {
+        int sx = blueprint.sizeX(), sz = blueprint.sizeZ();
+        int layer = phase == BuildProjects.Project.CLEAR ? blueprint.sizeY() - 1 - y : y;
+        int row = layer % 2 == 1 ? sz - 1 - z : z, step = (z + layer) % 2 == 0 ? x : sx - 1 - x;
+        return (layer * sz + row) * sx + step;
     }
 
     /** The layer of {@code index}, to notice when a layer ends. */
@@ -128,7 +149,7 @@ public final class BuildSite {
 
     /**
      * What this cell needs in {@code phase}. Clearing: anything standing where the blueprint
-     * wants something else (fluids are left alone). Placing: the blueprint's block where it
+     * wants something else (fluids are left alone). Placing: the blueprint's block (or still water) where it
      * is missing, in the pass it belongs to; a block in the way is cleared first.
      */
     public static Need need(Level level, BlockPos pos, @Nullable BlockState wanted, int phase) {
@@ -151,14 +172,26 @@ public final class BuildSite {
                 && (world.is(Blocks.GRASS_BLOCK) || world.is(Blocks.MYCELIUM) || world.is(Blocks.PODZOL))) {
             return Need.NOTHING;
         }
+        // In the Nether water is gone as soon as it is poured; in the cold it freezes, and that is as good.
+        boolean water = BuildItems.isWater(wanted);
+        if (water && (world.is(Blocks.ICE) || level.dimensionType().ultraWarm())) return Need.NOTHING;
         boolean worldFluid = world.getBlock() instanceof LiquidBlock;
         boolean blocking = !world.isAir() && !worldFluid && (wanted.isAir() || !world.canBeReplaced());
         if (phase == BuildProjects.Project.CLEAR) return blocking ? Need.CLEAR : Need.NOTHING;
-        if (wanted.isAir() || wanted.getBlock() instanceof LiquidBlock) return Need.NOTHING;
-        if (!placedOnItsOwn(wanted)) return Need.NOTHING;
+        if (wanted.isAir() || !placedOnItsOwn(wanted)) return Need.NOTHING;
         if (solid(wanted) != (phase == BuildProjects.Project.SOLID)) return Need.NOTHING;
-        if (BuildItems.of(wanted) == net.minecraft.world.item.Items.AIR) return Need.NOTHING;
+        if (BuildItems.of(wanted) == Items.AIR) return Need.NOTHING;
         return blocking ? Need.CLEAR : Need.PLACE;
+    }
+
+    /**
+     * The same for a cell of this order. One that is taken down only ever clears, and only what the Builder put there: first
+     * what hangs on the walls, and once that was gone through (the leftovers) all of it.
+     */
+    public static Need need(Level level, BuildProjects.Project project, int cell, BlockPos pos, @Nullable BlockState wanted) {
+        if (!project.takeDown) return need(level, pos, wanted, project.phase);
+        if (wanted == null || !project.within(cell) || !project.leftovers && TakeDown.later(wanted)) return Need.NOTHING;
+        return TakeDown.stands(level, pos, wanted) ? Need.CLEAR : Need.NOTHING;
     }
 
     /** The steps {@link #work} counts. */
@@ -207,14 +240,29 @@ public final class BuildSite {
             BlockStateProperties.STAGE, BlockStateProperties.BAMBOO_LEAVES, BlockStateProperties.BERRIES,
             BlockStateProperties.HATCH, BlockStateProperties.DRIPSTONE_THICKNESS));
 
-    /** Same block as the blueprint's, every difference one of the {@link #LIVE} details. */
+    /** Same block as the blueprint's, every difference one of the {@link #LIVE} details (or how old a plant is, a mod's too). */
     private static boolean builtAsWanted(BlockState world, BlockState wanted) {
-        if (!world.is(wanted.getBlock())) return false;
+        if (!world.is(wanted.getBlock())) return samePlant(world, wanted);
         Map<Property<?>, Comparable<?>> there = world.getValues();
         for (Map.Entry<Property<?>, Comparable<?>> entry : wanted.getValues().entrySet()) {
-            if (!LIVE.contains(entry.getKey()) && !entry.getValue().equals(there.get(entry.getKey()))) return false;
+            if (!LIVE.contains(entry.getKey()) && !entry.getKey().getName().equals("age")
+                    && !entry.getValue().equals(there.get(entry.getKey()))) return false;
         }
         return true;
+    }
+
+    /**
+     * Another block, but the same plant: the tip of a vine becomes its middle as it grows (and the other way round when the
+     * part under it goes), and a pumpkin or melon stem turns to its fruit.
+     */
+    static boolean samePlant(BlockState world, BlockState wanted) {
+        if (wanted.getBlock() instanceof GrowingPlantBlock && world.getBlock() instanceof GrowingPlantBlock) {
+            return BuildItems.of(world) != Items.AIR && BuildItems.of(world) == BuildItems.of(wanted);
+        }
+        if (wanted.is(Blocks.BAMBOO_SAPLING) && world.is(Blocks.BAMBOO)
+                || wanted.is(Blocks.BIG_DRIPLEAF) && world.is(Blocks.BIG_DRIPLEAF_STEM)) return true;
+        return wanted.is(Blocks.PUMPKIN_STEM) && world.is(Blocks.ATTACHED_PUMPKIN_STEM)
+                || wanted.is(Blocks.MELON_STEM) && world.is(Blocks.ATTACHED_MELON_STEM);
     }
 
     /** The dirt there is not yet the path or farmland wanted, and can be: under a solid block it would turn back at once. */
@@ -225,6 +273,15 @@ public final class BuildSite {
 
     private static boolean isDirtLike(BlockState state) {
         return state.is(BlockTags.DIRT) || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND);
+    }
+
+    /** A door, trapdoor, bed or window: nothing of the kind comes by itself, so somebody put it there. */
+    static boolean furnishing(BlockState state) {
+        Block block = state.getBlock();
+        return block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof BedBlock
+                || state.is(Blocks.GLASS) || state.is(Blocks.GLASS_PANE) || block instanceof StainedGlassBlock
+                || block instanceof StainedGlassPaneBlock || block instanceof TintedGlassBlock
+                || state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(Tags.Blocks.GLASS_PANES);
     }
 
     /** Upper door halves and bed heads come with their other half. */

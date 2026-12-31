@@ -275,11 +275,15 @@ public final class VillagerJobManager {
         }
         if (job == Profession.MAGE
                 && !com.alex.test.village.villagers.mage.MageAssignmentHandler.hasHiringPlace(village)) {
-            return Tr.c("chat.dynamicvillages.job.mage_needs_tower",
+            return waits(village, com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.MAGE_TOWER)
+                    && waits(village, com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.BARRACKS)
+                    ? Tr.c("chat.dynamicvillages.job.mage_invite",
+                    "A mage is hired at a Mage Tower or a Barracks. Invite Corvin on the Village Board to get a Mage Tower.")
+                    : Tr.c("chat.dynamicvillages.job.mage_needs_tower",
                     "A mage is hired at a Mage Tower or a Barracks. Build one in this village first.");
         }
         if (job == Profession.SCULPTOR && !SculptorAssignmentHandler.hasWorkshop(village)) {
-            return noWorkshopMessage();
+            return noWorkshopMessage(village);
         }
         return null;
     }
@@ -375,8 +379,46 @@ public final class VillagerJobManager {
         return InteractionResult.SUCCESS;
     }
 
-    private static Component noWorkshopMessage() {
-        return Tr.c("chat.dynamicvillages.job.sculptor_needs_workshop",
+    /**
+     * Gives a resident without a job this one and uses the token up; or why not, and then nothing changed. For the
+     * Village Board (village/letters): the same checks as {@link #assignProfession}, without its window for a villager
+     * who knows four jobs already.
+     */
+    @Nullable
+    public static Component giveJob(NpcEntity villager, ServerPlayer player, VillageManager village, ServerLevel level,
+                                    Profession job, ItemStack token) {
+        if (villager.getProfession() != Profession.NONE || villager.level() != level || resolveManager(villager, level) != village
+                || village.getLevel() != level || !village.contains(villager.blockPosition())
+                || VillageManagerRegistry.get(level.getServer()).isVillageInactive(village.getVillageId())) {
+            return Tr.c("chat.dynamicvillages.job.not_free", "%s is not free for a job right now.", villager.getDisplayName());
+        }
+        Component refusal = trustOrTokenRefusal(village, player, token);
+        if (refusal == null) refusal = workplaceRefusal(village, job, villager);
+        if (refusal != null) return refusal;
+        if (ProfessionSkills.forSwitch(villager.getProfessionSkills(), job, -1) == null) {
+            return Tr.c("chat.dynamicvillages.job.knows_four",
+                    "%s knows four jobs already. Use the job token on them to choose which one they forget.", villager.getDisplayName());
+        }
+        if (!commitSwitch(villager, job, -1, npc -> applyFirstTime(npc, job))) {
+            return Tr.c("chat.dynamicvillages.job.switch_failed", "This villager could not switch professions right now.");
+        }
+        logJobChange(village, level, villager, Profession.NONE, job);
+        com.alex.test.village.brain.DiaryPlayer.hired(villager, player, job);
+        token.shrink(1);
+        requestImmediateWorkStart(villager);
+        return null;
+    }
+
+    /** The Mayor does not sell this building here yet: it comes with somebody on the Village Board. */
+    private static boolean waits(VillageManager village, com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType building) {
+        return com.alex.test.village.letters.BuildingSale.waitsFor(village, building) != null;
+    }
+
+    private static Component noWorkshopMessage(VillageManager village) {
+        return waits(village, com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.GOLEM_WORKSHOP)
+                ? Tr.c("chat.dynamicvillages.job.sculptor_invite",
+                "A Golem Sculptor needs a finished Golem Workshop. Invite Magda on the Village Board to get one.")
+                : Tr.c("chat.dynamicvillages.job.sculptor_needs_workshop",
                 "A Golem Sculptor needs a finished Golem Workshop. Build one in this village first.");
     }
 
@@ -416,7 +458,7 @@ public final class VillagerJobManager {
         }
         // The workshop can break while the window is open.
         if (pending.target() == Profession.SCULPTOR && !SculptorAssignmentHandler.hasWorkshop(village)) {
-            player.sendSystemMessage(noWorkshopMessage());
+            player.sendSystemMessage(noWorkshopMessage(village));
             return;
         }
         Profession before = villager.getProfession();
@@ -487,7 +529,10 @@ public final class VillagerJobManager {
 
     private static Component noCaptaincyMessage(VillageManager village) {
         int barracks = CaptainAssignmentHandler.barracksCount(village);
-        return barracks == 0
+        return barracks == 0 && waits(village, com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.BARRACKS)
+                ? Tr.c("chat.dynamicvillages.job.captain_invite",
+                        "A captain needs a Barracks to lead. Invite Captain Rook on the Village Board to get one.")
+                : barracks == 0
                 ? Tr.c("chat.dynamicvillages.job.captain_needs_barracks",
                         "A captain needs a Barracks to lead. Build one first.")
                 : Tr.c("chat.dynamicvillages.job.barracks_full",

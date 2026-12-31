@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,9 +44,11 @@ public final class VillageLetters {
     /** The first day a new letter may hang; a place freed today is filled tomorrow. */
     long nextLetterDay;
     boolean boardTaken;
-    /** The jobs whose tokens hang on the board, by Profession name, in the order they were pinned. */
+    /** Posters that are paid for: a token was hung there before posters were free. By Profession name. */
     final List<String> pins = new ArrayList<>();
-    /** The nomads who put their name under them. */
+    /** The free ones; together at most {@link #MOST_PINS}, one per job. */
+    final List<String> posters = new ArrayList<>();
+    /** The nomads who put their name on the board. */
     final Set<UUID> signed = new LinkedHashSet<>();
     /** Where boards of this village stand (their bottom right part), packed; checked against the world when used. */
     final Set<Long> boards = new LinkedHashSet<>();
@@ -77,11 +80,59 @@ public final class VillageLetters {
         Why before = open.get(who);
         if (before == why || before != null && (before != Why.PAID || why == Why.PAID)) return false;
         open.put(who, why);
+        bring(who, why != Why.HAD);
         if (why != Why.PAID) {
             letters.remove(who);
             invited.remove(who);
         }
         return true;
+    }
+
+    // --- buildings --------------------------------------------------------------------------------------------------
+
+    /** Whose buildings ({@link Newcomer#brings}) the Mayor sells here. Only ever added to: nothing goes off sale again. */
+    final EnumSet<Newcomer> brought = EnumSet.noneOf(Newcomer.class);
+    /** Those of {@link #brought} the village had all along (an old world, another town of the owner): never marked as new. */
+    final EnumSet<Newcomer> broughtQuietly = EnumSet.noneOf(Newcomer.class);
+    /** Player -> the buildings they have seen on sale. */
+    final Map<UUID, EnumSet<Newcomer>> seenOnSale = new HashMap<>();
+
+    /** Whether the building this person asks for is on sale here. True for somebody who brings none. */
+    public boolean sells(Newcomer who) { return who.brings() == null || brought.contains(who); }
+
+    public boolean sellsEverything() {
+        for (Newcomer who : Newcomer.values()) if (!sells(who)) return false;
+        return true;
+    }
+
+    /** Their building goes on sale for good. False when it was, or when they bring none. */
+    boolean bring(Newcomer who, boolean news) {
+        if (who.brings() == null || !brought.add(who)) return false;
+        if (!news) broughtQuietly.add(who);
+        return true;
+    }
+
+    /** After reading a save from before buildings waited: whoever wrote, is invited or is known has brought theirs, silently. */
+    void bringFromBefore() {
+        for (Newcomer who : Newcomer.values()) {
+            if (letters.contains(who) || invited.containsKey(who) || open.containsKey(who)) bring(who, false);
+        }
+    }
+
+    /** What went on sale and this player has not seen in the shop yet. */
+    public Set<Newcomer> newOnSale(UUID player) {
+        EnumSet<Newcomer> fresh = EnumSet.copyOf(brought);
+        fresh.removeAll(broughtQuietly);
+        EnumSet<Newcomer> known = seenOnSale.get(player);
+        if (known != null) fresh.removeAll(known);
+        return fresh;
+    }
+
+    /** This player saw these in the shop. False when none of them was new. */
+    public boolean sawOnSale(UUID player, Set<Newcomer> shown) {
+        Set<Newcomer> fresh = newOnSale(player);
+        fresh.retainAll(shown);
+        return !fresh.isEmpty() && seenOnSale.computeIfAbsent(player, id -> EnumSet.noneOf(Newcomer.class)).addAll(fresh);
     }
 
     // --- letters ----------------------------------------------------------------------------------------------------
@@ -101,6 +152,7 @@ public final class VillageLetters {
     public boolean invite(Newcomer who, VillageFacts facts, boolean known) {
         if (!canInvite(who)) return false;
         invited.put(who, new Invitation());
+        bring(who, true);
         look(who, facts, known);
         return true;
     }
@@ -127,13 +179,16 @@ public final class VillageLetters {
         }
         if (best == null) return null;
         letters.add(best);
+        bring(best, true);
         nextLetterDay = day + 1;
         return best;
     }
 
     /** A letter from this very person (a command); false without room for it. */
     public boolean hang(Newcomer who) {
-        return letters.size() < MOST_LETTERS && !hasMet(who) && letters.add(who);
+        if (letters.size() >= MOST_LETTERS || hasMet(who) || !letters.add(who)) return false;
+        bring(who, true);
+        return true;
     }
 
     /** From 0 (nothing they ask for is here) to 1 (they could come tomorrow). */
@@ -206,6 +261,8 @@ public final class VillageLetters {
     public void arrived(Newcomer who, UUID entity, long day) {
         visiting.put(who, entity);
         lastArrivalDay = day;
+        // Sent by the operator's command without an invitation: what they need is for sale all the same.
+        bring(who, true);
     }
 
     /**
@@ -294,19 +351,77 @@ public final class VillageLetters {
 
     public static final int MOST_PINS = 3;
 
-    public List<String> pins() { return List.copyOf(pins); }
-
-    /** One token per job, three at most. */
-    public boolean pin(String job) {
-        if (pins.size() >= MOST_PINS || pins.contains(job)) return false;
-        return pins.add(job);
+    /** The jobs people are wanted for, by Profession name: paid ones first, then in the order they were hung. */
+    public List<String> wanted() {
+        List<String> all = new ArrayList<>(pins);
+        all.addAll(posters);
+        return List.copyOf(all);
     }
 
-    public boolean unpin(String job) {
-        if (!pins.remove(job)) return false;
-        if (pins.isEmpty()) signed.clear();
+    /** Whoever is hired for this job costs nothing: a token was hung for it. */
+    public boolean isPaid(String job) { return pins.contains(job); }
+
+    /** So many of {@link #wanted} come first and were paid for with a token. */
+    public int paidPosters() { return pins.size(); }
+
+    private boolean hasRoomFor(String job) {
+        return pins.size() + posters.size() < MOST_PINS && !pins.contains(job) && !posters.contains(job);
+    }
+
+    /** A paid one, from a world in which a token had to be hung. */
+    boolean pin(String job) { return hasRoomFor(job) && pins.add(job); }
+
+    /** A free one: one per job, three at most. */
+    public boolean hangPoster(String job) { return hasRoomFor(job) && posters.add(job); }
+
+    /** By a player, or because somebody was hired for it. With the last one gone nobody's name hangs there either. */
+    public boolean takePosterDown(String job) {
+        if (!pins.remove(job) && !posters.remove(job)) return false;
+        if (pins.isEmpty() && posters.isEmpty()) signed.clear();
         return true;
     }
 
     public boolean hasSigned(UUID nomad) { return signed.contains(nomad); }
+
+    // --- what the board has shown -----------------------------------------------------------------------------------
+
+    /** Player -> the open jobs they have seen open; nobody is told twice, and a first look tells nothing. */
+    final Map<UUID, EnumSet<Newcomer>> seen = new HashMap<>();
+    /** The paths whose banner the village has been given. */
+    final EnumSet<BoardPath> bannersTaken = EnumSet.noneOf(BoardPath.class);
+
+    /** The jobs that opened since this player last looked. Their first look counts everything as seen: then dirty. */
+    public Set<Newcomer> freshFor(UUID player) {
+        EnumSet<Newcomer> fresh = EnumSet.noneOf(Newcomer.class);
+        fresh.addAll(open.keySet());
+        EnumSet<Newcomer> known = seen.get(player);
+        if (known == null || !sizeKnown) {
+            seen.put(player, fresh);
+            return Set.of();
+        }
+        fresh.removeAll(known);
+        return fresh;
+    }
+
+    /** Everybody of the village was seen once. What turned up to be open until now was open before anybody looked. */
+    void everybodyKnown() {
+        if (!sizeKnown) seen.values().forEach(each -> each.addAll(open.keySet()));
+        sizeKnown = true;
+    }
+
+    /** Before everybody of an old village was seen once, jobs it always had still turn up: those are no news. */
+    public boolean hasLooked(UUID player) { return sizeKnown && seen.containsKey(player); }
+
+    /** False when it changes nothing. */
+    public boolean sawOpen(UUID player, Newcomer who) {
+        EnumSet<Newcomer> known = seen.get(player);
+        return known != null && isOpen(who) && known.add(who);
+    }
+
+    public boolean isComplete(BoardPath path) { return path.isComplete(open.keySet()); }
+
+    public boolean hasBanner(BoardPath path) { return bannersTaken.contains(path); }
+
+    /** Once per path, and only a complete one. */
+    public boolean takeBanner(BoardPath path) { return isComplete(path) && bannersTaken.add(path); }
 }

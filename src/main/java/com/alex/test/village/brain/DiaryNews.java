@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 12-28 say {@code FIGHT} for every defender there and {@code HIDE} for everybody else, whatever they did.
  * Names are saved as the component's JSON, so each player reads job words in their own language.
  *
- * <p>Honest diary round 4 (2026-12-28): {@code who} is {@code CHILD}, {@code PARENT} or {@code HOUSEMATE} when the news is about
+ * <p>Honest diary round 4 (2026-12-28): {@code who} is {@code CHILD}, {@code PARENT}, {@code HOUSEMATE} or {@code FRIEND} when the news is about
  * somebody close ({@link DiaryFamily}); then the name is its given name alone. News that comes while a villager sleeps waits
  * until it wakes ({@link DiaryHeard}), all but a raid's own lines, which say that it slept.
  */

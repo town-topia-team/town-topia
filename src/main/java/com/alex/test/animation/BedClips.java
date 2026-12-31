@@ -144,6 +144,23 @@ public final class BedClips {
         }
     }
 
+    /** The other way of a guard's moves with its armor, shield and sword ({@link #otherClip}); {@link #WAYS_THERE} has those the loaded file has. */
+    private static final Map<VillagerAnimationState, RawAnimation> ARMOR_OTHER = new EnumMap<>(VillagerAnimationState.class);
+
+    static {
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isBedsideMove()) continue;
+            RawAnimation clip = RawAnimation.begin().thenPlayAndHold(otherClip(state));
+            ARMOR_OTHER.put(state, clip);
+            WAY_CLIPS.add(clip);
+        }
+    }
+
+    private static String otherClip(VillagerAnimationState state) {
+        return state.gearKind() != null ? com.alex.test.village.brain.BedsideGear.otherClip(state.gearKind(), state.putsGearDown())
+                : com.alex.test.village.brain.ArmorDressing.otherClip(state.armorPiece(), state.takesArmorOff());
+    }
+
     /** Lying back for one that dropped into bed (BedWays.Way.DROPS), and whether the loaded file has it. */
     private static final RawAnimation FLOP = RawAnimation.begin().thenPlayAndHold(com.alex.test.village.brain.BedMoves.FLOP_CLIP);
     private static boolean flopThere;
@@ -199,6 +216,14 @@ public final class BedClips {
         RawAnimation plain = move(state);
         Map<VillagerAnimationState, RawAnimation> clips = WAYS.get(way);
         RawAnimation own = clips == null ? null : clips.get(state);
+        return own != null && WAYS_THERE.contains(own) ? own : plain;
+    }
+
+    /** A piece of armor off or on, shield and sword put down or taken up; {@code other}: the other way of it. A file without that one: the first. Null as {@link #move}. */
+    @Nullable
+    public static RawAnimation armor(VillagerAnimationState state, boolean other) {
+        RawAnimation plain = move(state);
+        RawAnimation own = other ? ARMOR_OTHER.get(state) : null;
         return own != null && WAYS_THERE.contains(own) ? own : plain;
     }
 
@@ -331,5 +356,8 @@ public final class BedClips {
         WAYS.forEach((way, clips) -> clips.forEach((state, clip) -> {
             if (baked.getAnimation(way.clip(state.bedMoveClip())) != null) WAYS_THERE.add(clip);
         }));
+        ARMOR_OTHER.forEach((state, clip) -> {
+            if (baked.getAnimation(otherClip(state)) != null) WAYS_THERE.add(clip);
+        });
     }
 }

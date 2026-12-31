@@ -1,5 +1,6 @@
 package com.alex.test.client.golem;
 
+import com.google.common.collect.MapMaker;
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -17,7 +18,6 @@ import software.bernie.geckolib.animation.RawAnimation;
 import software.bernie.geckolib.cache.object.GeoBone;
 
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.function.Function;
 
 /**
@@ -45,7 +45,7 @@ public final class GolemRider {
 
     /** Where a golem's seat was drawn last: from its own spot, and which way is up on it. */
     private record Seat(Vector3f at, Vector3f up) {}
-    private static final Map<IronGolem, Seat> SEATS = new WeakHashMap<>();
+    private static final Map<IronGolem, Seat> SEATS = new MapMaker().weakKeys().makeMap();
 
     private static final class Way {
         IronGolem golem;
@@ -58,12 +58,22 @@ public final class GolemRider {
         double busyAt = Double.NEGATIVE_INFINITY, seenAt;
         float held;
     }
-    private static final Map<NpcEntity, Way> WAYS = new WeakHashMap<>();
+    private static final Map<NpcEntity, Way> WAYS = new MapMaker().weakKeys().makeMap();
+
+    /** A window draws the golem turned as it likes, and nobody sits on it there: that place is not the one in the world. */
+    public static boolean inAWindow;
 
     private GolemRider() {}
 
+    /** This client leaves the world: a way points at its golem, and that at the whole world. */
+    public static void forget() {
+        SEATS.clear();
+        WAYS.clear();
+    }
+
     /** The seat's middle was drawn: {@code now} is the stack there in Minecraft's golem model, {@code base} the one at the golem's spot. */
     static void seen(IronGolem golem, Matrix4f base, Matrix4f now) {
+        if (inAWindow) return;
         Matrix4f way = new Matrix4f(base).invert().mul(now);
         SEATS.put(golem, new Seat(way.transformPosition(new Vector3f()), way.transformDirection(new Vector3f(0, -1, 0)).normalize()));
     }

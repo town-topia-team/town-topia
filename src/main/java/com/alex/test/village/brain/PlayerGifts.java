@@ -78,6 +78,18 @@ public final class PlayerGifts {
         else HANDED.put(villager, new Handed(giver, tool.getItem(), level.getGameTime()));
     }
 
+    /** A golem took it out of {@code chest} to bring it to somebody: the player who had put it there, or null. */
+    @Nullable
+    public static String whoGave(ServerLevel level, BlockPos chest, ItemStack tool) { return giverOf(level, chest, tool); }
+
+    /** ... and there it is. */
+    public static void brought(NpcEntity npc, String giver, Item item) { DiaryPlayer.gift(npc, giver, item, false, false); }
+
+    /** ... or food, told as if the villager had fetched it. */
+    public static void broughtFood(Activity.Context ctx, String giver, ItemStack food) {
+        if (VillageItemOwnership.isPlayerFood(food)) DiaryPlayer.gift(ctx.npc(), giver, food.getItem(), true, ctx.brain().needs().hunger < 30f);
+    }
+
     /** The villager has the tool it went for. */
     public static void kept(NpcEntity npc) {
         Handed handed = HANDED.remove(npc.getNpcId());

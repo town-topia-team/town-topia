@@ -29,16 +29,20 @@ public abstract class RaidsOmenRightsMixin {
         VillageManager village = OmenRights.refusingNear(player, player.serverLevel(), pos);
         if (village == null) {
             // One of Minecraft's that is on already grows as it always did.
-            village = player.serverLevel().getRaidAt(pos) != null ? null : OmenRights.near(player.serverLevel(), pos);
+            if (player.serverLevel().getRaidAt(pos) != null) return;
+            village = OmenRights.near(player.serverLevel(), pos);
+            // Too small for him, or raids are off: the village says why, and the Bad Omen comes back.
+            if (village == null) village = OmenRights.under(player.serverLevel(), pos);
             if (village == null) return;
             cir.setReturnValue(null);
             MobEffectInstance taken = player.getEffect(MobEffects.RAID_OMEN);
-            OmenRights.calls(player, village, RaidOmenMath.clampLevel(taken != null ? taken.getAmplifier() + 1 : 1));
+            // None with Minecraft's own command /raid start: that only fails here.
+            if (taken != null) OmenRights.calls(player, village, RaidOmenMath.clampLevel(taken.getAmplifier() + 1));
             return;
         }
         cir.setReturnValue(null);
         OmenRights.tellRefused(player, village);
         MobEffectInstance omen = player.getEffect(MobEffects.RAID_OMEN);
-        OmenRights.giveBack(player, RaidOmenMath.clampLevel(omen != null ? omen.getAmplifier() + 1 : 1));
+        if (omen != null) OmenRights.giveBack(player, RaidOmenMath.clampLevel(omen.getAmplifier() + 1));
     }
 }

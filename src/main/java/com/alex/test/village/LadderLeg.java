@@ -57,6 +57,8 @@ final class LadderLeg extends MoveToCommand {
     private static final double LADDER_Y_TOLERANCE = 0.25;
     private static final double LADDER_EXIT_DIST_SQ = 0.65 * 0.65;
     private static final double LADDER_CLIMB_SPEED = 0.2;
+    /** Up at a player's pace ({@link WalkFeel#ladderPace}); one who hurries keeps the old one. */
+    private static final double LADDER_CALM_SPEED = 0.12;
     private static final double LADDER_DESCEND_SPEED = -0.12;
     /**
      * How far off the rung's middle, toward the open side, a villager stood on the ladder's top
@@ -404,6 +406,10 @@ final class LadderLeg extends MoveToCommand {
                 || isLadderAt(level, feet.below());
     }
 
+    private static double climbSpeed(PathfinderMob npc) {
+        return WalkFeel.ladderPace && !WalkBody.isRunning(npc) ? LADDER_CALM_SPEED : LADDER_CLIMB_SPEED;
+    }
+
     private void driveLadderSegment(PathfinderMob npc, ServerLevel level, BlockPos target) {
         // A rung climbed out onto is driven as a landing: every !targetRung exit below applies.
         boolean targetRung = isRungTarget(level, currentWp);
@@ -416,8 +422,11 @@ final class LadderLeg extends MoveToCommand {
                     ? target.getY() + 0.02
                     : target.getY() == previous.getY()
                     ? target.getY() - 0.02 : target.getY() + 0.1;
+            // Minecraft drops a push of less than 0.003: the last hair up to exitY never came, and it hung there until
+            // it counted as stuck (from a path or farmland every time at 0.12 a tick).
+            double hair = WalkFeel.ladderTop ? 0.005 : 0.0;
             boolean exitHeightReached = target.getY() >= previous.getY()
-                    ? npc.getY() >= exitY : npc.getY() <= exitY;
+                    ? npc.getY() >= exitY - hair : npc.getY() <= exitY;
             if (exitHeightReached) ladderExitCommittedWp = currentWp;
         }
         BlockPos horizontalGoal = !targetRung && ladderExitCommittedWp != currentWp
@@ -495,7 +504,7 @@ final class LadderLeg extends MoveToCommand {
                     return;
                 }
                 npc.setDeltaMovement(motion.x,
-                        Math.min(LADDER_CLIMB_SPEED, remainingY + 0.02), motion.z);
+                        Math.min(climbSpeed(npc), remainingY + 0.02), motion.z);
             }
             // A lower exit is already at landing height when committed.
             return;
@@ -503,10 +512,10 @@ final class LadderLeg extends MoveToCommand {
         double vertical;
         if (!targetRung) {
             vertical = target.getY() >= previous.getY()
-                    ? Math.min(LADDER_CLIMB_SPEED, Math.max(0.0, remainingY + 0.02))
+                    ? Math.min(climbSpeed(npc), Math.max(0.0, remainingY + 0.02))
                     : Math.max(LADDER_DESCEND_SPEED, Math.min(0.0, remainingY - 0.1));
         } else if (remainingY > LADDER_Y_TOLERANCE) {
-            vertical = Math.min(LADDER_CLIMB_SPEED, remainingY);
+            vertical = Math.min(climbSpeed(npc), remainingY);
         } else if (remainingY < -LADDER_Y_TOLERANCE) {
             vertical = Math.max(LADDER_DESCEND_SPEED, remainingY);
         } else {

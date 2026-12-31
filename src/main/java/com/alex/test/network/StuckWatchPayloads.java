@@ -27,7 +27,7 @@ public final class StuckWatchPayloads {
 
     /** One tick of the recording, as the ghost draws it; {@code text} is the panel's lines. */
     public record Frame(long tick, double x, double y, double z, float yaw, double vx, double vy, double vz,
-                        int flags, int steerCode, int routeSeq, int wp, long navNext, boolean hasWanted,
+                        int flags, int steerCode, int routeSeq, int wp, boolean hasWanted,
                         double wantX, double wantY, double wantZ, float mvWantX, float mvWantZ,
                         float mvGotX, float mvGotZ, long blockedPos, String text) {}
 
@@ -58,7 +58,7 @@ public final class StuckWatchPayloads {
                 for (int i = 0; i < frameCount; i++) {
                     frames.add(new Frame(buf.readLong(), buf.readDouble(), buf.readDouble(), buf.readDouble(),
                             buf.readFloat(), buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readLong(),
+                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
                             buf.readBoolean(), buf.readDouble(), buf.readDouble(), buf.readDouble(),
                             buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readLong(),
                             buf.readUtf()));
@@ -92,7 +92,6 @@ public final class StuckWatchPayloads {
                     buf.writeVarInt(f.steerCode());
                     buf.writeVarInt(f.routeSeq());
                     buf.writeVarInt(f.wp());
-                    buf.writeLong(f.navNext());
                     buf.writeBoolean(f.hasWanted());
                     buf.writeDouble(f.wantX());
                     buf.writeDouble(f.wantY());
@@ -114,7 +113,7 @@ public final class StuckWatchPayloads {
             List<Frame> frames = new ArrayList<>(c.frames.size());
             for (BlackBox.Frame f : c.frames) {
                 frames.add(new Frame(f.tick, f.x, f.y, f.z, f.yaw, f.vx, f.vy, f.vz, f.flags, f.steerCode,
-                        f.routeSeq, f.wp, f.navNext, f.hasWanted, f.wantX, f.wantY, f.wantZ,
+                        f.routeSeq, f.wp, f.hasWanted, f.wantX, f.wantY, f.wantZ,
                         (float) f.mvWantX, (float) f.mvWantZ, (float) f.mvGotX, (float) f.mvGotZ,
                         f.blockedPos, f.panelText()));
             }

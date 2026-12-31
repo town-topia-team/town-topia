@@ -69,7 +69,11 @@ final class DishView {
 
     static void item(GuiGraphics graphics, Font font, Item item, @Nullable String count, int x, int y,
                              boolean missing) {
-        ItemStack stack = new ItemStack(item);
+        item(graphics, font, new ItemStack(item), count, x, y, missing);
+    }
+
+    static void item(GuiGraphics graphics, Font font, ItemStack stack, @Nullable String count, int x, int y,
+                             boolean missing) {
         if (missing) graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, MISSING);
         graphics.renderFakeItem(stack, x + 1, y + 1);
         if (missing) {

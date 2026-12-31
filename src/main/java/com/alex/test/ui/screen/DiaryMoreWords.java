@@ -19,7 +19,7 @@ final class DiaryMoreWords {
     // Trouble: the feeling (the ask follows it)
     // ---------------------------------------------------------------------
 
-    static String stillDays(int streak) {
+    static String stillDays(String streak) {
         return Tr.s("screen.dynamicvillages.diary.w.still.days",
                 "Day %1$s of this.\n%1$s days now.\nThat's %1$s days in a row.\n%1$s days and counting.\nStill going, %1$s days on.\nThis is day %1$s.\n%1$s days, and nothing has changed.\nI've counted: %1$s days.\n%1$s days of the same trouble.\nDay %1$s, and still waiting."
                         + "\n%1$s days. I'm used to it, and I don't like that.\nDay %1$s. I could draw it from memory.\n%1$s days. Somebody will help soon, I'm sure."
@@ -44,6 +44,24 @@ final class DiaryMoreWords {
             case com.alex.test.village.brain.WorkJournal.NIGHT -> Tr.s("screen.dynamicvillages.diary.when.night", "during the night");
             default -> Tr.s("screen.dynamicvillages.diary.when.next_morning", "the next morning");
         };
+    }
+
+    /** A child without a school that is ready (one may stand there with a hole in its wall); its own words, never a grown-up's workplace. */
+    static String troubleSchool() {
+        return Tr.s("screen.dynamicvillages.diary.w.t.school",
+                "No school for me! I could play all day.\nI wish I had a school to go to. I want to learn things.\nNo school to go to. I have so many questions."
+                        + "\nWho's going to teach me to count past twenty? I've no school to go to.\nNo school for me. I made up my own sums. They're all right, I think."
+                        + "\nI want to go to school, but I can't yet.\nNo school. I can write my name, and that's all.\nNo school I can go to. I looked twice.");
+    }
+
+    static String askSchool() {
+        return Tr.s("screen.dynamicvillages.diary.ask.school", "Could someone get a School ready for us, please? And find us a Teacher!");
+    }
+
+    /** ... and then it was seen on its way to class. */
+    static String sortedSchool(String when) {
+        return Tr.s("screen.dynamicvillages.diary.w.sorted.school",
+                "And %1$s there was school after all!\nI did get to go to school %1$s!\nAnd %1$s it was school time. Really!\nSchool %1$s! I can't believe it.", when);
     }
 
     /** Seen at work again, and nothing of the trouble for an hour. */
@@ -99,8 +117,19 @@ final class DiaryMoreWords {
                         + "\n%1$s I was all right again!\nI stopped being sad %1$s!", when));
     }
 
-    static DiaryWords.W trouble(DiaryVoice.Trouble kind) {
+    static DiaryWords.W trouble(DiaryVoice.Trouble kind, com.alex.test.village.villagers.core.Profession job) {
         return switch (kind) {
+            case LADDERS -> DiaryTroubleWords.ladders();
+            case LADDER_SPOT -> DiaryTroubleWords.ladderSpot();
+            case PIT -> DiaryTroubleWords.pit();
+            case PIT_FULL -> DiaryTroubleWords.pitFull();
+            case IRON -> DiaryTroubleWords.iron(job);
+            case COPPER -> DiaryTroubleWords.copper();
+            case MEND_IRON -> DiaryTroubleWords.mendIron();
+            case MEND_COPPER -> DiaryTroubleWords.mendCopper();
+            case PUMPKIN -> DiaryTroubleWords.pumpkin();
+            case MATERIALS -> DiaryTroubleWords.materials();
+            case BLOCKS -> DiaryTroubleWords.blocks();
             case TOOL -> new DiaryWords.W(Tr.s("screen.dynamicvillages.diary.w.t.tool",
                     "I'm missing a tool.\nCan't work without the right tool.\nNo tool, no work.\nI need a tool for this.\nMy hands alone won't do it.\nWithout a tool I'm stuck.\nNo tool for me in storage.\nThe right tool would fix everything.\nCan't do my job with bare hands.\nI looked at my empty hands for a while.\nThe work's there. The tool isn't.\nYou can't do this job without the tool for it."
                             + "\nTwo good hands, and nothing in them.\nI can do the work, if somebody gives me something to do it with.\nI went to get my tool. There wasn't one for me."
@@ -625,16 +654,16 @@ final class DiaryMoreWords {
                     Tr.s("screen.dynamicvillages.diary.w.f.danger.child", "I was so scared!\nThat was the scariest thing ever!"
                             + "\nI wasn't scared! Only a lot!\nMy heart went boom boom boom!"));
             case "INJURY" -> new DiaryWords.W(Tr.s("screen.dynamicvillages.diary.w.f.injury",
-                    "Got hurt today. It still aches.\nI got hurt. Ow.\nHurt myself today.\nOuch. That'll bruise."
+                    "Got hurt today. It still aches.\nI got hurt. Ow.\nSomething got me today, and it hurt.\nOuch. That was no small knock."
                             + "\nThat hurt. I said a word I won't write down.\nSomething hurts that didn't hurt before.\nHurt today. I'll be careful with it for a while."
                             + "\nI have a sore spot and a story.\nOw. And ow again when I move."),
-                    Tr.s("screen.dynamicvillages.diary.w.f.injury.hard", "Got hurt, but I'll be fine.\nA scratch. Back to work."
-                            + "\nIt hurts. It'll heal. On I go.\nI got hurt. My work won't notice, I hope."),
+                    Tr.s("screen.dynamicvillages.diary.w.f.injury.hard", "Got hurt, but I'll be fine.\nThat hurt. It won't keep me down."
+                            + "\nIt hurts. It'll heal.\nI got hurt badly. It takes more than that to stop me."),
                     null, null, null, null, null,
                     Tr.s("screen.dynamicvillages.diary.w.f.injury.child", "I got hurt. Ouch.\nOw! It still hurts."
                             + "\nI got hurt, but I was brave. I only cried a bit.\nOwie. A big one."));
             case "MISERY" -> new DiaryWords.W(Tr.s("screen.dynamicvillages.diary.w.f.misery",
-                    "A miserable day.\nEverything went wrong today.\nA rotten day, all round.\nNothing went right.\nI couldn't find one good thing about today.\nA bad day from start to finish.\nI'd like to take this day back.\nEverything felt grey today.\nI sighed a lot today."
+                    "A miserable day.\nA rotten sort of day.\nI'd like to take this day back.\nEverything felt grey today.\nI sighed a lot today.\nI felt like a wet sock today.\nMy feet were heavy today, and so was the rest of me."
                             + "\nI'd give this day away, but who'd want it?\nThere was a cloud over all of it.\nIf today were a soup, I'd send it back."
                             + "\nOne bad thing, and then its friends came along.\nI kept waiting for the good part."),
                     null, null, null, null, null, null, null);
@@ -691,7 +720,7 @@ final class DiaryMoreWords {
 
     static String nightBirth() {
         return Tr.s("screen.dynamicvillages.diary.w.night.birth",
-                "A new baby in the village. A good day.\nA baby! The village is growing.\nA little one joined us today.\nThe village got a bit bigger today.\nA baby! That made me smile."
+                "A new baby in the village. A good day.\nA baby! The village is growing.\nA little one has joined us.\nThe village got a bit bigger today.\nA baby! That made me smile."
                         + "\nSomewhere there's a tiny new voice tonight.\nA baby. The world starts over again.\nI wonder what the little one will be one day."
                         + "\nNew life in the village. I'll sleep well on that.");
     }
@@ -885,6 +914,12 @@ final class DiaryMoreWords {
     static String titleGoodChild() {
         return Tr.s("screen.dynamicvillages.diary.w.title.good_child",
                 "Best day ever\nA gold star day\nA day like cake\nHooray\nA giggly day\nA day for a big smile\nA very good day, by me\nToday was a treasure\nAll good things");
+    }
+
+    /** A long time on duty: by day or by night. */
+    static String titleWatch() {
+        return Tr.s("screen.dynamicvillages.diary.w.title.watch",
+                "A long watch\nOn guard\nEyes open\nMy watch\nOn duty, start to finish\nStanding straight\nOne more watch\nChin up, eyes open\nA good long look around\nBoots on, eyes open");
     }
 
     static String titleSchool() {

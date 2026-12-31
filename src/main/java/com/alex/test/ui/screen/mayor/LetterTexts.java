@@ -2,46 +2,27 @@ package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.Tr;
 import com.alex.test.network.LettersPayloads.WishLine;
+import com.alex.test.village.letters.BoardPath;
 import com.alex.test.village.letters.Newcomer;
 import com.alex.test.village.letters.VillageSize;
 import com.alex.test.village.villagers.core.Profession;
 
 /**
- * The words of the Village Board. A letter must fit four lines of 212 pixels and a card's line three of 108: that is all
- * the smallest screen has.
+ * The words of the Village Board. The panel has 106 pixels for a line on the smallest screen; a wish has 91.
  */
 final class LetterTexts {
 
     private LetterTexts() {}
 
-    static String firstName(Newcomer who) {
-        return switch (who) {
-            case CLERIC -> "Aldous";
-            case TEACHER -> "Edda";
-            case CAPTAIN -> "Rook";
-            case DRUID -> "Fennel";
-            default -> who.fullName().split(" ")[0];
+    /** Three jobs are only given where there is a place for one more of them. */
+    static String noPlace(String job) {
+        return switch (job) {
+            case "CAPTAIN" -> Tr.s("screen.dynamicvillages.board.no_place.captain", "A captain needs a Barracks that has none yet.");
+            case "MAGE" -> Tr.s("screen.dynamicvillages.board.no_place.mage", "A mage needs a Mage Tower or a Barracks first.");
+            default -> Tr.s("screen.dynamicvillages.board.no_place.sculptor", "A sculptor needs a Golem Workshop first.");
         };
     }
 
-    /** On the card. */
-    static String line(Newcomer who) {
-        return switch (who) {
-            case BLACKSMITH -> Tr.s("letter.dynamicvillages.blacksmith.line", "My forge burned down. I still have my hammer.");
-            case BARD -> Tr.s("letter.dynamicvillages.bard.line", "Every town I play in is too quiet. Is yours?");
-            case ARCHER -> Tr.s("letter.dynamicvillages.archer.line", "I never miss. Well, almost never.");
-            case RANCHER -> Tr.s("letter.dynamicvillages.rancher.line", "Animals like me. People take longer.");
-            case BUTCHER -> Tr.s("letter.dynamicvillages.butcher.line", "Good knives, clean apron, no village.");
-            case CLERIC -> Tr.s("letter.dynamicvillages.cleric.line", "I mend others. Now I need mending myself.");
-            case TEACHER -> Tr.s("letter.dynamicvillages.teacher.line", "I own a bell and forty years of patience.");
-            case RELIC_HUNTER -> Tr.s("letter.dynamicvillages.relic_hunter.line", "I have half a pot. You have the other half.");
-            case CAPTAIN -> Tr.s("letter.dynamicvillages.captain.line", "I heard you fight back. I like that.");
-            case DRUID -> Tr.s("letter.dynamicvillages.druid.line", "The bees told me about your village.");
-            case ENCHANTER -> Tr.s("letter.dynamicvillages.enchanter.line", "Your tools are asleep. I can wake them.");
-            case MAGE -> Tr.s("letter.dynamicvillages.mage.line", "Look for me when the thunder comes.");
-            case SCULPTOR -> Tr.s("letter.dynamicvillages.sculptor.line", "I make friends. Out of copper, mostly.");
-        };
-    }
 
     static String letter(Newcomer who) {
         return switch (who) {
@@ -61,7 +42,26 @@ final class LetterTexts {
         };
     }
 
-    /** What the job does, in one line of the album's panel (138 pixels). */
+    /** One line of their own over how an invitation works. No name in it: whoever never wrote is still a stranger here. */
+    static String invite(Newcomer who) {
+        return switch (who) {
+            case RANCHER -> Tr.s("screen.dynamicvillages.board.invite.rancher", "They hope you have no geese.");
+            case BUTCHER -> Tr.s("screen.dynamicvillages.board.invite.butcher", "They bring their own knives.");
+            case ARCHER -> Tr.s("screen.dynamicvillages.board.invite.archer", "They promise to leave the apples alone.");
+            case BARD -> Tr.s("screen.dynamicvillages.board.invite.bard", "They bring two hundred songs.");
+            case BLACKSMITH -> Tr.s("screen.dynamicvillages.board.invite.blacksmith", "They still have their hammer.");
+            case CLERIC -> Tr.s("screen.dynamicvillages.board.invite.cleric", "They come as a patient and stay to help.");
+            case TEACHER -> Tr.s("screen.dynamicvillages.board.invite.teacher", "They bring the bell, the chalk and a strict look.");
+            case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.board.invite.relic_hunter", "They are sure something lies under your hills.");
+            case CAPTAIN -> Tr.s("screen.dynamicvillages.board.invite.captain", "They want raiders to keep running.");
+            case DRUID -> Tr.s("screen.dynamicvillages.board.invite.druid", "They will smell your flowers first.");
+            case ENCHANTER -> Tr.s("screen.dynamicvillages.board.invite.enchanter", "They can hear your blades dreaming.");
+            case MAGE -> Tr.s("screen.dynamicvillages.board.invite.mage", "They do not knock on small doors.");
+            case SCULPTOR -> Tr.s("screen.dynamicvillages.board.invite.sculptor", "They want a village worth guarding.");
+        };
+    }
+
+    /** What the job does, in at most two lines of the panel: about 105 pixels each on a small screen. */
     static String job(Profession job) {
         return switch (job) {
             case FARMER -> Tr.s("screen.dynamicvillages.board.job.farmer", "Plants and harvests.");
@@ -71,19 +71,19 @@ final class LetterTexts {
             case COOK -> Tr.s("screen.dynamicvillages.board.job.cook", "Cooks for everyone.");
             case GUARD -> Tr.s("screen.dynamicvillages.board.job.guard", "Fights monsters.");
             case TRADESMAN -> Tr.s("screen.dynamicvillages.board.job.tradesman", "Sells to the merchant.");
-            case RANCHER -> Tr.s("screen.dynamicvillages.board.job.rancher", "Looks after animals.");
-            case BUTCHER -> Tr.s("screen.dynamicvillages.board.job.butcher", "Brings meat and leather.");
-            case BLACKSMITH -> Tr.s("screen.dynamicvillages.board.job.blacksmith", "Forges tools and armor.");
-            case BARD -> Tr.s("screen.dynamicvillages.board.job.bard", "Makes everyone happier.");
-            case ARCHER -> Tr.s("screen.dynamicvillages.board.job.archer", "Shoots from far away.");
-            case CLERIC -> Tr.s("screen.dynamicvillages.board.job.cleric", "Heals the hurt.");
-            case TEACHER -> Tr.s("screen.dynamicvillages.board.job.teacher", "Teaches the children.");
-            case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.board.job.relic_hunter", "Digs up old treasure.");
-            case CAPTAIN -> Tr.s("screen.dynamicvillages.board.job.captain", "Leads your guards.");
-            case DRUID -> Tr.s("screen.dynamicvillages.board.job.druid", "Makes everything grow.");
-            case ENCHANTER -> Tr.s("screen.dynamicvillages.board.job.enchanter", "Enchants tools and books.");
-            case MAGE -> Tr.s("screen.dynamicvillages.board.job.mage", "Fights raids with magic.");
-            case SCULPTOR -> Tr.s("screen.dynamicvillages.board.job.sculptor", "Makes golem helpers.");
+            case RANCHER -> Tr.s("screen.dynamicvillages.board.job.rancher", "Knows every cow by name.");
+            case BUTCHER -> Tr.s("screen.dynamicvillages.board.job.butcher", "Turns animals into meat and leather.");
+            case BLACKSMITH -> Tr.s("screen.dynamicvillages.board.job.blacksmith", "Hammers iron into tools and armor.");
+            case BARD -> Tr.s("screen.dynamicvillages.board.job.bard", "Turns a tired evening into a party.");
+            case ARCHER -> Tr.s("screen.dynamicvillages.board.job.archer", "Stops trouble before it gets close.");
+            case CLERIC -> Tr.s("screen.dynamicvillages.board.job.cleric", "Mends the hurt and saves the fallen.");
+            case TEACHER -> Tr.s("screen.dynamicvillages.board.job.teacher", "Turns wild children into clever ones.");
+            case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.board.job.relic_hunter", "Digs up what people long ago lost.");
+            case CAPTAIN -> Tr.s("screen.dynamicvillages.board.job.captain", "Turns a few guards into an army.");
+            case DRUID -> Tr.s("screen.dynamicvillages.board.job.druid", "Whispers to crops until they grow.");
+            case ENCHANTER -> Tr.s("screen.dynamicvillages.board.job.enchanter", "Makes a good blade glow.");
+            case MAGE -> Tr.s("screen.dynamicvillages.board.job.mage", "Makes raiders fear the night sky.");
+            case SCULPTOR -> Tr.s("screen.dynamicvillages.board.job.sculptor", "Builds golems that help and guard.");
             default -> "";
         };
     }
@@ -92,17 +92,17 @@ final class LetterTexts {
         return switch (wish.kind()) {
             case BUILDING -> building(wish.what());
             case WORKERS -> switch (wish.what()) {
-                case "COOK" -> Tr.s("screen.dynamicvillages.board.wish.cook", "A Cook in the village");
+                case "COOK" -> Tr.s("screen.dynamicvillages.board.wish.cook", "A Cook");
                 case "GUARD" -> wish.need() > 1 ? Tr.s("screen.dynamicvillages.board.wish.guards", "%s Guards", wish.need())
-                        : Tr.s("screen.dynamicvillages.board.wish.guard", "A Guard in the village");
-                case "MINER" -> Tr.s("screen.dynamicvillages.board.wish.miner", "A Miner in the village");
+                        : Tr.s("screen.dynamicvillages.board.wish.guard", "A Guard");
+                case "MINER" -> Tr.s("screen.dynamicvillages.board.wish.miner", "A Miner");
                 default -> Tr.s("screen.dynamicvillages.board.wish.farmers", "%s Farmers", wish.need());
             };
             case VILLAGERS -> Tr.s("screen.dynamicvillages.board.wish.villagers", "%s villagers", wish.need());
             case RAID_WON -> Tr.s("screen.dynamicvillages.board.wish.raid", "One raid won");
             case ANIMALS -> Tr.s("screen.dynamicvillages.board.wish.animals", "%s animals in it", wish.need());
             case FLOWERS -> Tr.s("screen.dynamicvillages.board.wish.flowers", "%s flowers", wish.need());
-            case CHILD -> Tr.s("screen.dynamicvillages.board.wish.child", "A child in the village");
+            case CHILD -> Tr.s("screen.dynamicvillages.board.wish.child", "A child");
             case FREE_BED -> Tr.s("screen.dynamicvillages.board.wish.bed", "A free bed");
         };
     }
@@ -125,10 +125,12 @@ final class LetterTexts {
         };
     }
 
-    /** Hover text: how to get there. */
-    static String howTo(WishLine wish) {
+    /** Hover text: how to get there. {@code brings}: the Mayor does not sell the building they ask for yet. */
+    static String howTo(WishLine wish, boolean brings) {
         return switch (wish.kind()) {
-            case BUILDING -> Tr.s("screen.dynamicvillages.board.how.building",
+            case BUILDING -> brings ? Tr.s("screen.dynamicvillages.board.how.building.waits",
+                    "Invite them and the Mayor sells its token.\nHang it in an item frame next to the door.\nIt ticks itself once the room works.")
+                    : Tr.s("screen.dynamicvillages.board.how.building",
                     "Buy its token from the Mayor.\nHang it in an item frame next to the door.\nIt ticks itself once the room works.");
             case WORKERS -> Tr.s("screen.dynamicvillages.board.how.workers",
                     "Buy the job's token from the Mayor.\nHold it and right click a villager or a nomad.");
@@ -141,6 +143,25 @@ final class LetterTexts {
             case CHILD -> Tr.s("screen.dynamicvillages.board.how.child", "A couple with a free bed may have a child.\nIt takes some days.");
             case FREE_BED -> Tr.s("screen.dynamicvillages.board.how.bed",
                     "A bed in a House that nobody sleeps in.\nIt must still be free when they come.");
+        };
+    }
+
+    static String path(BoardPath path) {
+        return switch (path) {
+            case LAND -> Tr.s("screen.dynamicvillages.board.path.land", "Land");
+            case CRAFT -> Tr.s("screen.dynamicvillages.board.path.craft", "Craft");
+            case LIFE -> Tr.s("screen.dynamicvillages.board.path.life", "Life");
+            case SAFETY -> Tr.s("screen.dynamicvillages.board.path.safety", "Safety");
+        };
+    }
+
+    /** The colour key under the paths. */
+    static String look(BoardPeople.Look look) {
+        return switch (look) {
+            case OPEN -> Tr.s("screen.dynamicvillages.board.look.open", "Open");
+            case INVITED -> Tr.s("screen.dynamicvillages.board.state.invited", "Invited");
+            case WROTE -> Tr.s("screen.dynamicvillages.board.state.letter", "Has written");
+            case UNKNOWN -> Tr.s("screen.dynamicvillages.board.look.unknown", "Not met");
         };
     }
 

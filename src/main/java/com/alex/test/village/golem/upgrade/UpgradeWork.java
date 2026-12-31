@@ -98,15 +98,15 @@ public final class UpgradeWork {
         return List.of(new Cost(Items.IRON_BLOCK, stack -> stack.is(Items.IRON_BLOCK) || stack.is(Items.IRON_INGOT), () -> List.of(Items.IRON_BLOCK, Items.IRON_INGOT), each), reagent(each));
     }
 
-    /** One day's work, a third of the whole. */
+    /** One day's work, a third of the whole. Only what villagers bring into storage themselves: they keep logs, not planks, and nobody picks flowers or stores saplings. */
     private static List<Cost> cost(GolemUpgrade upgrade) {
         return switch (upgrade) {
             case BELL -> List.of(Cost.of(Items.GOLD_INGOT, 3), Cost.of(ItemTags.LOGS, Items.OAK_LOG, 1));
-            case SHIELD -> List.of(Cost.of(Items.IRON_INGOT, 4), Cost.of(ItemTags.PLANKS, Items.OAK_PLANKS, 2));
+            case SHIELD -> List.of(Cost.of(Items.IRON_INGOT, 4), Cost.of(ItemTags.LOGS, Items.OAK_LOG, 1));
             case RUNES -> List.of(reagent(4), Cost.of(Items.IRON_INGOT, 2));
-            case SEAT -> List.of(Cost.of(ItemTags.PLANKS, Items.OAK_PLANKS, 2), Cost.of(Items.LEATHER, 1), Cost.of(Items.IRON_INGOT, 1));
+            case SEAT -> List.of(Cost.of(ItemTags.LOGS, Items.OAK_LOG, 1), Cost.of(Items.LEATHER, 1), Cost.of(Items.IRON_INGOT, 1));
             case STRIDERS -> List.of(Cost.of(Items.IRON_INGOT, 6), Cost.of(Items.LAPIS_LAZULI, 1));
-            case GARDEN -> List.of(Cost.of(Items.BONE_MEAL, 3), Cost.of(Items.WHEAT_SEEDS, 2), Cost.of(ItemTags.SMALL_FLOWERS, Items.POPPY, 1));
+            case GARDEN -> List.of(Cost.of(Items.BONE_MEAL, 3), Cost.of(Items.WHEAT_SEEDS, 4));
             case COLOSSUS -> List.of();
         };
     }
@@ -121,7 +121,7 @@ public final class UpgradeWork {
         Item best = null;
         int most = 0;
         for (Item item : cost.sorts().get()) {
-            int have = SculptorSupplies.toSpare(village, level, item, npc) + (npc == null ? 0 : SculptorSupplies.carried(npc, item));
+            int have = SculptorSupplies.toSpare(village, level, item, npc) + (npc == null ? SculptorSupplies.carriedByOne(village, item) : SculptorSupplies.carried(npc, item));
             // In what the cost is counted in, so blocks and ingots compare.
             int worth = have * cost.amount() / cost.need(item);
             if (have >= cost.need(item) && worth > most) {
@@ -135,7 +135,7 @@ public final class UpgradeWork {
     /** How many the village has to spare of its best sort, for the window. */
     public static int have(Cost cost, VillageManager village, ServerLevel level) {
         int most = 0;
-        for (Item item : cost.sorts().get()) most = Math.max(most, SculptorSupplies.toSpare(village, level, item, null) * cost.amount() / cost.need(item));
+        for (Item item : cost.sorts().get()) most = Math.max(most, (SculptorSupplies.toSpare(village, level, item, null) + SculptorSupplies.carriedByOne(village, item)) * cost.amount() / cost.need(item));
         return most;
     }
 

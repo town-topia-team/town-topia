@@ -97,6 +97,11 @@ public final class NaturalBlocks {
         return FROZEN.contains(block) ? Land.FROZEN : Land.NONE;
     }
 
+    /** Bare land: rock, soil or frozen water the world made (or a player built with; it looks the same). */
+    static boolean isLand(BlockState state) {
+        return kind(state) == Kind.NATURAL && land(state) != Land.NONE;
+    }
+
     /**
      * Counts as built ({@link #kind}), but the world makes it too: terracotta (mesas, not glazed) and
      * infested stone (mountains, strongholds). {@link PlacedJudge} leaves it out where the bare land is solid.

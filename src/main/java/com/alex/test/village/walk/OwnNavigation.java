@@ -147,9 +147,7 @@ public class OwnNavigation extends GroundPathNavigation {
     // What differs from body to body
     // =========================================================================
 
-    /** Whether it walks by our maps at all; no: Minecraft's own pathfinder, as every mob. */
-    protected boolean walksOurWay() { return true; }
-    /** Whether it has a home and with it a map to walk by; a golem without a village is an ordinary mob. */
+    /** Whether it has a home and with it a map to walk by; a golem without a village is an ordinary mob of Minecraft's and walks as one. */
     protected boolean isAtHomeSomewhere() { return true; }
     /** Whether it gets by itself out of the water, off hot ground and back onto the map. */
     protected boolean helpsItself() { return true; }
@@ -194,7 +192,7 @@ public class OwnNavigation extends GroundPathNavigation {
     /** Minecraft throws a body that says it cannot swim right out of the water with every stroke (0.3 against 0.04). Only in lava, or with its head frozen into the ice, does it need that. */
     @Override
     public boolean canFloat() {
-        return body != null && body.isInWater() && !body.isInLava() && helpsItself() && walksOurWay() && !isInABlock() || super.canFloat();
+        return body != null && body.isInWater() && !body.isInLava() && helpsItself() && !isInABlock() || super.canFloat();
     }
 
     private boolean isInABlock() { return level.getBlockCollisions(body, body.getBoundingBox().deflate(0.01)).iterator().hasNext(); }
@@ -206,7 +204,7 @@ public class OwnNavigation extends GroundPathNavigation {
     /** The same for a walk to somewhere: a way out of the village needs a map that lies across the border. */
     @Nullable
     protected final NavGraph graph(@Nullable BlockPos to) {
-        if (!(level instanceof ServerLevel server) || !walksOurWay() || !isAtHomeSomewhere()) return null;
+        if (!(level instanceof ServerLevel server) || !isAtHomeSomewhere()) return null;
         NavGraph graph = villageGraph();
         awaitsField = false;
         if (graph == null && village.get() != null) return null;
@@ -232,19 +230,12 @@ public class OwnNavigation extends GroundPathNavigation {
 
     @Nullable
     protected final NavGraph villageGraph() {
-        VillageManager home = walksOurWay() ? village.get() : null;
+        VillageManager home = village.get();
         return home == null ? null : home.getGraph();
     }
 
     public static boolean isWithin(NavGraph graph, BlockPos at) {
         return at.getX() >= graph.getBoundsMinX() && at.getX() <= graph.getBoundsMaxX() && at.getZ() >= graph.getBoundsMinZ() && at.getZ() <= graph.getBoundsMaxZ();
-    }
-
-    /** Has no map where it stands: whether it waits for one instead of taking a way of Minecraft's. */
-    private boolean waitsForAMap() {
-        if (!walksOurWay() || !isAtHomeSomewhere()) return false;
-        NavGraph graph = villageGraph();
-        return graph == null ? helpsItself() || goesOutside() : isWithin(graph, body.blockPosition()) ? helpsItself() : goesOutside();
     }
 
     @Override
@@ -268,8 +259,8 @@ public class OwnNavigation extends GroundPathNavigation {
         BlockPos first = targets.isEmpty() ? null : targets.iterator().next();
         NavGraph graph = level.isClientSide() ? null : graph(first);
         if (graph != null) asked(graph);
-        // No map there yet: it waits a moment for one.
-        boolean ours = graph != null || !level.isClientSide() && waitsForAMap();
+        // No map there yet: it waits a moment for one. Only who has no home at all walks as Minecraft has it.
+        boolean ours = graph != null || !level.isClientSide() && isAtHomeSomewhere();
         Path found;
         if (graph == null && ours) found = null;
         else if (graph == null) found = super.createPath(targets, regionOffset, offsetUpward, accuracy, followRange);
@@ -281,7 +272,7 @@ public class OwnNavigation extends GroundPathNavigation {
     /** Minecraft makes its way anew when a block changes beside it: ours are looked after by their walkers. */
     @Override
     public void recomputePath() {
-        if (level.isClientSide() || !walksOurWay() || !isAtHomeSomewhere()) super.recomputePath();
+        if (level.isClientSide() || !isAtHomeSomewhere()) super.recomputePath();
     }
 
     @Nullable
@@ -484,7 +475,7 @@ public class OwnNavigation extends GroundPathNavigation {
 
     /** In the water with no bank within reach (far out in a lake that lies inside the border): no other walk of its can begin there. */
     public final boolean isFarOut() {
-        return body.isInWater() && walksOurWay() && goesOutside() && level.getGameTime() < noShoreUntil && isSwimming() && !isOnTheMapHere();
+        return body.isInWater() && goesOutside() && level.getGameTime() < noShoreUntil && isSwimming() && !isOnTheMapHere();
     }
 
     private boolean isOnTheMapHere() {
@@ -579,7 +570,7 @@ public class OwnNavigation extends GroundPathNavigation {
     /** No way there on any map, a river lies between: straight on through the water for a while. Never into fire or down a cliff. {@code tried}: how often before. */
     public final boolean wadeTo(Vec3 home, double speed, int tried) {
         // A hedge or a wall may stand on the other bank: a little to the right the next time, then to the left, and wider.
-        if (!walksOurWay() || !goesOutside()) return false;
+        if (!goesOutside()) return false;
         float turn = (tried % DIRECTIONS + 1) / 2 * (tried % 2 == 0 ? -0.7F : 0.7F);
         stop();
         Vec3 landing = isSwimming() ? landing(home, swimsAcross()) : null;
@@ -613,7 +604,7 @@ public class OwnNavigation extends GroundPathNavigation {
 
     /** In the water with nothing to do: out of it by itself. */
     private void goesAshore() {
-        if (!isSwimming() || !isDone() || body.isLeashed() || !walksOurWay() || !helpsItself() || !isAtHomeSomewhere()) {
+        if (!isSwimming() || !isDone() || body.isLeashed() || !helpsItself() || !isAtHomeSomewhere()) {
             wetFor = 0;
             return;
         }
@@ -641,7 +632,7 @@ public class OwnNavigation extends GroundPathNavigation {
 
     /** On magma, in a fire or in lava: out of it at once, whatever else it was doing and whether or not there is a map. True while it does. */
     private boolean leavesTheHeat() {
-        if (!walksOurWay() || !helpsItself() || !isAtHomeSomewhere() || body.fireImmune()) return false;
+        if (!helpsItself() || !isAtHomeSomewhere() || body.fireImmune()) return false;
         BlockPos feet = body.blockPosition();
         boolean lava = body.isInLava();
         if (!lava && !body.onGround()) return false;
@@ -683,7 +674,7 @@ public class OwnNavigation extends GroundPathNavigation {
     @Override
     public boolean moveTo(Entity entity, double speed) {
         // Minecraft goes on by the old path where it finds no new one (in the air it never does).
-        if (!walksOurWay() || !isAtHomeSomewhere()) return super.moveTo(entity, speed);
+        if (!isAtHomeSomewhere()) return super.moveTo(entity, speed);
         return begin(createPath(entity, 1), speed, true);
     }
 

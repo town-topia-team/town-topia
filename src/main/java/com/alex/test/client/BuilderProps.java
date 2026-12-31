@@ -4,6 +4,7 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.animation.BuilderMove;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.villagers.builder.project.BuildItems;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -64,6 +65,9 @@ final class BuilderProps {
     private static final PoseStack CHAIN = new PoseStack();
     private static final Vector3f MIDDLE = new Vector3f(), CELL = new Vector3f(), ARMS = new Vector3f();
     private static final Quaternionf TURN = new Quaternionf(), SQUARE = new Quaternionf(), CHEST = new Quaternionf();
+
+    /** Minecraft's own size for a bucket in a player's hand (thirdperson_righthand of item/generated). */
+    private static final float BUCKET_SIZE = 0.55f;
 
     private BuilderProps() {}
 
@@ -184,7 +188,8 @@ final class BuilderProps {
         if (over > 0.5f && builder.level().isLoaded(cell)) {        // nearly there: lit as the cell is, not as he is
             light = lightAt(builder.level(), cell);
         }
-        put(poseStack, builder, load, heart, Math.min(1f, high), both, buffers, light, overlay);
+        // A bucket stays as big as a player holds one, a block grows to its real size on its way.
+        put(poseStack, builder, load, heart, Math.min(BuildItems.isWater(load) ? BUCKET_SIZE : 1f, high), both, buffers, light, overlay);
         poseStack.popPose();
     }
 
@@ -246,7 +251,7 @@ final class BuilderProps {
                                float partialTick, int light, int overlay) {
         BlockPos cell = builder.landedBuildCell();
         BlockState load = builder.landedBuildLoad();
-        if (cell == null || load == null) return;
+        if (cell == null || load == null || BuildItems.isWater(load)) return;
         if (builder.getBuildLoad() != null && cell.equals(builder.getBuildCell())) return;      // still drawn as his
         if (!builder.level().isLoaded(cell) || !builder.level().getBlockState(cell).is(load.getBlock())) return;
         poseStack.pushPose();
@@ -299,8 +304,8 @@ final class BuilderProps {
 
     private static void draw(PoseStack poseStack, NpcEntity builder, BlockState state, MultiBufferSource buffers,
                              int light, int overlay) {
-        if (state.getRenderShape() == RenderShape.INVISIBLE) {      // signs, banners: their item instead
-            ItemStack item = new ItemStack(state.getBlock().asItem());
+        if (state.getRenderShape() == RenderShape.INVISIBLE) {      // signs, banners: their item instead; water: its bucket
+            ItemStack item = new ItemStack(BuildItems.of(state));
             if (item.isEmpty()) return;
             poseStack.pushPose();
             poseStack.translate(0.5f, 0.5f, 0.5f);

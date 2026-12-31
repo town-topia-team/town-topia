@@ -8,7 +8,6 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -127,7 +126,7 @@ public final class StorageRoomAccess {
         ServerLevel level = (ServerLevel) player.level();
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new StorageRoomMenu(id, inventory, storage, level, selected),
-                Component.literal("Manage Storage Room")),
+                com.alex.test.Tr.c("building.dynamicvillages.storage_room", "Storage Room")),
                 buffer -> new StorageRoomMenu(0, player.getInventory(), storage, level, selected)
                         .writeOpeningData(buffer));
     }

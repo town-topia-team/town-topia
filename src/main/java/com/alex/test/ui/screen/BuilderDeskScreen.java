@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import net.minecraft.client.gui.Font;
@@ -14,6 +15,7 @@ import net.minecraft.world.item.Items;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static com.alex.test.ui.screen.StorageUi.ACCENT;
 import static com.alex.test.ui.screen.StorageUi.BUTTON_HOVER_BORDER;
@@ -39,30 +41,36 @@ import static com.alex.test.ui.screen.StorageUi.inside;
 public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDeskMenu> {
     static final int PAD = 8, HEADER_H = 28;
     private static final int TAB_GAP = 8, TAB_W = 84, MIN_TAB_W = 64;
-    private static final String TITLE = "Builder's desk";
+    private static String deskTitle() { return Tr.s("screen.dynamicvillages.builder_desk.title", "Builder's desk"); }
     /** Gap around the Build tab in its full window view. */
     private static final int FULL_MARGIN = 4;
 
     private enum Tab {
-        BUILD("Build", Items.SCAFFOLDING),
-        THEMES("Themes", Items.BOOKSHELF),
-        PROJECTS("Projects", Items.WRITABLE_BOOK),
-        SETTINGS("Settings", Items.COMPARATOR);
+        BUILD(() -> Tr.s("screen.dynamicvillages.builder_desk.build", "Build"), Items.SCAFFOLDING),
+        THEMES(() -> Tr.s("screen.dynamicvillages.builder_desk.themes", "Themes"), Items.BOOKSHELF),
+        PROJECTS(() -> Tr.s("screen.dynamicvillages.builder_desk.projects", "Projects"), Items.WRITABLE_BOOK),
+        SETTINGS(() -> Tr.s("screen.dynamicvillages.builder_desk.settings", "Settings"), Items.COMPARATOR);
 
-        final String label;
+        final Supplier<String> label;
         final Item icon;
 
-        Tab(String label, Item icon) {
+        Tab(Supplier<String> label, Item icon) {
             this.label = label;
             this.icon = icon;
         }
     }
 
     private Tab tab = Tab.BUILD;
+    /**
+     * Ticks left to decide which tab the desk opens on: Themes for a player with nothing of their own to build, else
+     * Build. Nothing shows under the tabs meanwhile; the look through the folders is a matter of a tick or two.
+     */
+    private int deciding = 10;
     private final BuilderDeskBuildTab build;
     private final BuilderDeskSettingsTab settings;
     private final BuilderDeskThemesTab themes;
     private final BuilderDeskProjectsTab projects;
+    private final DeskMemory.Swaps swaps;
 
     public BuilderDeskScreen(BuilderDeskMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -70,9 +78,31 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         imageHeight = 350;
         titleLabelY = -1000;
         inventoryLabelY = -1000;
-        build = new BuilderDeskBuildTab(menu);
+        // As this Builder's desk was left, except what a plan brings back.
+        DeskMemory.Desk before = DeskMemory.of(menu.villagerUuid());
+        swaps = before == null ? new DeskMemory.Swaps() : before.swaps();
+        build = new BuilderDeskBuildTab(menu, before == null ? null : before.build(), swaps);
         settings = new BuilderDeskSettingsTab(menu);
-        projects = new BuilderDeskProjectsTab(menu);
+        projects = new BuilderDeskProjectsTab(menu, new BuilderDeskProjectsTab.Desk() {
+            @Override public void showOnMap(VillageModelView.Look place) {
+                build.lookAt(place);
+                open(Tab.BUILD);
+            }
+            @Override public boolean mayLeaveCopy() {
+                return BuilderDeskScreen.this.mayLeaveCopy();
+            }
+            @Override public void buildAgain(String name, byte[] file) {
+                build.buildAgain(name, file);
+                open(Tab.BUILD);
+            }
+        });
+        if (before != null) {
+            projects.select(before.order());
+            if (!build.broughtAlong()) {
+                tab = Tab.values()[before.tab()];
+                deciding = 0;
+            }
+        }
         // The new order, picked, with what the server said about it.
         build.onOrdered((order, message) -> {
             build.setFullView(false);
@@ -82,10 +112,26 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
             projects.notice(true, message);
         });
         // Show on map: the Build tab takes the theme building, with the village map showing.
-        themes = new BuilderDeskThemesTab(menu, (entry, blueprint, materials, guess, prepared) -> {
-            build.showTheme(entry, blueprint, materials, guess, prepared);
+        themes = new BuilderDeskThemesTab(menu, before == null ? null : before.themes(), swaps, (entry, blueprint, materials, guess, prepared, swap) -> {
+            build.showTheme(entry, blueprint, materials, guess, prepared, swap);
             tab = Tab.BUILD;
-        });
+        }, this::mayLeaveCopy);
+    }
+
+    /** False when the Build tab has a copy that is not saved: the open tab says so, and its next click goes on. */
+    private boolean mayLeaveCopy() {
+        if (!build.keepsCopy()) return true;
+        notice(false, BuilderDeskBuildTab.unsavedElsewhere());
+        return false;
+    }
+
+    /** Esc or E. A copy that is not saved yet asks once, on its own tab; the second time closes the desk. */
+    @Override public void onClose() {
+        if (build.keepsCopy()) {
+            open(Tab.BUILD);
+            return;
+        }
+        super.onClose();
     }
 
     @Override protected void init() {
@@ -96,20 +142,54 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         build.reopen();
         themes.reopen();
         EditBox search = addRenderableWidget(new EditBox(font, 0, 0, BuilderDeskBuildTab.LIST_W - 12, 16,
-                Component.literal("Search blueprints")));
-        search.setHint(Component.literal("Search..."));
+                Component.literal(Tr.s("screen.dynamicvillages.builder_desk.search_blueprints", "Search blueprints"))));
+        search.setHint(Component.literal(Tr.s("screen.dynamicvillages.builder_desk.search", "Search...")));
         search.setMaxLength(64);
         build.attach(font, search);
         // The name a copied building is saved under; the Build tab places and shows it.
-        EditBox name = addRenderableWidget(new EditBox(font, 0, 0, 160, 16, Component.literal("Name of the copy")));
+        EditBox name = addRenderableWidget(new EditBox(font, 0, 0, 160, 16, Component.literal(Tr.s("screen.dynamicvillages.builder_desk.name_box", "Name of the copy"))));
         name.setMaxLength(48);
         name.visible = false;
         build.attachName(name);
+        // The new name of a copy that is renamed.
+        EditBox newName = addRenderableWidget(new EditBox(font, 0, 0, 100, 16, Component.literal(Tr.s("screen.dynamicvillages.builder_desk.rename_box", "New name of the copy"))));
+        newName.setMaxLength(48);
+        newName.visible = false;
+        build.attachRename(newName, this::setFocused);
+        themes.attach(searchBox(Tr.s("screen.dynamicvillages.builder_desk.search_themes", "Search theme buildings")));
+        projects.attach(searchBox(Tr.s("screen.dynamicvillages.builder_desk.search_orders", "Search orders")));
+    }
+
+    /** A search box its tab places, and shows while the tab does. */
+    private EditBox searchBox(String name) {
+        EditBox box = addRenderableWidget(new EditBox(font, 0, 0, 100, 16, Component.literal(name)));
+        box.setHint(Component.literal(Tr.s("screen.dynamicvillages.builder_desk.search", "Search...")));
+        box.setMaxLength(64);
+        box.visible = false;
+        return box;
+    }
+
+    /** The desk opens on Themes while the player has no file and no copy, and brought nothing along. */
+    private void decide() {
+        if (deciding == 0) return;
+        deciding--;
+        Boolean empty = build.empty();
+        if (empty == null) return;
+        deciding = 0;
+        if (empty) tab = Tab.THEMES;
+    }
+
+    private void open(Tab target) {
+        deciding = 0;
+        // The village model's GPU buffers go when the Build tab is left.
+        if (tab == Tab.BUILD && target != Tab.BUILD) build.releaseGpu();
+        tab = target;
     }
 
     @Override protected void containerTick() {
         super.containerTick();
         build.tick();
+        decide();
         themes.tick();
         if (tab == Tab.PROJECTS) projects.tick();
     }
@@ -119,11 +199,21 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         // Stops file reading and drops the preview's recorded blocks.
         build.close();
         themes.close();
+        // Closed before it chose a tab: there is nothing to remember yet.
+        if (deciding > 0) return;
+        DeskMemory.keep(menu.villagerUuid(), new DeskMemory.Desk(tab.ordinal(), build.memory(), themes.memory(), projects.pickedOrder(), swaps));
     }
 
     // =========================================================================
     // Layout
     // =========================================================================
+
+    /** The Build tab covers the whole window: a recipe viewer that puts its list beside the desk finds no room then. */
+    private boolean wholeWindow() { return tab == Tab.BUILD && build.fullView(); }
+    @Override public int getGuiLeft() { return wholeWindow() ? 0 : super.getGuiLeft(); }
+    @Override public int getGuiTop() { return wholeWindow() ? 0 : super.getGuiTop(); }
+    @Override public int getXSize() { return wholeWindow() ? width : super.getXSize(); }
+    @Override public int getYSize() { return wholeWindow() ? height : super.getYSize(); }
 
     private int tabsRight() {
         return leftPos + imageWidth - PAD;
@@ -135,7 +225,7 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     }
 
     private int tabWidth() {
-        int room = tabsRight() - (leftPos + PAD + 20 + font.width(TITLE) + tabGap());
+        int room = tabsRight() - (leftPos + PAD + 20 + font.width(deskTitle()) + tabGap());
         int count = Tab.values().length;
         return Math.max(MIN_TAB_W, Math.min(TAB_W, (room - (count - 1) * tabGap()) / count));
     }
@@ -156,6 +246,8 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     // =========================================================================
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        themes.setVisible(tab == Tab.THEMES);
+        projects.setVisible(tab == Tab.PROJECTS);
         if (tab == Tab.BUILD && build.fullView()) {
             // The Build tab over the whole window: no frame, header or list. Nothing of the
             // header is drawn first: item icons stay on top of a fill drawn over them.
@@ -170,15 +262,16 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         graphics.renderFakeItem(new ItemStack(Items.BRICKS), x + PAD, y + 6);
         int titleWidth = tabX(Tab.BUILD) - tabGap() - (x + PAD + 20);
         // Just "Builder's desk": the villager's name and level were clutter.
-        graphics.drawString(font, StorageUi.trim(font, TITLE, titleWidth), x + PAD + 20, y + 10,
+        graphics.drawString(font, StorageUi.trim(font, deskTitle(), titleWidth), x + PAD + 20, y + 10,
                 TEXT, false);
         for (Tab target : Tab.values()) {
             int tx = tabX(target), width = tabWidth();
-            headerButton(graphics, font, tx, y + 4, width, target.icon, target.label, tab == target,
+            headerButton(graphics, font, tx, y + 4, width, target.icon, target.label.get(), deciding == 0 && tab == target,
                     inside(mouseX, mouseY, tx, y + 4, width, 20));
         }
 
-        build.setVisible(tab == Tab.BUILD);
+        build.setVisible(deciding == 0 && tab == Tab.BUILD);
+        if (deciding > 0) return;
         switch (tab) {
             case BUILD -> build.render(graphics, bodyLeft(), bodyTop(), bodyRight(), bodyBottom(), mouseX, mouseY);
             case THEMES -> themes.render(graphics, font, bodyLeft(), bodyTop(), bodyRight(), bodyBottom(), mouseX, mouseY);
@@ -219,6 +312,7 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
+        if (deciding > 0) return;
         if (tab == Tab.BUILD) {
             List<Component> lines = build.tooltip(mouseX, mouseY);
             if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
@@ -249,12 +343,11 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         if (button == 0 && !(tab == Tab.BUILD && build.fullView())) {
             for (Tab target : Tab.values()) {
                 if (inside(mouseX, mouseY, tabX(target), topPos + 4, tabWidth(), 20)) {
-                    // The village model's GPU buffers go when the Build tab is left.
-                    if (tab == Tab.BUILD && target != Tab.BUILD) build.releaseGpu();
-                    tab = target;
+                    open(target);
                     return true;
                 }
             }
+            if (deciding > 0) return true;
             if (tab == Tab.SETTINGS && settings.mouseClicked(mouseX, mouseY, button)) return true;
             if (tab == Tab.PROJECTS && projects.mouseClicked(mouseX, mouseY, button)) return true;
         }
@@ -264,8 +357,8 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     }
 
     @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (tab == Tab.BUILD && build.mouseDragged(button, dragX, dragY)) return true;
-        if (tab == Tab.THEMES && themes.mouseDragged(button, dragX, dragY)) return true;
+        if (tab == Tab.BUILD && build.mouseDragged(mouseY, button, dragX, dragY)) return true;
+        if (tab == Tab.THEMES && themes.mouseDragged(mouseY, button, dragX, dragY)) return true;
         if (tab == Tab.PROJECTS && projects.mouseDragged(mouseY)) return true;
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
@@ -284,7 +377,7 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
      */
     @Override public void onFilesDrop(List<Path> paths) {
         boolean spotKnown = tab == Tab.BUILD;
-        tab = Tab.BUILD;
+        open(Tab.BUILD);
         double mouseX = minecraft.mouseHandler.xpos() * width / Math.max(1, minecraft.getWindow().getScreenWidth());
         double mouseY = minecraft.mouseHandler.ypos() * height / Math.max(1, minecraft.getWindow().getScreenHeight());
         build.filesDropped(paths, spotKnown, mouseX, mouseY);
@@ -299,13 +392,18 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (tab == Tab.BUILD && build.renameKey(keyCode)) return true;
         // Typing in the search box must not close the screen (E) or trigger other keys.
         if (getFocused() instanceof EditBox box && box.isVisible()
                 && keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
             box.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
-        if (tab == Tab.BUILD) {
+        // Esc goes back from the other woods or colors to the list first.
+        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && (tab == Tab.BUILD ? build.leaveChoices() : tab == Tab.THEMES && themes.leaveChoices())) {
+            return true;
+        }
+        if (tab == Tab.BUILD && deciding == 0) {
             // Esc leaves the full view before it closes the desk; F opens and closes it.
             if (build.fullView() && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
                 build.setFullView(false);

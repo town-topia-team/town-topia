@@ -57,13 +57,15 @@ public final class TalkGaze {
                 pitch = HeadTurn.aim(PlayerGlance.up(npc, greeted), share, HeadTurn.MOST_PITCH);
             }
         } else if (glance != null) {
-            yaw = HeadTurn.aim(PlayerGlance.off(npc, glance), 1f, HeadTurn.MOST_YAW);
+            // At the player not the whole way: a glance, no stare.
+            float share = glance instanceof net.minecraft.world.entity.player.Player ? PlayerGlance.SHARE : 1f;
+            yaw = HeadTurn.aim(PlayerGlance.off(npc, glance), share, HeadTurn.MOST_YAW);
             float up = PlayerGlance.up(npc, glance);
             npc.glance().overBook = LibraryMoves.isCalm(npc.getAnimation());
             if (npc.glance().overBook) {
                 npc.glance().up = Mth.clamp(up, -HeadTurn.MOST_PITCH, HeadTurn.MOST_PITCH);
                 pitch = HeadTurn.lift(npc.glance().up);
-            } else pitch = HeadTurn.aim(up, 1f, HeadTurn.MOST_PITCH);
+            } else pitch = HeadTurn.aim(up, share, HeadTurn.MOST_PITCH);
         } else if (place != null) {
             yaw = HeadTurn.aim(WalkLayer.off(npc, place), 0.9f, HeadTurn.MOST_YAW);
             pitch = HeadTurn.aim(WalkLayer.up(npc, place), 0.9f, HeadTurn.MOST_PITCH);

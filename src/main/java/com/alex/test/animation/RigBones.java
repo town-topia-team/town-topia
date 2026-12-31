@@ -35,11 +35,11 @@ public final class RigBones {
     public int looseCount;
     private int look;
     /**
-     * Bones turned or moved outside the clips: AimWalkLegs, BuilderThrow, EnchanterTranceLook, TalkGaze, GreetLayer, and the
+     * Bones turned or moved outside the clips: AimWalkLegs, BuilderThrow, EnchanterTranceLook, TalkGaze, GreetLayer, ClimbLayer, and the
      * things worn over a chest plate (VillagerGeoModel.applyVisibility). A new one belongs here.
      */
     private static final String[] TURNED_BY_CODE = {"body", "hips", "head", "right_arm", "left_arm", "left_leg", "left_shin",
-            "right_leg", "right_shin", "left_forearm", "right_forearm",
+            "right_leg", "right_shin", "left_forearm", "right_forearm", "bone", "bone2", "pick_item",
             "rus_guard3_shield", "vic_guard4_lantern", "vic_delver_lantern", "vic_delver2_lantern"};
     private final Object2IntOpenHashMap<String> numbers;
     private final Map<FlatClip, int[]> slots = new IdentityHashMap<>();

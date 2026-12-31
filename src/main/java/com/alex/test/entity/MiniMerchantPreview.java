@@ -22,7 +22,6 @@ import com.alex.test.village.NavNode;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.walk.OwnNavigation;
 import com.alex.test.village.walk.WalkMind;
 import com.alex.test.village.walk.WalkRules;
@@ -40,7 +39,6 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
-import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.player.Player;
@@ -68,7 +66,7 @@ import java.util.Set;
  * <li>Walking ({@code walk} command): round a 4 x 4 block square, a rare beat every 20-40 s; the beats where he
  *     stops (the Mini's hitch and stumble, the Large's watch) stop him for their length.</li>
  * <li>Stall ({@code stall} command, {@link #startStall}): the stall routine ({@link StallVisit}, shared with the real
- *     merchant since 12-19), walked with Minecraft's path finder ({@link StallWalkGoal}). The command again closes up.</li>
+ *     merchant since 12-19), walked on foot ({@link StallWalkGoal}). The command again closes up.</li>
  * </ul>
  * Nothing of this is saved: a figure loaded from a save stands, packed.
  */
@@ -106,6 +104,8 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     private final ActingClock actingClock = new ActingClock();
     // client only: when his stall steps began here, for his sign's timing
     private final StallSignClock signClock = new StallSignClock();
+    /** Client: the sounds of setting up and packing up his stall. */
+    private final com.alex.test.entity.merchant.StallSounds stallSounds = new com.alex.test.entity.merchant.StallSounds();
 
     public MiniMerchantPreview(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -117,28 +117,13 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
         }
     }
 
-    /** His path finder keeps him off his counter: without it he hops over the barrel to the stand behind it. */
+    /** His ways keep off his counter: without that he hops over the barrel to the stand behind it. */
     @Override
     protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level) {
         return new OwnNavigation(this, level, this::villageHere, walk -> new WalkRules(WALKS, new WalkRules.Ways() {
             @Override public RouteRules on(NavGraph graph) { return RouteRules.villagerButFor(counter()); }
             @Override public int mood() { return counter().hashCode(); }
-        })) {
-            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkOutside; }
-            @Override
-            protected net.minecraft.world.level.pathfinder.PathFinder createPathFinder(int maxVisitedNodes) {
-                nodeEvaluator = new net.minecraft.world.level.pathfinder.WalkNodeEvaluator() {
-                    @Override
-                    public net.minecraft.world.level.pathfinder.PathType getPathType(
-                            net.minecraft.world.level.pathfinder.PathfindingContext context, int x, int y, int z) {
-                        return offLimits(x, z) ? net.minecraft.world.level.pathfinder.PathType.BLOCKED
-                                : super.getPathType(context, x, y, z);
-                    }
-                };
-                nodeEvaluator.setCanPassDoors(true);
-                return new net.minecraft.world.level.pathfinder.PathFinder(nodeEvaluator, maxVisitedNodes);
-            }
-        };
+        }));
     }
 
     private static final WalkMind.Habits WALKS = new WalkMind.Habits(20, 8, 8, 3, 1.5, 3, 2, 0, 60, 60);
@@ -158,7 +143,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
 
     /** Whether the block column x, z is one he never walks on or over (his barrel while he is at his stall). */
     private boolean offLimits(int x, int z) {
-        // the path finder is built in the super constructor, before this class's fields are set
+        // the walk is built in the super constructor, before this class's fields are set
         return visit != null && mode() == MODE_STALL && visit.offLimits(x, z);
     }
 
@@ -233,7 +218,6 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     protected void registerGoals() {
         goalSelector.addGoal(0, new StallWalkGoal(this));
         goalSelector.addGoal(0, new MerchantWalkLoopGoal(this));
-        goalSelector.addGoal(1, new OpenDoorGoal(this, true));
         goalSelector.addGoal(1, new LookAtPlayerGoal(this, Player.class, 10.0F));
         goalSelector.addGoal(2, new RandomLookAroundGoal(this));
     }
@@ -316,6 +300,8 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
         super.aiStep();
         if (level().isClientSide) {
             signClock.note(phase(), tickCount);
+            stallSounds.tick(this);
+            actingClock.gaze.tick(net.minecraft.util.Mth.wrapDegrees(getYHeadRot() - yBodyRot), -getXRot());
             return;
         }
         if (stopTicks > 0) stopTicks--;

@@ -64,11 +64,8 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     private int approachTicks;
     private List<MerchantOffer> offers = List.of();
     private boolean offersReady;
-    /** One of a new village's founding visits: it pays double, up to the table's ceiling. */
-    private boolean welcomeVisit;
     /** Emeralds this merchant can still pay out today; -1 means no limit. */
     private int purse = -1;
-    private static final String TAG_WELCOME = "MerchantWelcome";
     private static final String TAG_PURSE = "MerchantPurse";
 
     /** Which merchant he is (Mini, Mid, Large; -1 not rolled yet), synced: his body is drawn by it. */
@@ -160,6 +157,8 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     // client only: the head's look blend and his sign's timing
     private final MerchantFigure.ActingClock actingClock = new MerchantFigure.ActingClock();
     private final StallSignClock signClock = new StallSignClock();
+    /** Client: the sounds of setting up and packing up his stall. */
+    private final com.alex.test.entity.merchant.StallSounds stallSounds = new com.alex.test.entity.merchant.StallSounds();
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
@@ -309,6 +308,8 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
         super.tick();
         if (level().isClientSide) {
             signClock.note(phase(), tickCount);
+            stallSounds.tick(this);
+            actingClock.gaze.tick(net.minecraft.util.Mth.wrapDegrees(getYHeadRot() - yBodyRot), -getXRot());
             return;
         }
         if (!wishTold && merchantArrived && !wanted.isEmpty() && level() instanceof ServerLevel server) {
@@ -508,9 +509,6 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     }
 
     public void setMerchantKind(MerchantKind kind) { entityData.set(DATA_MERCHANT_KIND, kind.ordinal()); }
-
-    public boolean isWelcomeVisit() { return welcomeVisit; }
-    public void setWelcomeVisit(boolean welcome) { welcomeVisit = welcome; }
 
     /** Emeralds left to pay with today, or -1 for a merchant with no purse limit. */
     public int purse() { return purse; }
@@ -811,7 +809,6 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
         tag.put(TAG_OFFERS, savedOffers);
         tag.putBoolean(TAG_OFFERS_READY, offersReady);
         tag.putInt(TAG_CATALOG_VERSION, CATALOG_VERSION);
-        tag.putBoolean(TAG_WELCOME, welcomeVisit);
         tag.putInt(TAG_PURSE, purse);
         if (hasMerchantKind()) tag.putString(TAG_MERCHANT_KIND, merchantKind().name());
         if (wares != null) tag.put(TAG_WARES, com.alex.test.village.visitors.MerchantShop.save(wares, registryAccess()));
@@ -845,7 +842,6 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
         offersReady = tag.getInt(TAG_CATALOG_VERSION) == CATALOG_VERSION
                 && tag.getBoolean(TAG_OFFERS_READY);
         offers = offersReady ? List.copyOf(loaded) : List.of();
-        welcomeVisit = tag.getBoolean(TAG_WELCOME);
         String w = tag.getString("MerchantWanted");
         wanted = w.isEmpty() ? List.of() : List.of(w.split(","));
         wishTold = tag.getBoolean("MerchantWishTold");

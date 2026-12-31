@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
@@ -262,11 +263,11 @@ final class SiteGhost {
 
     /** For {@code /buildghosts}. */
     String report() {
-        if (failed) return site.name() + ": its blueprint can't be read";
-        if (cells == null) return site.name() + ": waiting for its blueprint";
-        if (told == null) return site.name() + ": waiting for the server";
-        return site.name() + ": " + (cells.boxes() ? "drawn as boxes" : cells.left() + " of " + cells.shown()
-                + " blocks still to come, in " + cells.pieces() + (cells.pieces() == 1 ? " piece" : " pieces"))
-                + ", " + cells.amber().length + " amber, " + cells.red().length + " red";
+        if (failed) return Tr.s("screen.dynamicvillages.builder_desk.ghost_unreadable", "%s: its blueprint can't be read", site.name());
+        if (cells == null) return Tr.s("screen.dynamicvillages.builder_desk.ghost_no_file", "%s: waiting for its blueprint", site.name());
+        if (told == null) return Tr.s("screen.dynamicvillages.builder_desk.ghost_no_marks", "%s: waiting for the server", site.name());
+        int amber = cells.amber().length, red = cells.red().length;
+        return cells.boxes() ? Tr.s("screen.dynamicvillages.builder_desk.ghost_boxes", "%s: drawn as boxes, %s amber, %s red", site.name(), amber, red)
+                : Tr.s("screen.dynamicvillages.builder_desk.ghost_blocks", "%s: %s of %s blocks still to come, pieces drawn: %s, %s amber, %s red", site.name(), cells.left(), cells.shown(), cells.pieces(), amber, red);
     }
 }

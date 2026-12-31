@@ -861,7 +861,7 @@ public final class NavGraph {
     }
 
     /** The tiles of one column, or null when it has none. */
-    List<NavNode> columnNodes(int x, int z) {
+    public List<NavNode> columnNodes(int x, int z) {
         return xzNodes.get(NavNode.xzKey(x, z));
     }
 

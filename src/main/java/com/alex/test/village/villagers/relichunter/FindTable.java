@@ -56,6 +56,14 @@ public final class FindTable {
         return Kind.NONE;
     }
 
+    /** The find in a block that surely holds one: the kinds as likely beside each other as in any other block. */
+    public static Kind sure(int depth, int level, double r) {
+        double all = 0.0;
+        for (Kind kind : CHECK_ORDER) all += chance(kind, depth, level);
+        Kind kind = roll(depth, level, r * all);
+        return kind == Kind.NONE ? Kind.SEED : kind;
+    }
+
     /** Which raw ore, from {@code r} in [0, 1). */
     public static RawOre rawOre(double r) {
         if (r < 0.6) return RawOre.COPPER;

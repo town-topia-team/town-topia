@@ -33,7 +33,7 @@ import java.util.stream.Stream;
 /**
  * Stuck catcher: writes one plain-text report per catch into
  * {@code <game folder>/stuck-reports/}. Everything the villager knew at the
- * catch (job, goal, route, Minecraft's path, the walker's state), the blocks
+ * catch (job, goal, route, the walker's state), the blocks
  * and village-map steps around it, the black box tick by tick, its log lines
  * and the rewind's restore points. Built on the server thread (it reads the
  * world), written on the IO pool. The newest {@value #KEEP_FILES} are kept.
@@ -97,22 +97,8 @@ final class StuckReport {
         }
         out.append('\n');
 
-        if (!p.minecraftPath().isEmpty()) {
-            line(out, "MINECRAFT'S OWN PATH for the stretch (" + p.minecraftPath().size() + " points, next "
-                    + (p.minecraftNext() + 1) + ")");
-            for (int i = 0; i < p.minecraftPath().size(); i++) {
-                BlockPos node = p.minecraftPath().get(i);
-                line(out, String.format(Locale.ROOT, " %s%3d  %-14s stand %7.2f  floor %s",
-                        i == p.minecraftNext() ? ">" : " ", i + 1, node.toShortString(), NavGraph.standY(level, node),
-                        blockText(level.getBlockState(node.below()))));
-            }
-        } else {
-            line(out, "MINECRAFT'S OWN PATH: none (steered straight, or Minecraft gave none)");
-        }
-        out.append('\n');
-
         mapAround(out, p.graph(), c.feet, route, p.wpIndex());
-        blockGrid(out, level, c.feet, route, p.wpIndex(), p.minecraftPath());
+        blockGrid(out, level, c.feet, route, p.wpIndex());
 
         List<BlackBox.Frame> frames = c.frames;
         line(out, "THE LAST " + frames.size() + " TICKS (" + String.format(Locale.ROOT, "%.1f", frames.size() / 20.0)
@@ -201,14 +187,14 @@ final class StuckReport {
         out.append('\n');
     }
 
-    /** Letter layers of the blocks around the feet, with the villager, route and Minecraft path marked. */
+    /** Letter layers of the blocks around the feet, with the villager and the route marked. */
     private static void blockGrid(StringBuilder out, ServerLevel level, BlockPos feet, @Nullable List<BlockPos> route,
-                                  int wpIndex, List<BlockPos> mcPath) {
+                                  int wpIndex) {
         int x0 = feet.getX() - GRID_XZ, x1 = feet.getX() + GRID_XZ;
         int z0 = feet.getZ() - GRID_XZ, z1 = feet.getZ() + GRID_XZ;
         Map<String, Character> letters = new LinkedHashMap<>();
         line(out, "BLOCKS AROUND IT, one layer per height. Rows run north (top) to south, columns west (left) to east.");
-        line(out, "  marks (they hide the block): @ villager's feet  * current waypoint  + other waypoints  o Minecraft's path");
+        line(out, "  marks (they hide the block): @ villager's feet  * current waypoint  + other waypoints");
         StringBuilder header = new StringBuilder("          ");
         for (int x = x0; x <= x1; x++) header.append(Math.floorMod(x, 10));
         for (int y = feet.getY() + GRID_UP; y >= feet.getY() - GRID_DOWN; y--) {
@@ -219,7 +205,7 @@ final class StuckReport {
                 StringBuilder row = new StringBuilder(String.format(Locale.ROOT, "  z%6d  ", z));
                 for (int x = x0; x <= x1; x++) {
                     BlockPos pos = new BlockPos(x, y, z);
-                    char mark = markAt(pos, feet, route, wpIndex, mcPath);
+                    char mark = markAt(pos, feet, route, wpIndex);
                     if (mark != 0) {
                         row.append(mark);
                         continue;
@@ -245,14 +231,13 @@ final class StuckReport {
         out.append('\n');
     }
 
-    private static char markAt(BlockPos pos, BlockPos feet, @Nullable List<BlockPos> route, int wpIndex, List<BlockPos> mcPath) {
+    private static char markAt(BlockPos pos, BlockPos feet, @Nullable List<BlockPos> route, int wpIndex) {
         if (pos.equals(feet)) return '@';
         if (route != null) {
             for (int i = 0; i < route.size(); i++) {
                 if (route.get(i).equals(pos)) return i == wpIndex ? '*' : '+';
             }
         }
-        for (BlockPos node : mcPath) if (node.equals(pos)) return 'o';
         return 0;
     }
 

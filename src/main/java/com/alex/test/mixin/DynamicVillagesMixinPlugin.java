@@ -13,6 +13,8 @@ import java.util.Set;
  * a different mixin has overwritten, even with {@code require = 0}, and that stops the server:
  * Moonrise (the beta server's chunk system) replaces {@code ServerChunkCache.getChunk}, so the
  * chunk-stall timer is skipped there and the {@code [FarAwake]} stall count stays 0.
+ * Sodium and Embeddium replace {@code LevelRenderer.setupRender}, and the game stopped before its main menu (12-30); they draw
+ * the land round the camera by themselves, which is all {@code LevelRendererFilmMixin} is there for.
  */
 public final class DynamicVillagesMixinPlugin implements IMixinConfigPlugin {
 
@@ -24,6 +26,7 @@ public final class DynamicVillagesMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.endsWith(".ServerChunkCacheStallMixin")) return !loaded("moonrise");
+        if (mixinClassName.endsWith(".LevelRendererFilmMixin")) return !loaded("sodium") && !loaded("embeddium");
         return true;
     }
 

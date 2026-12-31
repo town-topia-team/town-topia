@@ -4,7 +4,6 @@ import com.alex.test.ModSounds;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.RouteRules;
 import com.alex.test.village.VillageManager;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.golem.Frost;
 import com.alex.test.village.raid.RaidThief;
 import com.alex.test.village.walk.OwnNavigation;
@@ -63,7 +62,7 @@ public class Risen extends Monster implements GeoEntity {
     private static final double SPEED = 0.264;
     /** No nearer to its foe for so long: it gives up on it for a while. */
     private static final int GETS_NOWHERE = 100, REFUSES = 200;
-    /** So much farther from the Toller than its place beside him (by Minecraft's paths: so far from him), or on ground that does not join his, and no nearer for so long: through the ground to him. */
+    /** So much farther from the Toller than its place beside him (without its band: so far from him), or on ground that does not join his, and no nearer for so long: through the ground to him. */
     private static final double CUT_OFF = 4, LEFT_BEHIND = 12;
     private static final int BEHIND_FOR = 160;
     /** Looks for a way every 8 ticks at most and through so many tiles; to somebody on a wall it goes as near as it gets, and there looks again after 3 s. */
@@ -121,9 +120,7 @@ public class Risen extends Monster implements GeoEntity {
     /** By our own maps (12-30), the village's and outside of it one of the ground there. */
     @Override
     protected PathNavigation createNavigation(Level level) {
-        return new OwnNavigation(this, level, () -> band == null ? null : band.village(), walk -> WALKS) {
-            @Override protected boolean walksOurWay() { return WalkFeel.ownWalkRisen; }
-        };
+        return new OwnNavigation(this, level, () -> band == null ? null : band.village(), walk -> WALKS);
     }
 
     @Override
@@ -452,10 +449,8 @@ public class Risen extends Monster implements GeoEntity {
     }
 
     private void chases(LivingEntity one, double off) {
-        if (WalkFeel.ownWalkRisen) {
-            behind = Double.MAX_VALUE;
-            behindFor = 0;
-        }
+        behind = Double.MAX_VALUE;
+        behindFor = 0;
         if (off < nearest - 0.5) {
             nearest = off;
             nowhere = 0;
@@ -465,7 +460,7 @@ public class Risen extends Monster implements GeoEntity {
             setFoe(null);
             getNavigation().stop();
             // Behind a wall, with others there whom it cannot get to either: back to him.
-            if (WalkFeel.ownWalkRisen && !leaves && band != null && !band.isOnHisGround(this)) sinks(true);
+            if (!leaves && band != null && !band.isOnHisGround(this)) sinks(true);
             return;
         }
         double modifier = RisenRules.modifier(RisenRules.CHASES, SPEED);
@@ -483,7 +478,7 @@ public class Risen extends Monster implements GeoEntity {
             return;
         }
         double[] place = RisenRules.beside(number);
-        boolean ours = WalkFeel.ownWalkRisen && band != null;
+        boolean ours = band != null;
         Vec3 at = ours ? band.besideHim(toller, place) : toller.position().add(Vec3.directionFromRotation(0, toller.getYRot() + (float) place[0]).scale(place[1]));
         double off = at.subtract(position()).horizontalDistance(), far = distanceTo(toller);
         double left = ours ? far - place[1] : far;

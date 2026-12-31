@@ -126,6 +126,8 @@ public final class ClericActivity extends WorkActivity {
     private static final double RESCUE_KEEP_AWAY = 4.0, RESCUE_LEAVE = 6.0;
     /** From this near it is put into place beside him. */
     private static final double RESCUE_REACH = 1.2;
+    /** While a golem brings him it waits this far from where he will lie: out of the golem's way. */
+    private static final double RESCUE_WAITS_AT = 4.5;
     /** No nearer for this long, and no farther off than this: somebody is in the way, it is moved past him. */
     private static final int RESCUE_STUCK_TICKS = 15;
     private static final double RESCUE_SQUEEZE = 2.5, RESCUE_STRAIGHT = 5.0, ONE_STEP = 1.1;
@@ -275,6 +277,18 @@ public final class ClericActivity extends WorkActivity {
 
     public boolean isNightCall() {
         return nightCall;
+    }
+
+    /** What it is at, for the Infirmary's window. */
+    InfirmaryReport.Doing doing() {
+        return switch (duty) {
+            case HEAL, RESCUE -> InfirmaryReport.Doing.HEALING;
+            case FEED, CHEER, EQUIP -> InfirmaryReport.Doing.VISITING;
+            case PRAYER -> InfirmaryReport.Doing.PRAYING;
+            case BREW -> shelf != null || act instanceof ShelfMove ? InfirmaryReport.Doing.SHELVING : InfirmaryReport.Doing.BREWING;
+            case POST, RETREAT -> InfirmaryReport.Doing.ON_CALL;
+            case NONE -> InfirmaryReport.Doing.WORKING;
+        };
     }
     private int keepAwayCheck;
     private int blessCheck;
@@ -1548,10 +1562,13 @@ public final class ClericActivity extends WorkActivity {
         }
         long now = ctx.level().getGameTime();
         if (rescue == null) {
-            if (act != null || now < nextRescueAt || --rescueLook > 0) return false;
+            // Bandaging goes on for up to 23 seconds and he has 30: whoever still stands, or lies in a bed, can wait (12-29).
+            boolean canWait = act instanceof Tending tends && tends.canWait() || act instanceof BedCare care && care.canWait();
+            if (act != null && !canWait || now < nextRescueAt || --rescueLook > 0) return false;
             rescueLook = RESCUE_LOOK_TICKS;
             KnockedDown call = KnockedDown.callFor(cleric, ctx.mgr());
-            if (call == null || !call.mayGoIn(ctx.level(), ctx.mgr()) || call.kneelPlace(ctx.level()) == null) return false;
+            // One in a golem's arms: to where it takes him.
+            if (call == null || !call.isWaitedFor(now) && (!call.mayGoIn(ctx.level(), ctx.mgr()) || call.kneelPlace(ctx.level()) == null)) return false;
             // Monsters turn from one to another all the time: without a rest it set out and turned back three times a second.
             if (now < turnedBackUntil && call.body().getUUID().equals(turnedBackFrom)) return false;
             // With one after it it would only bring it along, and turn back at once.
@@ -1569,7 +1586,8 @@ public final class ClericActivity extends WorkActivity {
             return false;
         }
         rescue.claim(cleric);
-        Vec3 at = rescue.mayGoIn(ctx.level(), ctx.mgr()) ? rescue.kneelPlace(ctx.level()) : null;
+        boolean waits = rescue.isWaitedFor(now);
+        Vec3 at = waits ? rescue.place() : rescue.mayGoIn(ctx.level(), ctx.mgr()) ? rescue.kneelPlace(ctx.level()) : null;
         Mob after = ClericCallOut.nearestMonster(ctx.level(), cleric, RESCUE_KEEP_AWAY, m -> stopsRescue(cleric, m));
         if (at == null || after != null) {
             diary(ctx, "CLERIC turns back from " + ClericCare.nameOf(rescue.body()) + ": " + (at == null ? "a monster at him" : after.getName().getString() + " after it"));
@@ -1581,6 +1599,23 @@ public final class ClericActivity extends WorkActivity {
         }
         label(ctx, "saving " + ClericCare.nameOf(rescue.body()));
         double off = Math.hypot(at.x - cleric.getX(), at.z - cleric.getZ());
+        if (waits) {
+            // It does not run after the golem but to where the two meet, and leaves room there for him to be laid down.
+            rescueNearest = Double.MAX_VALUE;
+            rescueStuck = 0;
+            rescueStraight = false;
+            if (off < RESCUE_WAITS_AT) {
+                cancelMove(ctx);
+                cleric.setRunning(false);
+                cleric.getLookControl().setLookAt(rescue.body(), 30, 30);
+            } else if (walkTo(ctx, BlockPos.containing(at.x, at.y + 0.1, at.z), ClericBalance.RUN_SPEED, true, false) == MoveActivity.Status.FAILED) {
+                diary(ctx, "CLERIC finds no way to where the golem takes " + ClericCare.nameOf(rescue.body()));
+                nextRescueAt = now + PATIENT_CHECK_TICKS;
+                endRescue(ctx);
+                return false;
+            }
+            return true;
+        }
         if (off < rescueNearest - 0.2) {
             rescueNearest = off;
             rescueStuck = 0;

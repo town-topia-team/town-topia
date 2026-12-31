@@ -1,5 +1,6 @@
 package com.alex.test.village.building;
 
+import com.alex.test.block.DiscardBinBlock;
 import com.alex.test.village.NavGraph;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -62,7 +63,9 @@ public final class InfirmaryBuilding extends Building {
                         if (!isFunctionalBlockAccessibleFromRoom(pos) && !isFunctionalBlockAccessibleFromRoom(pos.below())) continue;
                         stands.add(pos);
                         functionalBlocks.add(pos);
-                    } else if (state.getBlock() instanceof ChestBlock || state.getBlock() instanceof BarrelBlock) {
+                    } else if (state.getBlock() instanceof ChestBlock || state.getBlock() instanceof BarrelBlock
+                            // A chest of another mod that a storage room takes as well.
+                            || !DiscardBinBlock.isBin(state) && StorageContainers.isStorageContainer(level, pos)) {
                         // One up on another chest or a table is reached as well: of two barrels on top of each other only the lower one counted.
                         if (!isFunctionalBlockAccessibleFromRoom(pos) && !isFunctionalBlockAccessibleFromRoom(pos.below())) continue;
                         shelves.add(pos);

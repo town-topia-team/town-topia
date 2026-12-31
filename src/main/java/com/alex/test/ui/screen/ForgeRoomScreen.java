@@ -119,12 +119,14 @@ public final class ForgeRoomScreen extends WorkRoomScreen<ForgeRoomMenu> {
                     : Tr.lines("screen.dynamicvillages.kitchen.step.next", "To be made next"));
         }
         if (making.ordered()) {
-            words.addAll(Tr.lines("screen.dynamicvillages.kitchen.step.ordered", "Ordered on the Stock tab\nof the storage room"));
+            words.addAll(Tr.lines("screen.dynamicvillages.kitchen.step.ordered", "Ordered on the Orders tab\nof the storage room"));
         }
         return new Work(making.item(), making.count(), now, making.ordered(), false, words);
     }
 
     /** While nobody is at it: what a smith would make next. Then what iron is kept for. */
+    @Override String slipTitle() { return Tr.s("screen.dynamicvillages.kitchen.slips", "Now and next"); }
+
     @Override List<Slip> moreSlips(boolean anyWork) {
         List<Slip> slips = new ArrayList<>();
         Outlook outlook = outlook();

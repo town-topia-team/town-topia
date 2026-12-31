@@ -12,10 +12,12 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.raid.Raider;
 
 import java.util.EnumSet;
@@ -28,7 +30,7 @@ import java.util.List;
  */
 final class GolemBellGoal extends Goal {
 
-    private static final int LOOKS_EVERY = 10;
+    private static final int LOOKS_EVERY = 10, AT_LEAST = 300;
     /** So close to one of its people a monster means harm; and closer than this to itself it only strikes the bell in passing. */
     private static final double AFTER_SOMEBODY = 8, TOO_CLOSE_TO_DANCE = 7;
     /** The moments of its move at which the bell strikes, ticks. */
@@ -50,9 +52,12 @@ final class GolemBellGoal extends Goal {
     public boolean canUse() {
         if (golem.tickCount < nextLook || !(golem.level() instanceof ServerLevel level)) return false;
         nextLook = golem.tickCount + LOOKS_EVERY;
-        if (!own.has(GolemUpgrade.BELL) || !golem.isAlive() || own.isStillIndoors(level) || level.getGameTime() - rangAt < SculptorBalance.BELL_EVERY) return false;
+        if (!own.has(GolemUpgrade.BELL) || !golem.isAlive() || own.isStillIndoors(level)) return false;
         VillageManager village = own.village();
-        if (village != null) look(level, village);
+        long since = level.getGameTime() - rangAt;
+        // An alarm somebody else had begun ends sooner than its own would: then it rings again with raiders still in sight.
+        if (village == null || since < AT_LEAST || since < SculptorBalance.BELL_EVERY && GuardAlertSystem.isVillageAlarmed(village, level)) return false;
+        look(level, village);
         return false;
     }
 
@@ -60,7 +65,7 @@ final class GolemBellGoal extends Goal {
         LivingEntity seen = null;
         int far = SculptorBalance.BELL_SEES;
         for (LivingEntity one : level.getEntitiesOfClass(LivingEntity.class, golem.getBoundingBox().inflate(far, 8, far), one -> one instanceof Enemy && one.isAlive())) {
-            if (one.distanceToSqr(golem) > far * far || one instanceof RaidThief thief && thief.isUnseen() || !(isRaider(one) || isDanger(village, one) && isAfterSomebody(level, one))) continue;
+            if (one.distanceToSqr(golem) > far * far || one instanceof RaidThief thief && thief.isUnseen() || !(isRaider(one) ? isAttacking(level, village, one) : isDanger(village, one) && isAfterSomebody(level, one))) continue;
             if (seen != null && one.distanceToSqr(golem) >= seen.distanceToSqr(golem) || !golem.getSensing().hasLineOfSight(one)) continue;
             seen = one;
         }
@@ -70,13 +75,22 @@ final class GolemBellGoal extends Goal {
         if (!GuardAlertSystem.isVillageAlarmed(village, level)) GuardAlertSystem.soundTowerAlarm(village, level);
         for (LivingEntity one : level.getEntitiesOfClass(LivingEntity.class, golem.getBoundingBox().inflate(SculptorBalance.BELL_SHOWS), GolemBellGoal::isRaider))
             if (!(one instanceof RaidThief thief && thief.isUnseen())) one.addEffect(new MobEffectInstance(MobEffects.GLOWING, SculptorBalance.BELL_SHOWS_TICKS));
-        if (golem.getTarget() == null && !(seen instanceof Creeper) && golem.canAttack(seen)) golem.setTarget(seen);
-        boolean room = golem.distanceToSqr(seen) > TOO_CLOSE_TO_DANCE * TOO_CLOSE_TO_DANCE && own.move() == null && golem.onGround() && !golem.isPassenger();
+        if (golem.getTarget() == null && !(seen instanceof Creeper) && golem.canAttack(seen) && own.home().mayChase(seen)) golem.setTarget(seen);
+        boolean room = golem.distanceToSqr(seen) > TOO_CLOSE_TO_DANCE * TOO_CLOSE_TO_DANCE && own.move() == null && golem.onGround() && !golem.isPassenger() && GolemRescueGoal.at(golem) == null;
         own.ringBell(room);
     }
 
     static boolean isRaider(LivingEntity one) {
         return one.isAlive() && (one instanceof Raider || RaidSpawner.isOwnRaider(one));
+    }
+
+    /** Raiders who are in the village or after somebody. A band passing by, a scout and one stuck in a pit are no alarm, and a witch at night is a monster like any other. */
+    private static boolean isAttacking(ServerLevel level, VillageManager village, LivingEntity one) {
+        boolean raid = village.raids().isActive();
+        if (!raid && village.quietDangers().isQuiet(village, one)) return false;
+        if (one instanceof Witch && !raid) return isAfterSomebody(level, one);
+        // A patrol outside takes aim at every golem it sees: that alone is no attack on the village.
+        return village.contains(one.blockPosition()) || one instanceof Mob mob && mob.getTarget() != null && (raid || !(mob.getTarget() instanceof net.minecraft.world.entity.animal.AbstractGolem));
     }
 
     /** What villagers run from; not an enderman strolling by, nor a zombie that has long been stuck in its pit. */

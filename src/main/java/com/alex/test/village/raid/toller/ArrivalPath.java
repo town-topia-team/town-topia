@@ -4,7 +4,7 @@ import com.alex.test.client.cinema.CameraPath;
 
 import java.util.List;
 
-/** How his arrival is filmed: low at the crack in the ground, up with him, then back with his name. The server knows it too: he rises where it can be seen. No Minecraft in here. */
+/** How his arrival is filmed: low at the crack in the ground, up with him, then back. The server knows it too: he rises where it can be seen. No Minecraft in here. */
 public final class ArrivalPath {
 
     /** Which side of him it is taken from (degrees from straight before him). His left first: on the other the bell hangs before his face. */

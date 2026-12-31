@@ -1,5 +1,6 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.Tr;
 import com.alex.test.network.BuilderDeskPayloads;
 import com.alex.test.network.GenericSettingsPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
@@ -42,8 +43,9 @@ final class BuilderDeskSettingsTab {
 
     /** {@code Cell.line} of the Free Building switch: not a settings row, drawn for players in Creative only. */
     private static final int FREE = -2;
-    private static final String FREE_TIP = "ON: builds without using any blocks.\nIt still places them one at a time.\n"
-            + "Only for Creative: leaving Creative\nor logging off switches it off.";
+    private static String freeTip() {
+        return Tr.s("screen.dynamicvillages.builder_desk.free_tip", "ON: builds without using any blocks.\nIt still places them one at a time.\nOnly for Creative: leaving Creative\nor logging off switches it off.");
+    }
 
     private final BuilderDeskMenu menu;
     private final List<Cell> cells = new ArrayList<>();
@@ -160,7 +162,7 @@ final class BuilderDeskSettingsTab {
         graphics.fill(left, top, right, bottom, PANEL_DARK);
         List<List<GenericSettingsMenu.RowLine>> sections = sections();
         if (sections.isEmpty()) {
-            graphics.drawCenteredString(font, "This Builder has no settings.", (left + right) / 2,
+            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.builder_desk.no_settings", "This Builder has no settings."), (left + right) / 2,
                     (top + bottom) / 2 - 4, MUTED);
             return;
         }
@@ -182,7 +184,7 @@ final class BuilderDeskSettingsTab {
             if (cell.line() == FREE) {
                 boolean hover = inside(mouseX, mouseY, cell.x(), cell.y(), cell.width(), ROW_H);
                 graphics.fill(cell.x(), cell.y(), cell.x() + cell.width(), cell.y() + ROW_H, hover ? ROW_HOVER : ROW);
-                drawSwitch(graphics, font, cell, "Free Building", !menu.freeBy().isEmpty(), true);
+                drawSwitch(graphics, font, cell, Tr.s("screen.dynamicvillages.builder_desk.free_building", "Free Building"), !menu.freeBy().isEmpty(), true);
                 continue;
             }
             if (cell.line() < 0) {
@@ -211,7 +213,13 @@ final class BuilderDeskSettingsTab {
 
     /** The room for a switch's name; {@code words}: ON or OFF stands beside the switch. */
     private static int labelRoom(Cell cell, boolean words) {
-        return cell.width() - SWITCH_W - 6 - 12 - (words ? 26 : 0);
+        return cell.width() - SWITCH_W - 6 - 12 - (words ? 8 + wordsW() : 0);
+    }
+
+    /** ON and OFF take the same room, so a name is not cut anew when the switch flips. */
+    private static int wordsW() {
+        Font font = Minecraft.getInstance().font;
+        return Math.max(18, Math.max(font.width(Tr.s("screen.dynamicvillages.builder_desk.on", "ON")), font.width(Tr.s("screen.dynamicvillages.builder_desk.off", "OFF"))));
     }
 
     private void toggle(GuiGraphics graphics, Font font, Cell cell, GenericSettingsMenu.RowLine line) {
@@ -224,7 +232,8 @@ final class BuilderDeskSettingsTab {
         graphics.drawString(font, StorageUi.trim(font, label, labelRoom(cell, words)), cell.x() + 6, cell.y() + 6, TEXT,
                 false);
         if (words) {
-            graphics.drawString(font, on ? "ON" : "OFF", switchX - 24, cell.y() + 6, on ? ON : OFF_TEXT, false);
+            String word = on ? Tr.s("screen.dynamicvillages.builder_desk.on", "ON") : Tr.s("screen.dynamicvillages.builder_desk.off", "OFF");
+            graphics.drawString(font, word, switchX - 6 - wordsW(), cell.y() + 6, on ? ON : OFF_TEXT, false);
         }
         graphics.fill(switchX, cell.y() + 4, switchX + SWITCH_W, cell.y() + 16, on ? ON : OFF);
         int knobX = on ? switchX + SWITCH_W - 12 : switchX + 2;
@@ -331,7 +340,7 @@ final class BuilderDeskSettingsTab {
     String tooltip(double mouseX, double mouseY) {
         Cell cell = cellAt(mouseX, mouseY);
         if (cell == null) return null;
-        if (cell.line() == FREE) return FREE_TIP;
+        if (cell.line() == FREE) return freeTip();
         GenericSettingsMenu.RowLine line = sections().get(cell.section()).get(cell.line());
         String description = line.row().description();
         if (line.entryId() != null) {

@@ -28,8 +28,6 @@ public final class WarlordSwingGoal extends Goal {
     private static final double FLING_UP = 0.35;
     /** A foe standing a little below it (a step down) is still under the blade. */
     private static final double BELOW = 0.5;
-    /** Further than this (squared), or out of sight: chased by village map route (switch raidbig). */
-    private static final double MAP_CHASE_SQ = 8.0 * 8.0;
 
     private final RaidWarlord warlord;
     /** Ticks since the swing was triggered; -1 while not swinging. */
@@ -75,7 +73,6 @@ public final class WarlordSwingGoal extends Goal {
     @Override
     public void stop() {
         swingTick = -1;
-        warlord.wideWalk().drop();
         warlord.getNavigation().stop();
     }
 
@@ -101,23 +98,10 @@ public final class WarlordSwingGoal extends Goal {
                 warlord.playClip("swing");
                 warlord.playSound(ModSounds.RAID_WARLORD_SWING.get(), 1.5F, 1.0F);
             }
-        } else {
-            // Round 5 (switch raidbig): far off or out of sight, a village map route; close and in
-            // sight, Minecraft's path straight at it as before.
-            com.alex.test.village.raid.WideMapWalk walk = warlord.wideWalk();
-            if (warlord.distanceToSqr(target) > MAP_CHASE_SQ || !warlord.getSensing().hasLineOfSight(target)) {
-                if (walk.tick(target.blockPosition(), 1.0, com.alex.test.village.raid.WideMapWalk.Goal.MOVING)) {
-                    repathIn = 0;
-                    return;
-                }
-            } else {
-                walk.drop();
-            }
-            if (--repathIn <= 0) {
-                repathIn = REPATH_TICKS;
-                boolean found = warlord.getNavigation().moveTo(target, 1.0);
-                com.alex.test.village.raid.RaidNavCount.note(com.alex.test.village.raid.RaidNavCount.Site.WARLORD_CHASE, warlord, found);
-            }
+        } else if (--repathIn <= 0) {
+            // Only operators call him up, in no raid: he walks as any monster of Minecraft's.
+            repathIn = REPATH_TICKS;
+            warlord.getNavigation().moveTo(target, 1.0);
         }
     }
 

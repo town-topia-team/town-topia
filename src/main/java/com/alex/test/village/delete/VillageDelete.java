@@ -444,6 +444,8 @@ public final class VillageDelete {
         DeletedVillages.get(server).add(id, folder, hallFrames, land);
         // A raid warning or a Bad Omen countdown may still have its bar up; nothing would take it down after this.
         village.raids().clearBar();
+        // Its open building orders, while it still stands: their outlines and the tokens lying in them.
+        com.alex.test.village.villagers.builder.project.BuildOrders.villageEnds(server, id);
         registry.deleteVillage(id);
         // Its storage limits are in the backup (VillageBackup.finish) and come back with a restore.
         com.alex.test.village.building.StorageLimits.get(server).forget(id);
@@ -461,7 +463,7 @@ public final class VillageDelete {
         // after a chunk had already saved its villagers as gone, would bring the village back empty, and a village
         // that exists can't be restored from its backup.
         try {
-            server.overworld().getDataStorage().save();
+            com.alex.test.village.golem.GolemBook.get(server).whileSavedAlone(() -> server.overworld().getDataStorage().save());
         } catch (RuntimeException e) {
             LOGGER.warn("[Village delete] Could not save the village list right away: {}", e.toString());
         }

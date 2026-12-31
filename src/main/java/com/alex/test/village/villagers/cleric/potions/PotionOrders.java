@@ -234,7 +234,7 @@ public final class PotionOrders extends SavedData {
         // Of two Infirmaries one was not back yet: its bottles counted as taken and the order went off the list.
         if (village.isInfirmaryOutOfSight()) return null;
         Map<UUID, Integer> counted = new HashMap<>();
-        Set<Object> seen = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<Object> seen = new java.util.HashSet<>();
         for (Building building : village.getBuildings()) {
             if (!(building instanceof InfirmaryBuilding infirmary)) continue;
             for (BlockPos shelf : infirmary.getShelves()) {

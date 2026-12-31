@@ -1,7 +1,10 @@
 package com.alex.test.client;
 
+import com.alex.test.Tr;
 import com.alex.test.LegacyModId;
 import com.alex.test.DynamicVillages;
+import com.alex.test.village.villagers.builder.blueprint.BlueprintKind;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -43,8 +46,10 @@ import java.util.stream.Stream;
  *       {@code theme.json} still shows, named after the folder, with every file in it.</li>
  * </ul>
  * {@code theme.json}: {@code name}, {@code author}, {@code description}, {@code icon} (item id) and
- * {@code buildings}: a list of {@code {file, name, author, description}}; only {@code file} is
- * needed. Without {@code buildings} every building file in the folder is listed.
+ * {@code buildings}: a list of {@code {file, name, type, author, description}}; only {@code file} is
+ * needed. {@code type} is the building it is meant to be, by its token's id ({@code kitchen},
+ * {@code 2_bed_house}) or {@code none}; without it, a copy says so itself and other files are guessed
+ * from their blocks. Without {@code buildings} every building file in the folder is listed.
  *
  * <p>Read off the render thread like {@link BlueprintFiles}; the screen calls {@link #poll()}.
  */
@@ -144,17 +149,19 @@ public final class BlueprintThemes {
                 root = JsonParser.parseReader(reader).getAsJsonObject();
             } catch (IOException | RuntimeException e) {
                 root = new JsonObject();
-                problem = "Its theme.json can't be read.";
+                problem = Tr.s("screen.dynamicvillages.builder_desk.theme_unreadable", "Its theme.json can't be read.");
             }
-            // Every building file in the folder, by file name, for the list below.
+            // Every building file in the folder, by file name, for the list below. Another pack may have a folder of that name.
             Map<String, ResourceLocation> files = new LinkedHashMap<>();
-            resources.listResources(folder, location -> BlueprintFiles.hasBlueprintExtension(fileName(location.getPath())))
+            resources.listResources(folder, location -> location.getNamespace().equals(json.getNamespace())
+                            && BlueprintFiles.hasBlueprintExtension(fileName(location.getPath())))
                     .keySet().stream().sorted()
                     .forEach(location -> files.put(fileName(location.getPath()), location));
             Header header = header(root, folderName);
             List<Building> buildings = new ArrayList<>();
+            List<Wanted> listed = wanted(root, files.keySet());
             int missing = 0;
-            for (Wanted wanted : wanted(root, files.keySet())) {
+            for (Wanted wanted : listed) {
                 ResourceLocation location = files.get(wanted.file());
                 if (location == null) {
                     missing++;
@@ -163,10 +170,11 @@ public final class BlueprintThemes {
                 if (buildings.size() >= MAX_BUILDINGS) break;
                 BlueprintFiles.Entry entry = new BlueprintFiles.Entry(
                         Path.of("theme", json.getNamespace(), folderName, wanted.file()), wanted.name(), header.name(),
-                        0, BlueprintFiles.Source.THEME, location);
+                        0, BlueprintFiles.Source.THEME, location, wanted.type());
                 buildings.add(new Building(entry, wanted.name(), wanted.author(header), wanted.description()));
             }
-            if (problem == null && missing > 0) problem = missing + " building file(s) in its theme.json are missing.";
+            if (problem == null && missing > 0) problem = missingFiles(missing);
+            if (problem == null) problem = wrongType(listed);
             out.add(new Theme(json.getNamespace() + ":" + folder, header.name(), header.author(), header.description(),
                     header.icon(), List.copyOf(buildings), "Built in", problem));
             if (out.size() >= MAX_THEMES) return;
@@ -185,6 +193,20 @@ public final class BlueprintThemes {
         }
     }
 
+    private static String missingFiles(int count) {
+        return Tr.s("screen.dynamicvillages.builder_desk.theme_files_missing", "%s building file(s) in its theme.json are missing.", count);
+    }
+
+    /** The first type that is no building's id; that building's type is guessed, and its maker would never know why. */
+    @Nullable
+    private static String wrongType(List<Wanted> listed) {
+        for (Wanted wanted : listed) {
+            if (wanted.type().isEmpty() || BlueprintKind.knows(wanted.type())) continue;
+            return Tr.s("screen.dynamicvillages.builder_desk.theme_type_unknown", "Its theme.json has an unknown type: \"%s\".", wanted.type());
+        }
+        return null;
+    }
+
     private static Theme readTestTheme(Path folder) {
         String folderName = folder.getFileName().toString();
         JsonObject root = new JsonObject();
@@ -194,7 +216,7 @@ public final class BlueprintThemes {
             try (Reader reader = Files.newBufferedReader(json, StandardCharsets.UTF_8)) {
                 root = JsonParser.parseReader(reader).getAsJsonObject();
             } catch (IOException | RuntimeException e) {
-                problem = "Its theme.json can't be read. Check the commas and quotes.";
+                problem = Tr.s("screen.dynamicvillages.builder_desk.theme_unreadable_check", "Its theme.json can't be read. Check the commas and quotes.");
             }
         }
         Map<String, Path> files = new LinkedHashMap<>();
@@ -202,12 +224,13 @@ public final class BlueprintThemes {
             list.filter(Files::isRegularFile).filter(BlueprintFiles::hasBlueprintExtension).sorted()
                     .forEach(path -> files.put(path.getFileName().toString(), path));
         } catch (IOException | UncheckedIOException | SecurityException e) {
-            problem = "This folder can't be read.";
+            problem = Tr.s("screen.dynamicvillages.builder_desk.folder_unreadable", "This folder can't be read.");
         }
         Header header = header(root, folderName);
         List<Building> buildings = new ArrayList<>();
+        List<Wanted> listed = wanted(root, files.keySet());
         int missing = 0;
-        for (Wanted wanted : wanted(root, files.keySet())) {
+        for (Wanted wanted : listed) {
             Path path = files.get(wanted.file());
             if (path == null) {
                 missing++;
@@ -215,11 +238,12 @@ public final class BlueprintThemes {
             }
             if (buildings.size() >= MAX_BUILDINGS) break;
             BlueprintFiles.Entry entry = new BlueprintFiles.Entry(path, wanted.name(), header.name(),
-                    BlueprintFiles.sizeOf(path), BlueprintFiles.Source.THEME);
+                    BlueprintFiles.sizeOf(path), BlueprintFiles.Source.THEME, null, wanted.type());
             buildings.add(new Building(entry, wanted.name(), wanted.author(header), wanted.description()));
         }
-        if (problem == null && missing > 0) problem = missing + " building file(s) in its theme.json are missing.";
-        if (problem == null && buildings.isEmpty()) problem = "No building files in this folder yet.";
+        if (problem == null && missing > 0) problem = missingFiles(missing);
+        if (problem == null && buildings.isEmpty()) problem = Tr.s("screen.dynamicvillages.builder_desk.folder_empty", "No building files in this folder yet.");
+        if (problem == null) problem = wrongType(listed);
         return new Theme("test:" + folderName, header.name(), header.author(), header.description(), header.icon(),
                 List.copyOf(buildings), "Test folder", problem);
     }
@@ -230,7 +254,7 @@ public final class BlueprintThemes {
 
     private record Header(String name, String author, String description, Item icon) {}
 
-    private record Wanted(String file, String name, String author, String description) {
+    private record Wanted(String file, String name, String author, String description, String type) {
         String author(Header header) {
             return author.isEmpty() ? header.author() : author;
         }
@@ -255,11 +279,12 @@ public final class BlueprintThemes {
                 String file = string(building, "file", "");
                 if (file.isEmpty()) continue;
                 out.add(new Wanted(file, string(building, "name", pretty(stripExtension(file))),
-                        string(building, "author", ""), string(building, "description", "")));
+                        string(building, "author", ""), string(building, "description", ""),
+                        string(building, "type", "")));
             }
             return out;
         }
-        for (String file : files) out.add(new Wanted(file, pretty(stripExtension(file)), "", ""));
+        for (String file : files) out.add(new Wanted(file, pretty(stripExtension(file)), "", "", ""));
         return out;
     }
 

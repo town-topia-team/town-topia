@@ -828,10 +828,10 @@ final class DiaryWords {
                             + "\nTo the shop. I can smell a good deal.\nStraightened the shelf and opened up.\nOff to trade. Nobody leaves without a nice word."
                             + "\nTo my shop. Buy low, sell friendly.\nOpen! Look all you like. Touching costs extra. I'm joking.\nOff to the counter, where I do my best thinking.");
             case MAGE -> Tr.s("screen.dynamicvillages.diary.w.job.mage",
-                    "Went to study my magic.\nOff to the tower.\nBack to my spellbooks.\nOff to practise a spell.\nUp the tower to study.\nOff to my spells at a trot.\nUp to my books and strange lights.\nRobe on, off to the tower."
-                            + "\nOff to my studies. Yesterday I nearly understood something.\nTo the tower. The stairs are the hardest spell.\nOff to my books. One of them hums."
-                            + "\nTo work. I tied my sleeves up. They catch fire otherwise.\nUp to the tower, to argue with a spell.\nOff to study. The more I read, the less I know."
-                            + "\nTo my spells. Small ones first. I like my eyebrows.\nOff to the tower, muttering.\nTo work. If you see sparks, that's on purpose.");
+                    "Off to keep watch, my spells ready.\nOn duty. No sword, no bow. Just me and my magic.\nRobe on, off to guard the village.\nMy watch. If you see sparks, that's on purpose.\nOff to keep us safe, the magic way.\nOn watch. I warmed my fingers up first."
+                            + "\nTo my watch. I tied my sleeves up. They catch fire otherwise.\nOut to look after the village, muttering.\nOn duty. I went over my spells, the loud ones last.\nOff on my watch. Few people argue with a mage."
+                            + "\nMy turn to guard the village. I like my eyebrows, so I'm careful.\nOn guard, with a spell up each sleeve.\nOn watch. A village feels safer with a little magic in it.\nOn duty. I practised looking mysterious."
+                            + "\nTo my post. I hope the only thing I have to light up is the dark.\nOff to keep an eye out, with a spell to spare.");
             case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.diary.w.job.relic_hunter",
                     "Off to the dig.\nBrush in hand, off to the pit.\nWent to see what the earth kept.\nDown into the pit.\nOff to dig for old things.\nOff to brush the dirt off history.\nDown the pit with my brush.\nWent to see who lived here before us."
                             + "\nOff to the pit. Somebody dropped something there, long ago.\nTo the dig. I'll be brown from head to toe by tonight."
@@ -866,6 +866,10 @@ final class DiaryWords {
     @Nullable
     static String jobBack(Profession job) {
         return switch (job) {
+            case CHILD -> Tr.s("screen.dynamicvillages.diary.w.back.child",
+                    "Back to school.\nBack to class.\nSchool again!\nBack to my lessons.\nBack to learning things.\nBack to school. Where was I?"
+                            + "\nMore school. I still have questions.\nBack to class, on my best behaviour.\nBack to school. It was still there.\nSchool again. My head has room for a bit more."
+                            + "\nBack to school. I remembered one more question.\nBack to my seat.");
             case FARMER -> Tr.s("screen.dynamicvillages.diary.w.back.farmer",
                     "Back to the fields.\nBack among the crops.\nBack to the farm.\nBack to the furrows.\nBack out with the crops.\nBack to the crops.\nBack to the soil."
                             + "\nBack to the rows.\nBack to my green friends.\nMore weeds, more work.\nBack to getting my hands dirty.\nBack to the fields. They were still there."
@@ -933,9 +937,9 @@ final class DiaryWords {
                             + "\nBack to prices and good manners.\nBack to my wares.\nBack to smiling at people for a living.\nBack to the shop. Who's next?"
                             + "\nBack to business.\nBack to my shelves.");
             case MAGE -> Tr.s("screen.dynamicvillages.diary.w.back.mage",
-                    "Back to my studies.\nBack to my magic.\nBack up the tower.\nMore spells to learn.\nBack to the tower.\nBack to my spellbooks."
-                            + "\nBack to my spells. Stand clear.\nBack to muttering over books.\nBack to the sparks.\nBack to that one tricky page."
-                            + "\nBack to things I don't understand yet.\nBack to being mysterious.");
+                    "Back on watch, spells ready.\nBack on guard.\nBack to my watch.\nBack to keeping us safe.\nMagic ready, back on duty.\nBack to my post, robe and all."
+                            + "\nBack to looking out and muttering.\nBack on duty. Stand clear.\nBack to being mysterious.\nBack to looking out for trouble."
+                            + "\nBack to one eye open and one spell handy.\nOn duty again, sparks and all.");
             case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.diary.w.back.relic_hunter",
                     "Back to the dig.\nBack down the pit.\nBack to brushing.\nBack to the old earth.\nMore soil to sift.\nBack to my finds."
                             + "\nBack to the dirt and the maybes.\nBack to the site.\nBack to tickling the ground.\nBack to the pit, knees and all."
@@ -970,7 +974,7 @@ final class DiaryWords {
                         + "\nTalked with %1$s! We interrupt each other all the time. It's wonderful.\nAnother good talk with %1$s! We solved nothing!", name),
                 Tr.s("screen.dynamicvillages.diary.w.friend.quiet",
                         "A chat with %1$s. One of the few I like talking to.\nTalked with %1$s. Easy company.\n%1$s again. I don't mind.\n%1$s gets me. Nice chat.\nTalked a little with %1$s. Good.\nA few words with %1$s. It never needs more."
-                        + "\n%1$s and I talked. It's easy with %1$s.\nTalked with %1$s. I even said something first.\nA chat with %1$s. I don't have to be anybody else for that."
+                        + "\n%1$s and I talked. It's easy, with some people.\nTalked with %1$s. I even said something first.\nA chat with %1$s. I don't have to be anybody else for that."
                         + "\n%1$s again. With some people silence is part of the talk.\nI say more to %1$s than to most. Still not much.", name),
                 null, null,
                 Tr.s("screen.dynamicvillages.diary.w.friend.child",
@@ -1017,7 +1021,7 @@ final class DiaryWords {
                 Tr.s("screen.dynamicvillages.diary.w.met.chatty",
                         "First real talk with %1$s! We'll be good friends, I can tell.\nFinally a chat with %1$s! About time!\nGot talking with %1$s. Lovely! I had a hundred questions.\n%1$s and I had our first good chat!\nNew friend, I hope: %1$s!\nI never really talked with %1$s before. What was I waiting for?"
                         + "\nFirst talk with %1$s! I wanted to say everything at once!\n%1$s and I had never really talked! We've got so much to make up for!"
-                        + "\nA new pair of ears! First real talk with %1$s!\nMet %1$s properly at last! I like %1$s already!", name),
+                        + "\nA new pair of ears! First real talk with %1$s!\nMet %1$s properly at last! I like them already!", name),
                 Tr.s("screen.dynamicvillages.diary.w.met.quiet",
                         "First words with %1$s. That went all right.\nA first chat with %1$s. A short one.\nTalked with %1$s for once. Not bad.\n%1$s and I said a few words. A start.\nFirst real talk with %1$s. I kept it short."
                         + "\nFirst talk with %1$s. I'd been practising in my head.\n%1$s and I talked. I found the first word, that's the hard one."
@@ -1156,13 +1160,16 @@ final class DiaryWords {
     /** The same for a visit: also when it knocked and nobody opened. */
     static String choseMissedVisit() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.missed_visit",
-                "I wanted to see a neighbour tonight. It didn't happen.\nI meant to go visiting. Not tonight, in the end.\nNo visit for me after all.\nMy visit will have to wait for another night.\nA visit was the plan. It stayed a plan.\nI had a visit in mind tonight, but it wasn't to be.");
+                "I wanted to see a neighbour tonight. It didn't happen.\nI meant to go visiting. Not tonight, in the end.\nNo visit for me after all.\nMy visit will have to wait for another night.\nA visit was the plan. It stayed a plan.\nI had a visit in mind tonight, but it wasn't to be."
+                        + "\nI'd planned a visit. My evening had other ideas.\nI never got round to that visit.\nI was going to drop in on somebody. Another time."
+                        + "\nSomebody nearly had a guest tonight.\nI thought about a visit. Thinking is as far as I got.");
     }
 
     /** The same for a bard who meant to play at the tavern. */
     static String choseMissedPlaying() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.missed_playing",
-                "I wanted to play at the tavern tonight. It didn't happen.\nI meant to play tonight. It never came to that.\nNo music from me at the tavern after all.\nMy songs will have to wait for another night.\nAn evening of music was the plan. It stayed a plan.\nI had my songs ready tonight, but it wasn't to be.");
+                "I wanted to play at the tavern tonight. It didn't happen.\nI meant to play tonight. It never came to that.\nNo music from me at the tavern after all.\nMy songs will have to wait for another night.\nAn evening of music was the plan. It stayed a plan.\nI had my songs ready tonight, but it wasn't to be."
+                        + "\nThe tavern had to do without my songs.\nI'd tuned up for tonight. Another time.\nA song in my head, and that's where it stayed.");
     }
 
     /** ... and where it was that evening after all. */

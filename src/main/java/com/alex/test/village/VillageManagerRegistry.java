@@ -1345,6 +1345,7 @@ public final class VillageManagerRegistry extends SavedData {
         manager.rememberCaptains(pendingVillage.captainIds());
         manager.rememberNames(pendingVillage.knownNames());
         manager.rememberSightings(pendingVillage.lastSeenSpots(), pendingVillage.lastSeenDimensions());
+        com.alex.test.village.letters.BuildingSale.remember(level.getServer(), manager, pendingVillage.buildings());
         manager.rememberSavedBuildings(pendingVillage.buildings());
         manager.setMinerSideBranchDistance(pendingVillage.minerSideBranchDistance());
         manager.rules().load(pendingVillage.villageRules());
@@ -2271,13 +2272,12 @@ public final class VillageManagerRegistry extends SavedData {
             if (!(event.getEntity() instanceof ServerPlayer player)
                     || !(target instanceof ItemFrame frame)) return false;
             if (StorageRoomAccess.openFromFrame(player, frame)) return true;
-            if (com.alex.test.village.building.HouseRoomAccess.openFromFrame(player, frame)) {
-                // A Town Hall click also has the hall looked over again (token out or swapped); it still does.
-                if (ItemFrameTokenRegistry.tokenType(frame.getItem()) == ItemFrameTokenRegistry.TokenType.TOWN_HALL) {
-                    routeFrameInteract(event.getLevel(), target);
-                }
+            if (com.alex.test.village.building.TownHallAccess.openFromFrame(player, frame)) {
+                // The click still has the hall looked over again (its room or door may have changed).
+                routeFrameInteract(event.getLevel(), target);
                 return true;
             }
+            if (com.alex.test.village.building.HouseRoomAccess.openFromFrame(player, frame)) return true;
             if (com.alex.test.village.building.MineRoomAccess.openFromFrame(player, frame)) {
                 // Before the frame opened a screen the click was ignored and
                 // asked for the mine to be looked over again; it still does.
@@ -2334,6 +2334,16 @@ public final class VillageManagerRegistry extends SavedData {
                 routeFrameInteract(event.getLevel(), target);
                 return true;
             }
+            if (com.alex.test.village.building.ArcheryRangeAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the range looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.WatchtowerAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the tower looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
             if (com.alex.test.village.building.InfirmaryRoomAccess.openFromFrame(player, frame)) {
                 // Like the mine: the click still has the room looked over again.
                 routeFrameInteract(event.getLevel(), target);
@@ -2354,6 +2364,7 @@ public final class VillageManagerRegistry extends SavedData {
          */
         public static boolean openWindowToLook(ServerPlayer player, ItemFrame frame) {
             return StorageRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.TownHallAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.HouseRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.MineRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.ButcheryRoomAccess.openFromFrame(player, frame)
@@ -2367,6 +2378,8 @@ public final class VillageManagerRegistry extends SavedData {
                     || com.alex.test.village.building.SchoolRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.LibraryRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.StallRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.ArcheryRangeAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.WatchtowerAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.MapRoomAccess.openFromFrame(player, frame);
         }
 

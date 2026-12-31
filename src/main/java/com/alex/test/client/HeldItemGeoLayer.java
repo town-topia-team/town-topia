@@ -433,7 +433,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      */
     static boolean heldLikePlayer(NpcEntity entity, ItemStack stack) {
         return entity.usesBaseVillagerRig() && !entity.isEating() && !stack.is(com.alex.test.ModItems.TANKARD.get())
-                && (isFarmerHoldingShears(entity, stack) || NpcEntity.isDisplayOnly(stack) && !isShownDigTool(entity, stack));
+                && (isFarmerHoldingShears(entity, stack) || entity.getAnimation().armorPiece() != null || NpcEntity.isDisplayOnly(stack) && !isShownDigTool(entity, stack));
     }
 
     /** The boxless bone the lumber_* clips and the farmer's hoe and axe clips key the two-handed tool place on, and butcher_* the sword's (geo/base_villager.json). */
@@ -710,6 +710,8 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         if (entity.emptyHandsForTalk()) return ItemStack.EMPTY;
         // The yawn on the walk to bed puts a fist to the mouth and stretches the other arm: made with empty hands.
         if (entity.yawnShows()) return ItemStack.EMPTY;
+        // On a ladder both hands are on the rungs, unless he fights or eats there.
+        if (entity.climbState().holds() && !ClimbLayer.busy(entity)) return ItemStack.EMPTY;
         // A guard looking around at its post does it empty handed; the sword
         // is still in its hand and shows again when the look ends.
         // Since 12-22 a guard with a sword keeps it in hand: its own look (guard_look) was made with it.
@@ -723,6 +725,11 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         // Out of bed, the stretch beside it: made with empty hands; the tool shows when it walks off.
         // Getting ready for bed, from its first yawn on, and through the hop into the bed (that one lies: above).
         // The moments at home in the evening are made with empty hands too.
+        // A guard's armor beside its bed: the piece, from when it leaves the body until it is laid aside (or the other way round).
+        if (anim.armorPiece() != null) return entity.armorInHand();
+        // Its shield and sword put down beside the bed or taken up: the sword while it is not there (BedsideGearView).
+        if (anim.gearKind() != null) return entity.gearPlaced(com.alex.test.village.brain.BedsideGear.WEAPON)
+                ? ItemStack.EMPTY : entity.getMainHandItem();
         if (anim.isBedStandingMove()) return ItemStack.EMPTY;
         // Against a wall the hands rest over the knees from the end of the sit-down to the
         // start of the stand-up: a tool there would go through the shins.
@@ -736,6 +743,11 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                 && (entity.getBuildCell() == null || !BuilderThrow.caught(entity))) return ItemStack.EMPTY;
         // Busy on a chair: what it uses is drawn along its own path (renderSeatWork).
         if (entity.seatWorkShown() != null) return ItemStack.EMPTY;
+        // A child in a snowball contest: the ball from when it is made until it is thrown.
+        if (anim.isSnowballMove()) return entity.isWorkMovePosed() && anim.hasSnowballAt(entity.smithClipTicks(net.minecraft.client.Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true)) - com.alex.test.animation.VillagerAnimationState.WORK_BLEND_TICKS)
+                ? new ItemStack(net.minecraft.world.item.Items.SNOWBALL) : ItemStack.EMPTY;
+        // Down to a copper golem; gone from his hand once it has it.
+        if (anim.isGivingGoods()) return entity.getMainHandItem();
         // The Sculptor's hammer and chisel are drawn along their own paths; heaving a block or waking a golem takes both hands.
         if (anim.isSculptMove()) return ItemStack.EMPTY;
         // Washing at a cauldron both hands are in the water or on the farmer; the tool shows again after.
@@ -751,6 +763,10 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
             return entity.showsFoodInHand()
                     ? entity.getOffhandItem() : ItemStack.EMPTY;
         }
+        // Up in the night with its armor off: the sword stays beside the bed as well (and the shield with it).
+        // Anybody's tool too, that leans beside its bed; a thing only shown is in the hand all the same.
+        if (entity.armorOff() != 0 || entity.gearPlaced(com.alex.test.village.brain.BedsideGear.WEAPON)
+                && !NpcEntity.isDisplayOnly(entity.getMainHandItem())) return ItemStack.EMPTY;
         return entity.getMainHandItem();
     }
 
@@ -1137,6 +1153,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                                       MultiBufferSource bufferSource, float partialTick,
                                       int packedLight, int packedOverlay) {
         ItemDisplayContext context = getTransformTypeForStack(bone, stack, entity);
+        BedsideGearView.inHand(entity, stack, context, poseStack);
         if (StandIn.drawing() && FlatItem.render(entity, stack, context, poseStack, bufferSource,
                 packedLight, packedOverlay))
             return;

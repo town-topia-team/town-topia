@@ -3,14 +3,18 @@ package com.alex.test.client.cinema;
 import com.alex.test.ClientConfig;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.toller.TollerStaff;
+import net.minecraft.Util;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -27,6 +31,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
@@ -43,7 +48,7 @@ import java.util.function.DoubleSupplier;
 
 /**
  * A short film shot in the game: for a few seconds the player sees through a camera of its own instead of their own eyes, with
- * black bars and a name. Their body stands where it is; sneaking ends it. One at a time. The caller sees to it that nothing
+ * black bars. Their body stands where it is; sneaking ends it. One at a time. The caller sees to it that nothing
  * can happen to the player meanwhile. Off by {@link ClientConfig#cameraShots}.
  */
 @EventBusSubscriber(value = Dist.CLIENT)
@@ -51,17 +56,22 @@ public final class CameraShot {
 
     /** Of the picture's height, each bar; how fast they come and go (ticks). */
     private static final double BAR = 0.11, BARS_IN = 8;
-    private static final int NAME = 0xE9E1CB;
-    /** The chat lies over the name: what is said meanwhile stands in it afterwards. */
+    /** The chat is left out: what is said meanwhile stands in it afterwards. */
     private static final Set<ResourceLocation> STAY = Set.of(VanillaGuiLayers.SUBTITLE_OVERLAY, VanillaGuiLayers.DEBUG_OVERLAY);
 
     /** Who stands this near the line from the camera to the one filmed (blocks) covers him: a body, and the bell beside him. */
     private static final double IN_THE_WAY = 0.7;
     /** Nor is anybody drawn this near the camera: they would fill half the picture. */
     private static final double TOO_NEAR = 2;
+    /** Chunks of land drawn each way round the one filmed, however far off that is. The server lends a game what it lacks of them (FilmLand). */
+    private static final int LAND = 5;
+    /** Black for so long at the most (ns) until the land in the picture is drawn: there, and round the player again. In {@code CLEARS} it is light. */
+    private static final long BLACK_THERE = 2_000_000_000L, BLACK_BACK = 1_000_000_000L, CLEARS = 300_000_000L;
+    /** Why there is none, for good: looking again a tick later is in vain. */
+    public static final String NO_VIEW = "no clear view from any side";
 
-    /** {@code filmed}: whom it shows. {@code clock}: ticks into the shot, now; {@code goesOn}: false ends it early. The name shows from {@code nameFrom} on. */
-    public record Script(Entity filmed, CameraPath path, Vec3 spot, double facing, Component name, double nameFrom, DoubleSupplier clock, BooleanSupplier goesOn) {}
+    /** {@code filmed}: whom it shows. {@code clock}: ticks into the shot, now; {@code goesOn}: false ends it early. */
+    public record Script(Entity filmed, CameraPath path, Vec3 spot, double facing, DoubleSupplier clock, BooleanSupplier goesOn) {}
 
     @Nullable private static Script script;
     @Nullable private static Eye eye;
@@ -70,6 +80,10 @@ public final class CameraShot {
     /** Who came in the way once is not drawn again until the shot is over, or they would flicker. */
     private static final Set<Integer> away = new HashSet<>();
     private static float bodyYaw, bodyPitch;
+    /** 1: the picture is black, 0: it is not. It stays so until the land at that place is drawn (null: it is). */
+    private static double black;
+    @Nullable private static Vec3 blackUntil;
+    private static long blackSince, blackAt, blackMost;
 
     private CameraShot() {}
 
@@ -88,17 +102,30 @@ public final class CameraShot {
         return true;
     }
 
-    /** Begins the first of {@code sides} whose view is clear all the way; false: none is, or the player cannot or will not see one. */
-    public static boolean begin(List<Script> sides) {
+    /** Tries once, and says in the log why there is none. */
+    public static void begin(List<Script> sides) {
+        String hinders = tries(sides, false);
+        if (hinders != null) notShown(hinders);
+    }
+
+    public static void notShown(String why) {
+        DynamicVillages.LOGGER.info("[Film] not shown: {}", why);
+    }
+
+    /**
+     * Begins the first of {@code sides} whose view is clear all the way; else says what hinders it. {@code always}: also for somebody who
+     * rides or sleeps, and behind whatever window is open.
+     */
+    @Nullable
+    public static String tries(List<Script> sides, boolean always) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        String hinders = player == null || mc.level == null ? "no world" : hinders(mc, player);
-        if (hinders != null) {
-            DynamicVillages.LOGGER.info("[Film] not shown: {}", hinders);
-            return false;
-        }
+        String hinders = player == null || mc.level == null ? "no world" : hinders(mc, player, always);
+        if (hinders != null) return hinders;
         for (Script side : sides) {
             if (!CameraView.isClear(mc.level, side.path, side.spot, side.facing)) continue;
+            Vec3 there = side.spot.add(0, 0.5, 0);
+            boolean drawn = isDrawn(mc, there);
             script = side;
             eye = new Eye(mc.level, player.getEyeHeight());
             view = mc.options.getCameraType();
@@ -108,34 +135,101 @@ public final class CameraShot {
             bodyPitch = player.getXRot();
             place();
             mc.setCameraEntity(eye);
-            return true;
+            black = 0;
+            if (!drawn) goesBlack(there, BLACK_THERE);
+            return null;
         }
-        DynamicVillages.LOGGER.info("[Film] not shown: no clear view from any of {} sides", sides.size());
-        return false;
+        return NO_VIEW;
     }
 
     /** Why this player cannot or will not see one now; null: nothing. */
     @Nullable
-    private static String hinders(Minecraft mc, LocalPlayer player) {
+    private static String hinders(Minecraft mc, LocalPlayer player, boolean always) {
         if (script != null) return "another is on";
         if (!ClientConfig.cameraShots()) return "switched off in the settings";
-        if (mc.screen != null) return "a window is open";
+        if (!always && mc.screen != null) return "a window is open";
         if (mc.getCameraEntity() != player) return "seen through other eyes already";
-        if (!player.isAlive() || player.isSleeping() || player.isPassenger() || player.isSpectator() || player.isFallFlying()) return "dead, asleep, riding, gliding or only watching";
-        // In the air the body would fall on unseen.
-        return !player.onGround() && !player.getAbilities().flying && !player.isInWater() ? "in the air" : null;
+        if (!player.isAlive() || player.isSpectator() || player.isFallFlying()) return "dead, gliding or only watching";
+        if (player.isSleeping() || player.isPassenger()) return always ? null : "asleep or riding";
+        // In the air the body would fall on unseen, and the server hears nothing of it: that looks like flying.
+        return !player.onGround() && !player.getAbilities().flying && !player.isInWater() && !player.onClimbable() ? "in the air" : null;
     }
+
+    // --- Land far from the player ---------------------------------------------------------------------------------------------------
+
+    /** The server lends this game land it does not know, for a film: it has to have room for it. {@code wide} 0: it is taken back. */
+    public static void lends(int wide, int usual) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != null) level.getChunkSource().updateViewRadius(Math.max(wide, usual));
+    }
+
+    /** Where the middle of the drawn land lies: with the player, and in a shot as far towards the camera as it needs ({@code LevelRendererFilmMixin}). */
+    public static double landX(double player) {
+        return script == null ? player : land(player, eye.getX());
+    }
+
+    public static double landZ(double player) {
+        return script == null ? player : land(player, eye.getZ());
+    }
+
+    /** No further than that: what stays in it need not be drawn anew when the shot is over. */
+    private static double land(double player, double camera) {
+        double reach = Math.max(0, Minecraft.getInstance().options.getEffectiveRenderDistance() - LAND) * 16.0;
+        return Mth.clamp(player, camera - reach, camera + reach);
+    }
+
+    /** The land at that place is in the picture already. Asked with the middle as it is now. */
+    private static boolean isDrawn(Minecraft mc, Vec3 at) {
+        BlockPos pos = BlockPos.containing(at);
+        if (mc.level == null || mc.player == null || mc.level.isOutsideBuildHeight(pos)) return true;
+        int wide = mc.options.getEffectiveRenderDistance();
+        // Beyond that Minecraft answers for another place.
+        return Math.abs(SectionPos.posToSectionCoord(landX(mc.player.getX())) - SectionPos.blockToSectionCoord(pos.getX())) <= wide
+                && Math.abs(SectionPos.posToSectionCoord(landZ(mc.player.getZ())) - SectionPos.blockToSectionCoord(pos.getZ())) <= wide
+                && mc.levelRenderer.isSectionCompiled(pos);
+    }
+
+    private static void goesBlack(Vec3 until, long most) {
+        black = 1;
+        blackUntil = until;
+        blackSince = blackAt = Util.getNanos();
+        blackMost = most;
+    }
+
+    private static void drawBlack(Minecraft mc, GuiGraphics gui) {
+        if (black <= 0) return;
+        long now = Util.getNanos();
+        // Nothing has been drawn for that long (the hidden display): nobody waits for it any more.
+        if (now - blackAt > BLACK_THERE) {
+            black = 0;
+            return;
+        }
+        if (blackUntil != null && (now - blackSince > blackMost || isDrawn(mc, blackUntil))) {
+            blackUntil = null;
+            blackAt = now;
+        }
+        if (blackUntil == null) black -= (double) (now - blackAt) / CLEARS;
+        blackAt = now;
+        int seen = (int) (255 * Math.min(1, black));
+        if (seen > 0) gui.fill(0, 0, gui.guiWidth(), gui.guiHeight(), seen << 24);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------------------
 
     /** Back into the player's own eyes at once. */
     public static void end() {
         if (script == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        // With the middle as the last picture had it.
+        boolean drawn = mc.player == null || isDrawn(mc, mc.player.getEyePosition());
         script = null;
         away.clear();
-        Minecraft mc = Minecraft.getInstance();
         holdLook(mc.player);
         if (mc.getCameraEntity() == eye && mc.player != null) mc.setCameraEntity(mc.player);
         mc.options.setCameraType(view);
         eye = null;
+        black = 0;
+        if (!drawn) goesBlack(mc.player.getEyePosition(), BLACK_BACK);
     }
 
     private static void place() {
@@ -194,6 +288,21 @@ public final class CameraShot {
         if (script != null) event.setFOV(script.path.at(script.clock.getAsDouble(), script.facing).fov());
     }
 
+    /** Whoever rides would ride on unseen, and dismount with the key that ends the shot. */
+    @SubscribeEvent
+    public static void onKeys(MovementInputUpdateEvent event) {
+        if (script == null) return;
+        Input keys = event.getInput();
+        keys.leftImpulse = 0;
+        keys.forwardImpulse = 0;
+        keys.up = false;
+        keys.down = false;
+        keys.left = false;
+        keys.right = false;
+        keys.jumping = false;
+        keys.shiftKeyDown = false;
+    }
+
     /** What the camera looks at is not what the player's hand reaches. */
     @SubscribeEvent
     public static void onClick(InputEvent.InteractionKeyMappingTriggered event) {
@@ -210,6 +319,7 @@ public final class CameraShot {
     @SubscribeEvent
     public static void onLeave(ClientPlayerNetworkEvent.LoggingOut event) {
         end();
+        black = 0;
     }
 
     @SubscribeEvent
@@ -219,23 +329,14 @@ public final class CameraShot {
 
     @SubscribeEvent
     public static void onGui(RenderGuiEvent.Pre event) {
-        if (script == null) return;
-        Minecraft mc = Minecraft.getInstance();
         GuiGraphics gui = event.getGuiGraphics();
+        drawBlack(Minecraft.getInstance(), gui);
+        if (script == null) return;
         double tick = script.clock.getAsDouble(), left = script.path.length() - tick;
         double share = CameraPath.Ease.SMOOTH.at(Mth.clamp(Math.min(tick, left) / BARS_IN, 0, 1));
         int width = gui.guiWidth(), height = gui.guiHeight(), bar = (int) Math.ceil(height * BAR * share);
         gui.fill(0, 0, width, bar, 0xFF000000);
         gui.fill(0, height - bar, width, height, 0xFF000000);
-        int seen = (int) (255 * Mth.clamp(Math.min((tick - script.nameFrom) / 8, left / 5), 0, 1));
-        // Letters fainter than this are drawn solid by the game.
-        if (seen < 8) return;
-        float size = Math.max(2, Math.round(height / 100F));
-        gui.pose().pushPose();
-        gui.pose().translate(width / 2F, height * (1 - BAR) - 14 * size, 0);
-        gui.pose().scale(size, size, 1);
-        gui.drawString(mc.font, script.name, -mc.font.width(script.name) / 2, 0, seen << 24 | NAME, true);
-        gui.pose().popPose();
     }
 
     /** Where the picture is taken from: in no world, known to this screen only. */

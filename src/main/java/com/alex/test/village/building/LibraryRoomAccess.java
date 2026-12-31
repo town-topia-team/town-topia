@@ -3,8 +3,8 @@ package com.alex.test.village.building;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.LibraryRoomMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.villagers.builder.project.BuildingNames;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -37,7 +37,7 @@ public final class LibraryRoomAccess {
         LibraryRoomMenu.Snapshot snapshot = LibraryRoomMenu.look(village, library);
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new LibraryRoomMenu(id, inventory, village, library, snapshot, mayor),
-                Component.literal(library.getDisplayName())),
+                BuildingNames.of(library)),
                 buffer -> LibraryRoomMenu.writeOpeningData(buffer, library, snapshot, mayor));
     }
 }

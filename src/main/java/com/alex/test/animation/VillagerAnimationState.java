@@ -829,7 +829,33 @@ public enum VillagerAnimationState {
     /** {@link #SCULPTOR_WAKING} for a statue only two blocks high. */
     SCULPTOR_WAKING_LOW(632),
     /** The Delver brushing earth away: the floor beside him on one knee, a block before his knees, one before his chest ({@link BrushShow}, looped). */
-    RELIC_BRUSH_LOW(633), RELIC_BRUSH_MID(634), RELIC_BRUSH_HIGH(635);
+    RELIC_BRUSH_LOW(633), RELIC_BRUSH_MID(634), RELIC_BRUSH_HIGH(635),
+    /** The Delver lifts a piece of the old golem out of the ground and holds it up (tools/sculptor, AncientClips). */
+    RELIC_LIFT(636),
+    /** Golem day: a villager on the rope against a golem (tools/sculptor, TugClips), the golem to his left; the second six with it to his right. */
+    TUG_TAKE(637), TUG_HEAVE(638), TUG_DIG(639), TUG_SLIP(640), TUG_LOSE(641), TUG_WIN(642),
+    TUG_TAKE_MIRRORED(643), TUG_HEAVE_MIRRORED(644), TUG_DIG_MIRRORED(645), TUG_SLIP_MIRRORED(646), TUG_LOSE_MIRRORED(647), TUG_WIN_MIRRORED(648),
+    /** The Delver at the grindstone (tools/delver, {@link DelverShow}): the stone in both hands on the wheel, in three orders, and what came of it. */
+    RELIC_GRIND_A(649), RELIC_GRIND_B(650), RELIC_GRIND_C(651), RELIC_GRIND_DONE(652),
+    /** At the crafting table: a pot, side by side; and a ladder, flower pot or brick block out of its sticks or bricks. Two ways each. */
+    RELIC_POT_A(653), RELIC_POT_B(654), RELIC_CRAFT_A(655), RELIC_CRAFT_B(656),
+    /** At the furnace: the clay in, three ways to wait, and a brick out; in and out again for where it stands at the furnace's side. */
+    RELIC_KILN_IN(680), RELIC_KILN_WAIT_A(681), RELIC_KILN_WAIT_B(682), RELIC_KILN_WAIT_C(683), RELIC_KILN_OUT(684), RELIC_KILN_IN_SIDE(685), RELIC_KILN_OUT_SIDE(686),
+    /** In the pit: something small out of the block, three ways; something rare, two ways. */
+    RELIC_FIND_SMALL_A(687), RELIC_FIND_SMALL_B(688), RELIC_FIND_SMALL_C(689), RELIC_FIND_RARE_A(690), RELIC_FIND_RARE_B(691),
+    /** Golem day: a child in a snowball contest (tools/sculptor, SnowballClips). */
+    SNOW_SCOOP(657), SNOW_OVER(658), SNOW_UNDER(659), SNOW_DODGE(660), SNOW_HIT(661), SNOW_HOP(662),
+    /** A worker hands goods down to a copper golem, three ways (tools/sculptor, GoodsClips); they lie in his right hand until it has them. */
+    GIVE_GOODS_BOTH(663), GIVE_GOODS_KNEEL(664), GIVE_GOODS_SWING(665),
+    /** A snow golem has just put him out (golems release G, 12-30): two ways to get rid of the snow. */
+    SNOW_SHIVER(666), SNOW_SHAKE_OFF(667),
+    /** On the ground, taken up by an iron golem, in its arms (looped) and laid down again (12-30): a = from behind his back, b = from before him. In step with GolemMove RESCUE_*. */
+    DOWN_LIFTED_A(668), DOWN_LIFTED_B(669), DOWN_CARRIED_A(670), DOWN_CARRIED_B(671), DOWN_LAID_A(672), DOWN_LAID_B(673),
+    /** Beside its bed: a guard takes a piece of its armor off, or puts it on ({@link #armorPiece()}, village/brain/ArmorDressing; tools/bed). */
+    ARMOR_OFF_HEAD(700), ARMOR_OFF_CHEST(701), ARMOR_OFF_LEGS(702), ARMOR_OFF_FEET(703),
+    ARMOR_ON_HEAD(704), ARMOR_ON_CHEST(705), ARMOR_ON_LEGS(706), ARMOR_ON_FEET(707),
+    /** Beside its bed: a guard leans its shield and sword against the wall, or takes them up again ({@link #gearKind()}, village/brain/BedsideGear; tools/bed). */
+    GEAR_DOWN_WALL(708), GEAR_DOWN_FAR(709), GEAR_DOWN_FLOOR(710), GEAR_UP_WALL(711), GEAR_UP_FAR(712), GEAR_UP_FLOOR(713);
 
     private final int id;
 
@@ -1070,12 +1096,48 @@ public enum VillagerAnimationState {
                 : isTeacherWork() && this != TEACH_WATCH ? "teacher"
                 : isLibraryMove() && this != LIB_BROWSE || this == READ ? "library"
                 : isClericProps() ? "cleric"
-                : isSculptorProps() ? "sculptor" : null;
+                : isSculptorProps() ? "sculptor"
+                : isRelicProps() ? "relic" : null;
     }
 
-    /** Any clip of tools/sculptor: the Golem Sculptor's own, the Mage's and the Druid's in the waking, his helpers'. */
+    /** Any clip of tools/sculptor: the Golem Sculptor's own, the Mage's and the Druid's in the waking, his helpers'; and the Delver's at his workshop, played the same way. */
     public boolean isSculptMove() {
-        return id >= SCULPT_SET_LOW.id && id <= SCULPTOR_WAKING_LOW.id;
+        return id >= SCULPT_SET_LOW.id && id <= SCULPTOR_WAKING_LOW.id || this == RELIC_LIFT || isOnARope() || isRelicProps() || isSnowballMove() || isGivingGoods() || isSnowedOn();
+    }
+
+    /** Gets rid of the snow a snow golem put him out with. */
+    public boolean isSnowedOn() {
+        return this == SNOW_SHIVER || this == SNOW_SHAKE_OFF;
+    }
+
+    /** Goods in his right hand, down to a copper golem. */
+    public boolean isGivingGoods() {
+        return id >= GIVE_GOODS_BOTH.id && id <= GIVE_GOODS_SWING.id;
+    }
+
+    /** A child throwing snowballs. */
+    public boolean isSnowballMove() {
+        return id >= SNOW_SCOOP.id && id <= SNOW_HOP.id;
+    }
+
+    /** From when to when, in ticks of the clip, there is a ball in the hand; the same moments as in SnowballClips. */
+    public boolean hasSnowballAt(float clip) {
+        return this == SNOW_SCOOP ? clip >= 27 : (this == SNOW_OVER || this == SNOW_UNDER) && clip < 16;
+    }
+
+    /** The Delver at his grindstone, table and furnace or with a find (tools/delver): each plays once, its things along baked paths (client CookProps). */
+    public boolean isRelicProps() {
+        return id >= RELIC_GRIND_A.id && id <= RELIC_CRAFT_B.id || id >= RELIC_KILN_IN.id && id <= RELIC_FIND_RARE_B.id;
+    }
+
+    /** Pulling a rope against a golem. */
+    public boolean isOnARope() {
+        return id >= TUG_TAKE.id && id <= TUG_WIN_MIRRORED.id;
+    }
+
+    /** The same move for one with the golem to his right. */
+    public VillagerAnimationState mirroredOnTheRope() {
+        return id >= TUG_TAKE.id && id <= TUG_WIN.id ? byId(id + TUG_TAKE_MIRRORED.id - TUG_TAKE.id) : this;
     }
 
     /** A Sculptor's clip with a hammer, a chisel, a plate or an ingot in it, drawn along baked paths (client CookProps). */
@@ -1085,12 +1147,13 @@ public enum VillagerAnimationState {
 
     /** A Sculptor's clip that loops until something ends it; the others play once and hold their last frame. */
     public boolean isSculptorLoop() {
-        return id >= SCULPT_CARVE_LOW_A.id && id <= SCULPT_CARVE_HIGH_B.id || this == SCULPT_MEND_PLATE || this == SCULPT_MEND_INGOT || id >= HELP_SMITH.id && id <= SCULPT_COPPER_SCRAPE.id;
+        return id >= SCULPT_CARVE_LOW_A.id && id <= SCULPT_CARVE_HIGH_B.id || this == SCULPT_MEND_PLATE || this == SCULPT_MEND_INGOT || id >= HELP_SMITH.id && id <= SCULPT_COPPER_SCRAPE.id
+                || this == TUG_HEAVE || this == TUG_DIG || this == TUG_HEAVE_MIRRORED || this == TUG_DIG_MIRRORED;
     }
 
-    /** The Sculptor putting a block of the statue in. */
+    /** The Sculptor putting a block of the statue in, or a Delver lifting one: a block in both hands (client BuilderProps). */
     public boolean isSculptorSetting() {
-        return id >= SCULPT_SET_LOW.id && id <= SCULPT_SET_HIGH.id;
+        return id >= SCULPT_SET_LOW.id && id <= SCULPT_SET_HIGH.id || this == RELIC_LIFT;
     }
 
     /** The tick the block is in the world and leaves his hands, from the clip's own time 0 (the blend in comes before it); -1 for the others. */
@@ -1121,12 +1184,17 @@ public enum VillagerAnimationState {
 
     /** One he works on, whatever that one's job is: on a knee or on the ground. Not in a sick bed: {@link #isPatientInBed()}. */
     public boolean isClericPatient() {
-        return id >= PATIENT_KNEEL.id && id <= DOWN_UP.id || this == PATIENT_TAKE || this == PATIENT_GULP;
+        return id >= PATIENT_KNEEL.id && id <= DOWN_UP.id || this == PATIENT_TAKE || this == PATIENT_GULP || isInGolemsArms();
+    }
+
+    /** An iron golem takes him up, carries him or lays him down. */
+    public boolean isInGolemsArms() {
+        return id >= DOWN_LIFTED_A.id && id <= DOWN_LAID_B.id;
     }
 
     /** The Cleric and the one he helps move together, or the patient alone on the server's own clock: a sad one keeps the pace too, or the hands miss. */
     public boolean isCareMove() {
-        return id >= CLERIC_TEND_CALL.id && id < CLERIC_DRINK.id || id >= CLERIC_RESCUE_WORK.id && id <= DOWN_UP.id
+        return id >= CLERIC_TEND_CALL.id && id < CLERIC_DRINK.id || isInGolemsArms() || id >= CLERIC_RESCUE_WORK.id && id <= DOWN_UP.id
                 || this == CLERIC_GIVE || this == PATIENT_TAKE || this == PATIENT_GULP
                 || id >= CLERIC_BED_TEND_L.id && id < CLERIC_BREW_DROP.id || isPatientInBed();
     }
@@ -1138,13 +1206,13 @@ public enum VillagerAnimationState {
 
     /** A clip of the two above that loops until something ends it; the others play once and hold their last frame. */
     public boolean isClericLoop() {
-        return this == CLERIC_READY || this == CLERIC_TEND_WRAP || this == CLERIC_TEND_PRESS || this == PATIENT_HOLD || this == DOWN_HOLD;
+        return this == CLERIC_READY || this == CLERIC_TEND_WRAP || this == CLERIC_TEND_PRESS || this == PATIENT_HOLD || this == DOWN_HOLD || this == DOWN_CARRIED_A || this == DOWN_CARRIED_B;
     }
 
     /** The bottle, bandage, book or totem is drawn along the clip's baked path. */
     private boolean isClericProps() {
         return (isClericWork() || isClericPatient() || isPatientInBed()) && this != CLERIC_READY && this != CLERIC_TEND_CALL && this != CLERIC_FLINCH
-                && this != CLERIC_RESCUE_UP && this != DOWN_FALL && this != DOWN_HOLD && this != CLERIC_EXAMINE && this != CLERIC_PRAYER_BLESS;
+                && this != CLERIC_RESCUE_UP && this != DOWN_FALL && this != DOWN_HOLD && !isInGolemsArms() && this != CLERIC_EXAMINE && this != CLERIC_PRAYER_BLESS;
     }
 
     /** A move of a reader with a book from the library (tools/library), at the shelf or with the book. READ shows LIB_CALM's clip. */
@@ -1386,7 +1454,64 @@ public enum VillagerAnimationState {
      * Made with empty hands, and each keys the whole body.
      */
     public boolean isBedStandingMove() {
-        return isBedUp() || isBedReady() || isBedOn() || isHomeMoment();
+        return isBedUp() || isBedReady() || isBedOn() || isHomeMoment() || isBedsideMove();
+    }
+
+    /** A guard beside its bed with its armor ({@link #armorPiece()}) or its shield and sword ({@link #gearKind()}). */
+    public boolean isBedsideMove() {
+        return armorPiece() != null || gearKind() != null;
+    }
+
+    /** Where shield and sword go, or come from, in this move beside the bed; null for any other state. */
+    @javax.annotation.Nullable
+    public com.alex.test.village.brain.BedsideGear.Kind gearKind() {
+        return switch (this) {
+            case GEAR_DOWN_WALL, GEAR_UP_WALL -> com.alex.test.village.brain.BedsideGear.Kind.WALL;
+            case GEAR_DOWN_FAR, GEAR_UP_FAR -> com.alex.test.village.brain.BedsideGear.Kind.FAR;
+            case GEAR_DOWN_FLOOR, GEAR_UP_FLOOR -> com.alex.test.village.brain.BedsideGear.Kind.FLOOR;
+            default -> null;
+        };
+    }
+
+    /** Of the moves with a {@link #gearKind()}: it puts them down. */
+    public boolean putsGearDown() {
+        return this == GEAR_DOWN_WALL || this == GEAR_DOWN_FAR || this == GEAR_DOWN_FLOOR;
+    }
+
+    /** The state that shows shield and sword put down or taken up. */
+    public static VillagerAnimationState gearMove(com.alex.test.village.brain.BedsideGear.Kind kind, boolean putsDown) {
+        return switch (kind) {
+            case WALL -> putsDown ? GEAR_DOWN_WALL : GEAR_UP_WALL;
+            case FAR -> putsDown ? GEAR_DOWN_FAR : GEAR_UP_FAR;
+            case FLOOR -> putsDown ? GEAR_DOWN_FLOOR : GEAR_UP_FLOOR;
+        };
+    }
+
+    /** The piece of armor this move takes off or puts on beside the bed; null for any other state. */
+    @javax.annotation.Nullable
+    public com.alex.test.village.brain.ArmorDressing.Piece armorPiece() {
+        return switch (this) {
+            case ARMOR_OFF_HEAD, ARMOR_ON_HEAD -> com.alex.test.village.brain.ArmorDressing.Piece.HEAD;
+            case ARMOR_OFF_CHEST, ARMOR_ON_CHEST -> com.alex.test.village.brain.ArmorDressing.Piece.CHEST;
+            case ARMOR_OFF_LEGS, ARMOR_ON_LEGS -> com.alex.test.village.brain.ArmorDressing.Piece.LEGS;
+            case ARMOR_OFF_FEET, ARMOR_ON_FEET -> com.alex.test.village.brain.ArmorDressing.Piece.FEET;
+            default -> null;
+        };
+    }
+
+    /** Of the moves with an {@link #armorPiece()}: it takes it off. */
+    public boolean takesArmorOff() {
+        return this == ARMOR_OFF_HEAD || this == ARMOR_OFF_CHEST || this == ARMOR_OFF_LEGS || this == ARMOR_OFF_FEET;
+    }
+
+    /** The state that shows a piece of armor taken off or put on. */
+    public static VillagerAnimationState armorMove(com.alex.test.village.brain.ArmorDressing.Piece piece, boolean takesOff) {
+        return switch (piece) {
+            case HEAD -> takesOff ? ARMOR_OFF_HEAD : ARMOR_ON_HEAD;
+            case CHEST -> takesOff ? ARMOR_OFF_CHEST : ARMOR_ON_CHEST;
+            case LEGS -> takesOff ? ARMOR_OFF_LEGS : ARMOR_ON_LEGS;
+            case FEET -> takesOff ? ARMOR_OFF_FEET : ARMOR_ON_FEET;
+        };
     }
 
     /**
@@ -1398,6 +1523,8 @@ public enum VillagerAnimationState {
         if (state.isBedReady()) return com.alex.test.village.brain.BedMoves.READY_BLEND;
         if (state.isBedOn()) return com.alex.test.village.brain.BedMoves.ON_BLEND;
         if (state.isHomeMoment()) return com.alex.test.village.brain.BedMoves.HOME_BLEND;
+        if (state.armorPiece() != null) return com.alex.test.village.brain.ArmorDressing.BLEND;
+        if (state.gearKind() != null) return com.alex.test.village.brain.BedsideGear.BLEND;
         return 0;
     }
 
@@ -1492,6 +1619,10 @@ public enum VillagerAnimationState {
             case HOME_WARM -> com.alex.test.village.brain.BedMoves.HOME_WARM_CLIP;
             case HOME_WINDOW -> com.alex.test.village.brain.BedMoves.HOME_WINDOW_CLIP;
             case HOME_TUCK_IN -> com.alex.test.village.brain.BedMoves.TUCK_IN_CLIP;
+            case ARMOR_OFF_HEAD, ARMOR_OFF_CHEST, ARMOR_OFF_LEGS, ARMOR_OFF_FEET, ARMOR_ON_HEAD, ARMOR_ON_CHEST, ARMOR_ON_LEGS, ARMOR_ON_FEET ->
+                    com.alex.test.village.brain.ArmorDressing.clip(armorPiece(), takesArmorOff());
+            case GEAR_DOWN_WALL, GEAR_DOWN_FAR, GEAR_DOWN_FLOOR, GEAR_UP_WALL, GEAR_UP_FAR, GEAR_UP_FLOOR ->
+                    com.alex.test.village.brain.BedsideGear.clip(gearKind(), putsGearDown());
             default -> null;
         };
     }
@@ -1656,7 +1787,7 @@ public enum VillagerAnimationState {
         // whoever started it ends it then. This only catches one nobody ends (each ends as the stand, or in the hop).
         // A child climbs in for longer than the state's own ticks.
         if (state.isBedOn()) return com.alex.test.village.brain.BedMoves.onTicks(true, state.isBedOnLow()) + 10;
-        if (state.isBedReady() || state.isHomeMoment()) return bedStandingBlend(state) + cycleTicks(state) + 10;
+        if (state.isBedReady() || state.isHomeMoment() || state.isBedsideMove()) return bedStandingBlend(state) + cycleTicks(state) + 10;
         if (state.isAdmiring()) return ADMIRE_TICKS;
         if (state.isSculptMove() || state.isRelicBrush()) return Float.POSITIVE_INFINITY; // whoever plays them ends them
         switch (state){
@@ -1783,7 +1914,8 @@ public enum VillagerAnimationState {
                  BUILDER_FIX_LOW, BUILDER_FIX_MID, BUILDER_FIX_HIGH, BUILDER_DIG_UP,
                  BUILDER_PLAN, BUILDER_KNOCK, BUILDER_PROUD -> { return cycleTicks(state) * 2 + 8; }
             // A long throw flies on after the clip, and a thrown tool has to come back (BuilderMove.flightExtra).
-            case BUILDER_HEAVE_R, BUILDER_HEAVE_L, BUILDER_TOSS_R, BUILDER_TOSS_L -> { return cycleTicks(state) * 2 + 36; }
+            // With slow hands too (25 ticks a block for the slowest beginner).
+            case BUILDER_HEAVE_R, BUILDER_HEAVE_L, BUILDER_TOSS_R, BUILDER_TOSS_L -> { return cycleTicks(state) * 2 + 75; }
             case TEACH_SHOW, TEACH_EXPLAIN, TEACH_POINT, TEACH_ACT_SWING, TEACH_ACT_SWORD, TEACH_ACT_BOW, TEACH_ACT_FOOD,
                  TEACH_ACT_SMALL, TEACH_READ_ALOUD, TEACH_READ_QUIET, TEACH_MARK, TEACH_MARK_OWN, TEACH_QUESTION, TEACH_LEAN_IN,
                  TEACH_LEAN_IN_STAND, TEACH_WAKE, TEACH_WAKE_STAND, TEACH_BELL, TEACH_BELL_HOME, TEACH_WATCH,
@@ -1833,6 +1965,23 @@ public enum VillagerAnimationState {
             case SCULPT_CARVE_MID_C, SCULPT_CARVE_HIGH_B, SCULPT_PAUSE_MID, SCULPT_PAUSE_HIGH -> 60;
             case SCULPT_MEND_PLATE -> 72;
             case SCULPT_MEND_INGOT, SCULPT_PROUD -> 80;
+            case RELIC_LIFT -> 92;
+            case RELIC_GRIND_A, RELIC_GRIND_B, RELIC_GRIND_C -> DelverShow.GRIND_TICKS;
+            case RELIC_GRIND_DONE -> DelverShow.GRIND_DONE_TICKS;
+            case RELIC_POT_A, RELIC_POT_B, RELIC_CRAFT_A, RELIC_CRAFT_B -> DelverShow.CRAFT_TICKS;
+            case RELIC_KILN_IN, RELIC_KILN_OUT, RELIC_KILN_IN_SIDE, RELIC_KILN_OUT_SIDE -> DelverShow.KILN_TICKS;
+            case RELIC_KILN_WAIT_A, RELIC_KILN_WAIT_B, RELIC_KILN_WAIT_C -> DelverShow.KILN_WAIT_TICKS;
+            case RELIC_FIND_SMALL_A, RELIC_FIND_SMALL_B, RELIC_FIND_SMALL_C -> DelverShow.FIND_TICKS;
+            case RELIC_FIND_RARE_A, RELIC_FIND_RARE_B -> DelverShow.FIND_RARE_TICKS;
+            case TUG_TAKE, TUG_TAKE_MIRRORED -> 40;
+            case TUG_HEAVE, TUG_DIG, TUG_SLIP, TUG_WIN, TUG_HEAVE_MIRRORED, TUG_DIG_MIRRORED, TUG_SLIP_MIRRORED, TUG_WIN_MIRRORED -> 96;
+            case TUG_LOSE, TUG_LOSE_MIRRORED -> 88;
+            case SNOW_SCOOP -> 40;
+            case SNOW_OVER, SNOW_UNDER, SNOW_HOP -> 32;
+            case SNOW_DODGE -> 30;
+            case SNOW_HIT -> 44;
+            case GIVE_GOODS_BOTH, GIVE_GOODS_KNEEL, GIVE_GOODS_SWING -> 34;
+            case SNOW_SHIVER, SNOW_SHAKE_OFF -> 40;
             case SCULPT_MEND_PAT -> 52;
             case SCULPTOR_WAKING, SCULPTOR_WAKING_LOW, MAGE_WAKING, DRUID_WAKING -> 240;
             case HELP_SMITH, HELP_RUNE, HELP_BLESS, HELP_HUM, HELP_STRAP, HELP_PEG, HELP_PLANT, GOLEM_RING -> 100;
@@ -1953,6 +2102,10 @@ public enum VillagerAnimationState {
             case HOME_WARM -> com.alex.test.village.brain.BedMoves.HOME_WARM;
             case HOME_WINDOW -> com.alex.test.village.brain.BedMoves.HOME_WINDOW;
             case HOME_TUCK_IN -> com.alex.test.village.brain.BedMoves.TUCK_IN;
+            case ARMOR_OFF_HEAD, ARMOR_OFF_CHEST, ARMOR_OFF_LEGS, ARMOR_OFF_FEET, ARMOR_ON_HEAD, ARMOR_ON_CHEST, ARMOR_ON_LEGS, ARMOR_ON_FEET ->
+                    com.alex.test.village.brain.ArmorDressing.TICKS;
+            case GEAR_DOWN_WALL, GEAR_DOWN_FAR, GEAR_DOWN_FLOOR, GEAR_UP_WALL, GEAR_UP_FAR, GEAR_UP_FLOOR ->
+                    com.alex.test.village.brain.BedsideGear.TICKS;
             // bed_jolt: the tick it sits bolt upright; the clip goes on after it (a tail the game holds or cuts)
             case BED_JOLT -> com.alex.test.village.brain.BedMoves.JOLT_UPRIGHT;
             // bed_camp_*: the awake seat by a campfire; sit-down and get-up held, lengths in BedMoves as well

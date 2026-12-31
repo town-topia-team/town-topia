@@ -26,6 +26,19 @@ class TollerShowTest {
     }
 
     @Test
+    void withRingingEarsNoBlowCountsAndNothingIsSpoiltForTheNext() {
+        TollerShow show = tolling();
+        show.rings(true);
+        assertEquals(TollerShow.Blow.KNOCK, show.strike(20), "too early: no shove either, it is lost anyway");
+        assertEquals(TollerShow.Blow.KNOCK, show.strike(59));
+        assertEquals(TollerClip.TOLL, show.clip(), "the toll is shown on");
+        show.rings(false);
+        show.hear(TollerClip.IDLE, 1096, false, 0, 107);
+        show.hear(TollerClip.TOLL, 1300, false, 0, 310);
+        assertEquals(TollerShow.Blow.CLANG_PERFECT, show.strike(360));
+    }
+
+    @Test
     void theServersOtherKindOfClangGoesOnFromWhereItIs() {
         TollerShow show = tolling();
         assertEquals(TollerShow.Blow.CLANG_PERFECT, show.strike(59));

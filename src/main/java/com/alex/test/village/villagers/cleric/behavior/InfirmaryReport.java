@@ -3,6 +3,7 @@ package com.alex.test.village.villagers.cleric.behavior;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.brain.SickBedActivity;
+import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.building.InfirmaryBuilding;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.villagers.cleric.ClericBalance;
@@ -49,9 +50,13 @@ public final class InfirmaryReport {
     public record Patient(int entityId, String name, Profession job, int health, int maxHealth, Care care,
                           @Nullable BlockPos bed, boolean savedToday, boolean visited, int secondsLeft) {}
 
+    /** What a cleric is at. */
+    public enum Doing { HEALING, VISITING, BREWING, SHELVING, PRAYING, ON_CALL, WORKING, ASLEEP, BREAK }
+
     /**
      * A cleric and its satchel.
      *
+     * @param doing   what it is at; {@code reason}: why it is not at work
      * @param percent how far the brew under way is, or -1 for none
      * @param strong  the brew under way (or the next) makes healing potions, not herb bottles
      * @param batches how many more healing brews it carries the goods for
@@ -60,7 +65,7 @@ public final class InfirmaryReport {
      * @param fight   that brew is for the fight ({@link FightPotions}), not an order
      * @param strength bottles for the guards before a raid; {@code weakness}: to throw at a monster
      */
-    public record Healer(int entityId, String name, int level, int herbs, int potions, int most, int potionsWanted,
+    public record Healer(int entityId, String name, int level, Doing doing, WorkReason reason, int herbs, int potions, int most, int potionsWanted,
                          int batches, int percent, boolean strong, @Nullable BlockPos stand, @Nullable PotionKind order,
                          boolean fight, int strength, int weakness) {}
 
@@ -70,7 +75,7 @@ public final class InfirmaryReport {
     }
 
     /** Where an order stands, or why nobody is at it. */
-    public enum OrderState { READY, SHELVING, BREWING, FETCHING, NO_CLERIC, SWITCHED_OFF, LEVEL, SHELF_FULL, NO_WART, NO_THING, OWN_FIRST, NEXT }
+    public enum OrderState { READY, SHELVING, BREWING, FETCHING, NO_CLERIC, SWITCHED_OFF, LEVEL, SHELF_FULL, NO_WART, NO_THING, OWN_FIRST, LATER, NEXT }
 
     /**
      * A player's order of potions.
@@ -148,6 +153,8 @@ public final class InfirmaryReport {
         }
         return !brewing ? OrderState.SWITCHED_OFF : !able ? OrderState.LEVEL : !room ? OrderState.SHELF_FULL
                 : goods.wart() <= 0 ? OrderState.NO_WART : goods.of(order.kind) <= 0 ? OrderState.NO_THING
+                // Set aside for a few minutes: somebody came back from storage without what it needs.
+                : OrderWork.isPassedOver(order.id, clerics.get(0).level().getGameTime()) ? OrderState.LATER
                 : free ? OrderState.NEXT : OrderState.OWN_FIRST;
     }
 
@@ -175,7 +182,7 @@ public final class InfirmaryReport {
                     : bed == null ? (npc.getProfession() != Profession.CLERIC && noFreeBed(village, level) ? Care.NO_FREE_BED : Care.UP)
                     : bed.isWalking() ? Care.ON_THE_WAY : bed.isAsleep() ? Care.ASLEEP_IN_BED : Care.IN_BED;
             list.add(new Patient(npc.getId(), VillageManager.displayName(model), npc.getProfession(),
-                    Mth.ceil(npc.getHealth()), Mth.ceil(npc.getMaxHealth()), care, bed == null ? null : bed.bed(), saved,
+                    Mth.ceil(npc.getHealth()), Mth.ceil(npc.getMaxHealth()), care, bed == null ? null : bed.bed(), saved && !down,
                     bed != null && bed.isVisited(), care != Care.IN_BED || saved ? -1 : secondsLeft(npc.getHealth(), npc.getMaxHealth())));
         }
         list.sort(Comparator.comparing(Patient::care).thenComparingInt(p -> p.health() * 100 / Math.max(1, p.maxHealth()))
@@ -210,7 +217,11 @@ public final class InfirmaryReport {
             NpcEntity npc = model.puppet();
             if (npc == null || !npc.isAlive() || npc.isRemoved() || npc.getProfession() != Profession.CLERIC || model.brain() == null) continue;
             int level = model.brain().clericSkillLevel();
-            list.add(new Healer(npc.getId(), VillageManager.displayName(model), level, ClericBottles.herbs(npc, level), ClericBottles.potions(npc),
+            // Asked by its activity: a cleric healing on a night call is no less at work.
+            Doing doing = npc.isSleeping() ? Doing.ASLEEP : model.brain().currentActivity() instanceof ClericActivity work ? work.doing() : Doing.BREAK;
+            // Switched off a moment ago: the brain says so only at its next look.
+            WorkReason reason = ClericCare.settings(npc).getBool(ClericSettingsSchema.WORK_ENABLED) ? npc.workReason() : WorkReason.WORK_SWITCHED_OFF;
+            list.add(new Healer(npc.getId(), VillageManager.displayName(model), level, doing, reason, ClericBottles.herbs(npc, level), ClericBottles.potions(npc),
                     ClericBalance.bottles(level), ClericBalance.potionsWanted(level), ClericGoods.batches(npc),
                     Brewing.percent(npc), Brewing.isStrong(npc, level), BrewingStands.of(world, npc.getUUID()),
                     Brewing.isOrder(npc) ? OrderWork.of(npc).kind() : null, FightPotions.isOwn(OrderWork.of(npc)),
@@ -218,6 +229,16 @@ public final class InfirmaryReport {
         }
         list.sort(Comparator.comparing(Healer::name).thenComparingInt(Healer::entityId));
         return List.copyOf(list);
+    }
+
+    /** Villagers of whom nobody can say now whether they are clerics: not loaded, and not out on a trip. */
+    public static int unseen(VillageManager village) {
+        int unseen = 0;
+        for (VillagerModel model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if ((npc == null || npc.isRemoved()) && !village.isOnTrip(model.npcId)) unseen++;
+        }
+        return unseen;
     }
 
     private static List<BlockPos> sorted(Collection<BlockPos> cells) {

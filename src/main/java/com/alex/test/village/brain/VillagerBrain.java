@@ -211,6 +211,13 @@ public final class VillagerBrain {
                     com.alex.test.village.villagers.sculptor.SculptorSkill.EXPERIENCE_PER_POINT,
                     com.alex.test.village.villagers.sculptor.SculptorSkill.FULL_DAY_POINTS,
                     com.alex.test.village.villagers.sculptor.SculptorSkill.OVER_FULL_DAY_SHARE);
+    /** Builder XP per block with a full day (BuilderBalance). */
+    public static final com.alex.test.village.stats.DailyJobExperience BUILDER_BLOCKS =
+            new com.alex.test.village.stats.DailyJobExperience("BuilderXpDay", "BuilderXpEarnedToday",
+                    com.alex.test.village.villagers.builder.BuilderBalance.EXPERIENCE_PER_BLOCK,
+                    com.alex.test.village.villagers.builder.BuilderBalance.FULL_DAY_BLOCKS,
+                    com.alex.test.village.villagers.builder.BuilderBalance.OVER_FULL_DAY_SHARE);
+    private static final String TAG_BUILDER_SKILL_VERSION = "BuilderSkillVersion";
     private static final String TAG_RANCHER_SKILL_VERSION = "RancherSkillVersion";
     private static final String TAG_BUTCHER_SKILL_VERSION = "ButcherSkillVersion";
     private static final String TAG_TEACHER_SKILL_VERSION = "TeacherSkillVersion";
@@ -509,11 +516,17 @@ public final class VillagerBrain {
      * {@link ThoughtBubbles#onState} from the state it has already computed.
      */
     public void remember(MemoryTopic topic, ServerLevel level) {
+        remember(topic, level, null);
+    }
+
+    /** As above; {@code more} = one word about it for the diary (which kind of building was full), or null. */
+    private void remember(MemoryTopic topic, ServerLevel level, @javax.annotation.Nullable String more) {
         boolean fresh = memory.record(topic, level.getGameTime());
         // Diary polish round 5: a new memory is a feeling in the diary book (the screen picks which it shows).
         NpcEntity npc = model.puppet();
         if (fresh && npc != null && npc.isAlive()) {
-            DiaryBook.felt(npc, level.getDayTime(), topic.name(),
+            if (more != null) DiaryBook.felt(npc, level.getDayTime(), topic.name(), more);
+            else DiaryBook.felt(npc, level.getDayTime(), topic.name(),
                     topic == MemoryTopic.BORING_FOOD ? needs.diet.missedFavourite() : null);
         }
     }
@@ -523,7 +536,12 @@ public final class VillagerBrain {
      * straight away. The memory is kept either way.
      */
     public void rememberAndShow(MemoryTopic topic, ThoughtIcon icon, int ticks, ServerLevel level) {
-        remember(topic, level);
+        rememberAndShow(topic, icon, ticks, level, null);
+    }
+
+    /** As above; {@code more} = one word about it for the diary, or null. */
+    void rememberAndShow(MemoryTopic topic, ThoughtIcon icon, int ticks, ServerLevel level, @javax.annotation.Nullable String more) {
+        remember(topic, level, more);
         NpcEntity npc = model.puppet();
         if (npc != null && npc.isAlive()) bubbles.showEvent(npc, level, icon, ticks);
     }
@@ -575,6 +593,7 @@ public final class VillagerBrain {
                 && !(current instanceof com.alex.test.village.golem.waking.GolemWakingActivity)
                 && !(current instanceof com.alex.test.village.golem.GolemHelpActivity)
                 && !(current instanceof com.alex.test.village.golem.upgrade.GolemFittingActivity)
+                && !(current instanceof com.alex.test.village.golem.day.GolemGameActivity)
                 && !(current instanceof SickBedActivity)
                 && !(current instanceof GoHomeActivity)
                 && !(current instanceof FleeActivity)
@@ -849,6 +868,7 @@ public final class VillagerBrain {
         // paused chop); no longer a lumberjack, nothing would ever let it go.
         if (com.alex.test.village.WalkFeel.treeResume) mgr.cancelLumberjackTreeJob(model.npcId);
         if (diaryTrouble != null) diaryTrouble.newJob();
+        diaryNewJob(level, npc);
         // So are the Stock tab orders on a cook's list.
         CookActivity.forget(level, mgr.getVillageId(), model.npcId);
         // Its own field on the village map goes with the job.
@@ -861,6 +881,20 @@ public final class VillagerBrain {
         saveActivityHint(npc);
         // The new job is set after this call: the morning clock looks at it on its next ask (wakeExtra).
         wakeJobChanged = true;
+    }
+
+    /** The diary: work in the new job is something new, also right after work in the old one, and tonight is planned anew. */
+    private void diaryNewJob(ServerLevel level, NpcEntity npc) {
+        long now = level.getDayTime();
+        String last = lastDayKind != null ? lastDayKind : npc.getBrainData().getString("DiaryLastKind");
+        if ("WORK".equals(pendingDayKind)) {
+            // What it did until this moment is still told as the old job's.
+            if (now - pendingDaySince >= 600L && !"WORK".equals(last)) DiaryBook.addAgo(npc, now, now - pendingDaySince, "DO", "WORK");
+            pendingDayKind = null;
+        }
+        if ("WORK".equals(last)) noteDayKind(npc, "");
+        lastPlanDay = -1L;
+        npc.getBrainData().putLong("DiaryPlanDay", -1L);
     }
 
     /** Revalidates Farmer work immediately after a Farmer-owned setting changes. */
@@ -1079,7 +1113,10 @@ public final class VillagerBrain {
                 bubbles.onState(npc, level, memory,
                         thought,
                         needs.wellbeing,
-                        busyTalking || npc.isSleeping());
+                                        busyTalking || npc.isSleeping()
+                                // In a fight, or while the bell calls it out, no defender thinks of supper, or laughs.
+                                || isDefender() && (npc.getTarget() != null || GuardAlertSystem.isVillageAlarmed(mgr, level)
+                                        || com.alex.test.village.raid.TollerRaid.tollerOf(mgr) != null));
                 // The same pass answers the villager screen's "why" (WorkTrouble), and a new
                 // reason goes in its Diary book. Not on the first pass after loading: the
                 // reason it had before the save is already in the book.
@@ -1089,6 +1126,7 @@ public final class VillagerBrain {
                 npc.setWorkItem(WorkTrouble.itemFor(npc, whyNow));
                 if (lastWhy != null && whyNow != lastWhy) WorkJournal.add(npc, level.getDayTime(), whyNow);
                 lastWhy = whyNow;
+                DiaryBook.watchTrade(npc, level.getDayTime());
                 diaryTrouble = WorkJournal.watch(diaryTrouble, new Activity.Context(this, model, mgr, level, npc),
                         whyNow, current instanceof WorkActivity);
                 lastThought = thought;
@@ -1125,6 +1163,7 @@ public final class VillagerBrain {
                 syncRelicHunterSkill(npc);
                 syncCartographerSkill(npc);
                 syncSculptorSkill(npc);
+                syncBuilderSkill(npc);
                 // Only a working guard or captain gets the skill's extra health; it
                 // goes when the job does.
                 GuardSkillEffects.applyHealth(npc, CombatRank.of(profession()),
@@ -1203,7 +1242,9 @@ public final class VillagerBrain {
 
             // Kneeling for a cleric that is gone (dead, unloaded, its village stopped): up again.
             // Not the one drinking his potion of strength by himself: that is ended by StrengthDrink.
+            // Nor a defender the Toller has thrown: it gets up by itself.
             if (npc.getAnimation().isClericPatient() && npc.getAnimation() != VillagerAnimationState.PATIENT_GULP
+                    && !(current instanceof TollerGuardActivity thrown && thrown.isDown())
                     && !com.alex.test.village.villagers.cleric.behavior.Tending.isPatient(npc)) {
                 npc.setAnimation(VillagerAnimationState.IDLE);
             }
@@ -1216,8 +1257,9 @@ public final class VillagerBrain {
             }
 
             // A cleric is healing or talking to this villager: stand still and face it.
-            if (tickCareHold(ctx)) {
+            if (tickCareHold(ctx) || tickGolemHold(ctx)) {
                 pausedTick(ctx);
+                com.alex.test.village.golem.copper.errand.GolemHold.act(npc);
                 return;
             }
             resumeAfterPause(ctx);
@@ -1408,6 +1450,11 @@ public final class VillagerBrain {
     private boolean clericNightShift(NpcEntity npc) {
         return profession() == Profession.CLERIC
                 && com.alex.test.village.villagers.cleric.ClericProfession.worksNightShift(npc);
+    }
+
+    /** It may be up at night and asleep by day: a defender, or a cleric with Night Shift on. */
+    public boolean mayWorkNights(NpcEntity npc) {
+        return isDefender() || clericNightShift(npc);
     }
 
     private Activity checkOverrides(Activity.Context ctx) {
@@ -1700,7 +1747,8 @@ public final class VillagerBrain {
         // and so does starving with food to hand.
         if (current instanceof PairDanceActivity || current instanceof com.alex.test.village.golem.waking.GolemWakingActivity
                 || current instanceof com.alex.test.village.golem.GolemHelpActivity
-                || current instanceof com.alex.test.village.golem.upgrade.GolemFittingActivity) {
+                || current instanceof com.alex.test.village.golem.upgrade.GolemFittingActivity
+                || current instanceof com.alex.test.village.golem.day.GolemGameActivity) {
             if (needs.hungerRules().isCritical(needs) && !npc.isEating()
                     && EatActivity.findFoodSlot(ctx) >= 0) {
                 return new EatActivity();
@@ -1780,7 +1828,8 @@ public final class VillagerBrain {
                 && !(current instanceof PreTaskHungerActivity)
                 // Called out to a fight, or was within the last 3 s: the
                 // larder waits, unless it is starving.
-                && (needs.hungerRules().isCritical(needs) || !calledOutRecently(now))) {
+                && (needs.hungerRules().isCritical(needs) || !calledOutRecently(now))
+                && !golemBringsFood(ctx, 0)) {
             diary.log(String.format("%s OVERRIDE -> fetch_food (hunger=%.1f, no food)",
                     VillagerDiary.ts(ctx.level()), needs.hunger));
             fetchFoodStartedAt = now;
@@ -1985,7 +2034,9 @@ public final class VillagerBrain {
             boolean restock = carried == 0
                     || (lowFoodReserveOverdue(ctx, carried)
                         && current instanceof LeisureActivity);
-            if (restock && villageHasFoodCached(ctx) && !allFoodWrittenOff(ctx)) {
+            // A copper golem brings some: it works on meanwhile.
+            if (restock && villageHasFoodCached(ctx) && !allFoodWrittenOff(ctx)
+                    && !golemBringsFood(ctx, carried)) {
                 diary.log(String.format("%s OVERRIDE -> fetch_food (reserve %d, hunger=%.1f)",
                         VillagerDiary.ts(ctx.level()), carried, needs.hunger));
                 return FetchFoodActivity.topUp();
@@ -3778,6 +3829,8 @@ public final class VillagerBrain {
             }
         }
 
+        if (fetch > 0 && golemBringsFood(ctx, foodCount)) fetch = 0;
+
         // Low wellbeing softens work drive but never stops work: a sad villager
         // (WellbeingSystem.isSad) keeps working, only slower. The drive is
         // scored from at least SAD_WORK_DRIVE so leisure (at most 10) cannot
@@ -3894,7 +3947,7 @@ public final class VillagerBrain {
             npc.setCustomNameVisible(false);
             saveActivityHint(npc);
             // A test visit (/vtest library) is no part of its day.
-            String kind = next instanceof LibraryActivity visit && visit.isStaged() ? null : dayKind(next.name());
+            String kind = next instanceof LibraryActivity visit && visit.isStaged() ? null : dayKind(next.name(), profession());
             // The diary book's timeline (daily life round 1): one line when the kind of thing changes.
             // Book round 1: a kind is written only once it lasted 30 s (kept waiting until the next change);
             // sleep, shelter and flight are written at once.
@@ -3902,7 +3955,8 @@ public final class VillagerBrain {
             // Polish round 1: the last kind is kept on the villager, so a reload writes nothing again.
             if (lastDayKind == null) lastDayKind = npc.getBrainData().getString("DiaryLastKind");
             if (pendingDayKind != null && ctx.level() != null && !pendingDayKind.equals(kind)
-                    && nowTime - pendingDaySince >= 600L && !pendingDayKind.equals(lastDayKind)) {
+                    && nowTime - pendingDaySince >= 600L && !pendingDayKind.equals(lastDayKind)
+                    && (trainingBegan || !isTraining(pendingDayKind))) {
                 noteDayKind(npc, pendingDayKind);
                 // Polish round 16: written now, dated back by how long ago it began (an old clock time from before
                 // 6:00 would get today's day number and land a day late, under Night).
@@ -3925,6 +3979,7 @@ public final class VillagerBrain {
             if (kind != null && !kind.equals(pendingDayKind)) {
                 pendingDayKind = atOnce ? null : kind;
                 pendingDaySince = nowTime;
+                trainingBegan = false;
             }
             if (atOnce && !kind.equals(lastDayKind) && ctx.level() != null) {
                 noteDayKind(npc, kind);
@@ -3946,7 +4001,10 @@ public final class VillagerBrain {
                 // Once a page (polish round 1), not once a game day.
                 long dayNow = DiaryBook.pageOf(npc, dayTime);
                 // Book round 1: the day is also kept on the villager, so a relaunch does not write it twice.
-                if (lastPlanDay == Long.MIN_VALUE) lastPlanDay = npc.getBrainData().getLong("DiaryPlanDay");
+                // Nothing noted yet reads as 0, which is a world's first day: that day had no plan.
+                if (lastPlanDay == Long.MIN_VALUE && npc.getBrainData().contains("DiaryPlanDay")) {
+                    lastPlanDay = npc.getBrainData().getLong("DiaryPlanDay");
+                }
                 if (dayNow != lastPlanDay) {
                     lastPlanDay = dayNow;
                     npc.getBrainData().putLong("DiaryPlanDay", dayNow);
@@ -3954,9 +4012,17 @@ public final class VillagerBrain {
                     if (night != null) {
                         // Polish round 6: with its role (guards keep their own shift) and the early bedtime,
                         // which applies if tonight's roll makes it an early sleeper.
-                        String role = profession() == Profession.CHILD ? "CHILD" : "WORK";
+                        String role = switch (profession()) {
+                            case CHILD -> "CHILD";
+                            case NONE -> "FREE";
+                            default -> "WORK";
+                        };
                         int shift = 0;
-                        if (isDefender()) {
+                        if (clericNightShift(npc)) {
+                            role = "NIGHT_SHIFT";
+                            shift = com.alex.test.village.villagers.guard.GuardShift.shiftChange(eveningSchedule,
+                                    EveningSchedule.dayIndex(dayTime));
+                        } else if (isDefender()) {
                             role = com.alex.test.village.villagers.guard.settings.GuardSettings.of(npc).patrolAtNightOnly()
                                     ? "NIGHT_GUARD" : "DAY_GUARD";
                             shift = com.alex.test.village.villagers.guard.GuardShift.shiftChange(eveningSchedule,
@@ -4003,16 +4069,40 @@ public final class VillagerBrain {
     /** Book round 1: the kind waiting to last 30 s before it is written, and since when (day time). */
     private String pendingDayKind;
     private long pendingDaySince;
+    /** Drill, range, study or spells: whether it really began; the way there is no training. */
+    private boolean trainingBegan;
 
-    /** The diary timeline kind of an activity, or null for small steps (walks, chests). */
-    static String dayKind(String name) {
+    private static boolean isTraining(String kind) {
+        return kind.equals("DRILL") || kind.equals("RANGE") || kind.equals("STUDY") || kind.equals("SPELLS");
+    }
+
+    /** The training under way has begun (in its place, the first arrow gone): from now on it counts for the diary. May be called every tick. */
+    public void trainingBegan(ServerLevel level) {
+        if (trainingBegan || pendingDayKind == null || !isTraining(pendingDayKind)) return;
+        trainingBegan = true;
+        pendingDaySince = level.getDayTime();
+    }
+
+    /**
+     * The diary timeline kind of an activity for somebody of this job, or null for small steps (walks, chests) and for what
+     * is written once it is done (a hand lent with a golem: {@link DiaryMoments}).
+     */
+    static String dayKind(String name, Profession job) {
         if (name.startsWith("leisure") || name.equals("wander") || name.equals("admire") || name.equals("sit_with_golem")) return "FREE";
         if (name.startsWith("library")) return "LIBRARY";
         return switch (name) {
+            // Its watch is a guard's, an archer's or a mage's work; drill, target and study are not.
+            case "guard", "archer", "mage" -> "WORK";
+            case "drill", "drill_lead" -> "DRILL";
+            case "range_practice" -> "RANGE";
+            case "mage_study" -> "STUDY";
+            case "mage_practice" -> "SPELLS";
+            // The golem is the Sculptor's own work; the others only come over for it.
+            case "golem_waking", "golem_fitting" -> job == Profession.SCULPTOR ? "WORK" : null;
             case "sleep" -> "SLEEP";
             case "sick_bed" -> "SICK_BED";
             case "go_home" -> "HOME";
-            case "work", "bake_bread", "golem_waking", "golem_helping", "conjuring_snow" -> "WORK";
+            case "work", "bake_bread" -> "WORK";
             case "eat", "fetch_food" -> "EAT";
             case "evening_home" -> "EVENING_HOME";
             case "evening_tavern" -> "EVENING_TAVERN";
@@ -4257,6 +4347,14 @@ public final class VillagerBrain {
                         sculptorXpToday, sculptorSkillLevel(), skills.describe(Profession.SCULPTOR)));
                 sculptorPointsToday = 0f;
                 sculptorXpToday = 0f;
+            }
+            if (profession() == Profession.BUILDER) {
+                diary.log(String.format("%s BUILD_DAY  blocks=%d (full day %d) xp=%.1f level=%d | %s",
+                        VillagerDiary.ts(level), builderBlocksToday,
+                        com.alex.test.village.villagers.builder.BuilderBalance.FULL_DAY_BLOCKS,
+                        builderXpToday, builderSkillLevel(), skills.describe(Profession.BUILDER)));
+                builderBlocksToday = 0;
+                builderXpToday = 0f;
             }
             if (profession() == Profession.CLERIC) {
                 // A full day of care sets the cleric's pace (ClericBalance).
@@ -4589,6 +4687,11 @@ public final class VillagerBrain {
 
     public static int playerSleepWakeDelay(UUID villagerId) {
         return 1 + Math.floorMod(villagerId.hashCode(), SCHEDULE_SPREAD_TICKS);
+    }
+
+    /** A child or parent of this villager is one of {@code others} (known for whoever was born since 2026-12-28). */
+    public static boolean hasFamilyAmong(NpcEntity npc, java.util.Set<UUID> others) {
+        return DiaryFamily.hasKinAmong(npc, others);
     }
 
     /** World night, the same for everyone. Use {@link #isNight(Activity.Context)} for schedule decisions. */
@@ -5217,6 +5320,43 @@ public final class VillagerBrain {
         }
     }
 
+    public int builderSkillLevel() {
+        return skills.level(Profession.BUILDER);
+    }
+
+    /** What the Builder did today, for the BUILD_DAY diary line. */
+    private int builderBlocksToday;
+    private float builderXpToday;
+
+    /** The Builder put a block in its place or took one out: in full for the day's first FULL_DAY_BLOCKS, a fifth after. */
+    public void onBuilderBlock(Activity.Context ctx) {
+        if (profession() != Profession.BUILDER) return;
+        builderBlocksToday++;
+        builderLearns(ctx, BUILDER_BLOCKS.claim(ctx.npc().getBrainData(),
+                EveningSchedule.dayIndex(ctx.level().getDayTime()), 1));
+    }
+
+    /** A building of this many blocks (its share of them, for two Builders) is done: a part of them pays once more. */
+    public void onBuildingFinished(Activity.Context ctx, float blocks) {
+        if (profession() != Profession.BUILDER || blocks <= 0f) return;
+        builderLearns(ctx, blocks * com.alex.test.village.villagers.builder.BuilderBalance.FINISHED_SHARE
+                * com.alex.test.village.villagers.builder.BuilderBalance.EXPERIENCE_PER_BLOCK);
+    }
+
+    private void builderLearns(Activity.Context ctx, float raw) {
+        float before = skills.experience(Profession.BUILDER);
+        boolean levelled = skills.addWorkExperience(Profession.BUILDER, raw);
+        builderXpToday += skills.experience(Profession.BUILDER) - before;
+        syncBuilderSkill(ctx.npc());
+        skills.save(ctx.npc().getBrainData());
+        if (levelled) {
+            rememberAndShow(MemoryTopic.SKILL_UP, ThoughtIcon.EMOTE_PRIDE, 60, ctx.level());
+            diary.log(String.format("%s SKILL  Builder reached level %d | %s",
+                    VillagerDiary.ts(ctx.level()), builderSkillLevel(),
+                    skills.describe(Profession.BUILDER)));
+        }
+    }
+
     public int relicHunterSkillLevel() {
         return skills.level(Profession.RELIC_HUNTER);
     }
@@ -5340,6 +5480,7 @@ public final class VillagerBrain {
                 || current instanceof com.alex.test.village.golem.waking.GolemWakingActivity
                 || current instanceof com.alex.test.village.golem.GolemHelpActivity
                 || current instanceof com.alex.test.village.golem.upgrade.GolemFittingActivity
+                || current instanceof com.alex.test.village.golem.day.GolemGameActivity
                 || current instanceof SickBedActivity sick && !sick.isWalking()
                 || current instanceof com.alex.test.village.villagers.cleric.behavior.ClericActivity cleric && cleric.isNotToBeHeld()
                 || current instanceof GoHomeActivity) {
@@ -5494,6 +5635,37 @@ public final class VillagerBrain {
         return true;
     }
 
+    /** With empty pockets: a copper golem brings it lunch, so it need not go. Close to starving it goes itself. */
+    private boolean golemBringsFood(Activity.Context ctx, int carried) {
+        return carried == 0 && !needs.hungerRules().isCritical(needs) && com.alex.test.village.golem.copper.errand.GolemLunch.isComing(ctx);
+    }
+
+    /** A copper golem hands it something or takes its goods, or a snow golem has put it out: it stands still and faces it for that moment. */
+    private boolean tickGolemHold(Activity.Context ctx) {
+        NpcEntity npc = ctx.npc();
+        net.minecraft.world.entity.LivingEntity golem = com.alex.test.village.golem.copper.errand.GolemHold.of(npc);
+        if (golem == null) return false;
+        if (!mayStandForGolem(ctx)) {
+            com.alex.test.village.golem.copper.errand.GolemHold.end(npc);
+            return false;
+        }
+        model.holdStillForCare();
+        com.alex.test.entity.NpcUiInteractionHandler.faceEntity(npc, golem, true);
+        return true;
+    }
+
+    /** Between two pieces of work, by the rules for an open window: it can put everything down for a moment. Not on a ladder. */
+    public boolean mayStandForGolem(Activity.Context ctx) {
+        NpcEntity npc = ctx.npc();
+        return npc.onGround() && !npc.onClimbable() && !model.isBrainSuspended() && canPauseAndFaceForUi(npc) && !uiInteractionShouldYield(ctx);
+    }
+
+    /** A copper golem brought it lunch: it has some again, so nothing it remembers about a failed trip or an empty pocket holds any more. */
+    public void golemBroughtFood(Activity.Context ctx, int count, ItemStack food) {
+        foodReserveLowSince = Long.MIN_VALUE;
+        diary.log(String.format("%s supplies  a copper golem brought %dx %s", VillagerDiary.ts(ctx.level()), count, food.getItem().getDescriptionId()));
+    }
+
     /**
      * Whether this villager could use a cleric bringing it food: it carries
      * none, it is not already on its way to get some, and either it cannot get
@@ -5501,7 +5673,7 @@ public final class VillagerBrain {
      * is hungry.
      */
     public boolean wantsFoodBrought(NpcEntity npc) {
-        if (npc == null || current instanceof FetchFoodActivity || current instanceof EatActivity
+        if (npc == null || current instanceof FetchFoodActivity || current instanceof EatActivity || com.alex.test.village.golem.copper.errand.GolemLunch.isOnItsWay(npc)
                 || npc.isSleeping() && !(current instanceof SickBedActivity sick && sick.isWorthComing())) {
             return false;
         }
@@ -5881,7 +6053,7 @@ public final class VillagerBrain {
                 || profession == Profession.TEACHER || profession == Profession.MAGE
                 || profession == Profession.BUTCHER || profession == Profession.RANCHER
                 || profession == Profession.RELIC_HUNTER || profession == Profession.CARTOGRAPHER
-                || profession == Profession.SCULPTOR) {
+                || profession == Profession.SCULPTOR || profession == Profession.BUILDER) {
             // These jobs earn XP per event (farmer per harvest, miner per block,
             // druid per dance, cleric per care point, butcher per kill, rancher
             // per job). Work never teaches intelligence (12-04): only books and
@@ -6242,6 +6414,13 @@ public final class VillagerBrain {
         syncRelicHunterSkill(npc);
         syncCartographerSkill(npc);
         syncSculptorSkill(npc);
+        if (!npc.getBrainData().contains(TAG_BUILDER_SKILL_VERSION)) {
+            // Builders earned only the legacy 0..10 trickle, which changed
+            // nothing; they keep the level players see and drop the rest.
+            skills.clearExperience(Profession.BUILDER);
+            npc.getBrainData().putInt(TAG_BUILDER_SKILL_VERSION, 1);
+        }
+        syncBuilderSkill(npc);
         if (!npc.getBrainData().contains(TAG_TEACHER_SKILL_VERSION)) {
             // Teachers had only the legacy 0..10 trickle before their 1..100
             // track; keep the higher of that scaled up and the shown level.
@@ -6413,6 +6592,16 @@ public final class VillagerBrain {
         }
         skills.setSculptorLevelAtLeast(slot.level());
         npc.setProfessionSkillLevel(Profession.SCULPTOR, sculptorSkillLevel());
+    }
+
+    private void syncBuilderSkill(NpcEntity npc) {
+        ProfessionSkill slot = professionSlot(npc, Profession.BUILDER);
+        if (slot == null) {
+            skills.clearExperience(Profession.BUILDER);
+            return;
+        }
+        skills.setBuilderLevelAtLeast(slot.level());
+        npc.setProfessionSkillLevel(Profession.BUILDER, builderSkillLevel());
     }
 
     private void syncRelicHunterSkill(NpcEntity npc) {

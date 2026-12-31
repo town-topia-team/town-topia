@@ -12,6 +12,7 @@ import com.alex.test.village.brain.PreTaskHungerActivity;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.golem.GolemLogs;
 import com.alex.test.village.villagers.lumberjack.AxeUtils;
 import com.alex.test.village.villagers.lumberjack.LumberjackBalance;
 import com.alex.test.village.villagers.lumberjack.LumberjackBigTrees;
@@ -244,7 +245,9 @@ public final class LumberjackActivity extends WorkActivity {
 
             int dep = DepositActivity.countDepositable(ctx);
             if (choppedTree) {
-                if (dep > 0 && (carriedLogs(ctx) >= carryLimit(ctx) || sessionDone(ctx))) {
+                if (dep > 0 && (carriedLogs(ctx) >= carryLimit(ctx) || sessionDone(ctx)
+                        // With a golem along he may carry more, but not when there is no next tree to carry it to.
+                        || carriedLogs(ctx) >= LumberjackBalance.carryLogs(ctx.brain().lumberjackSkillLevel()) && !LumberjackProfession.hasAnotherTree(ctx))) {
                     return startDeposit(ctx, true);
                 }
                 return Status.DONE;
@@ -431,6 +434,12 @@ public final class LumberjackActivity extends WorkActivity {
         return phase != Phase.CHOP;
     }
 
+    @Override
+    public boolean isBringingToStorage() {
+        // To the storage for an axe as well: he may make one of the logs he carries.
+        return phase == Phase.DEPOSIT || phase == Phase.GET_AXE;
+    }
+
     // =========================================================================
     // Helpers
     // =========================================================================
@@ -445,8 +454,35 @@ public final class LumberjackActivity extends WorkActivity {
                 && DepositActivity.countDepositable(ctx) == 0;
     }
 
+    /** Twice as much while a golem is along to carry for him ({@link GolemLogs}). */
     private static int carryLimit(Context ctx) {
-        return LumberjackBalance.carryLogs(ctx.brain().lumberjackSkillLevel());
+        int free = 0;
+        for (int i = 0; i < com.alex.test.entity.inventory.InventoryManager.SIZE; i++) if (ctx.npc().getInventory().getSlot(i).isEmpty()) free++;
+        int usual = LumberjackBalance.carryLogs(ctx.brain().lumberjackSkillLevel());
+        // An iron golem beside him, or a copper golem on its way for his goods.
+        return Math.max(GolemLogs.carryLimit(ctx.model().npcId, usual, free, ctx.level().getGameTime()),
+                com.alex.test.village.golem.copper.errand.GolemCollect.carryLimit(ctx.npc(), usual));
+    }
+
+    /** The foot of the tree he is on his way to or felling; null while he does anything else. */
+    @javax.annotation.Nullable
+    public BlockPos treeAt() {
+        return claimedStructure != null && (phase == Phase.MOVE || phase == Phase.PREPARE_HUNGER || phase == Phase.CHOP) ? claimedStructure.base() : null;
+    }
+
+    /** That tree is down, and he clears it away. */
+    public boolean hasFelled() {
+        return phase == Phase.CHOP && chopActivity != null && chopActivity.isFelled();
+    }
+
+    @javax.annotation.Nullable
+    public net.minecraft.world.level.block.Block wood() {
+        return claimedStructure == null ? null : claimedStructure.sourceLog();
+    }
+
+    /** On his way to the storage with it. */
+    public boolean isBanking() {
+        return phase == Phase.DEPOSIT;
     }
 
     private static int carriedLogs(Context ctx) {

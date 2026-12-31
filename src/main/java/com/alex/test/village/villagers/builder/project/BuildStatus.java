@@ -23,7 +23,7 @@ import java.util.Locale;
  * are made where they are read ({@link #text}), in that player's language, and nobody has to read the meaning out of them.
  *
  * @param count   blocks made, stuck or left out, by kind
- * @param item    the block fetched or made; {@code from}: what he fetches now to make it
+ * @param item    the block fetched or made; {@code from}: what he fetches or smelts now to make it
  * @param given   made from blocks players gave
  * @param missing what he has none of, in the order he came to it; {@code more} kinds are not named
  * @param ask     what a player is to do so he can finish
@@ -49,13 +49,19 @@ public record BuildStatus(Kind kind, int count, @Nullable Item item, Step step, 
         NEEDS,
         /** Some blocks can't go in yet: he tries again in a while. {@link #NO_WAY}: he gets to none of them. */
         LATER, NO_WAY,
-        /** His pack is full and storage takes nothing. */
-        FULL,
+        /** His pack is full and storage takes nothing; {@link #NO_STORAGE}: because there is no storage room at all. */
+        FULL, NO_STORAGE,
         /** Part of the site is not loaded. */
         FAR,
         UNREADABLE, NO_FILE,
         /** Finished, but for {@code count} blocks. */
-        DONE
+        DONE,
+        /** Taking a building down again (round 19); {@link #DOWN_PAIR}: two Builders are at it. */
+        DOWN, DOWN_PAIR,
+        /** {@code count} blocks can't come down yet: he tries again in a while. */
+        DOWN_LATER,
+        /** Taken down, but for {@code count} blocks that stay. */
+        DOWN_DONE
     }
 
     /** How far he is with making blocks. */
@@ -101,7 +107,8 @@ public record BuildStatus(Kind kind, int count, @Nullable Item item, Step step, 
                 case WAIT_FURNACE -> Tr.s("screen.dynamicvillages.build_step.wait_furnace", "waiting for the furnace");
                 case CUTTING -> Tr.s("screen.dynamicvillages.build_step.cutting", "cutting");
                 case CRAFTING -> Tr.s("screen.dynamicvillages.build_step.crafting", "crafting");
-                case SMELTING -> Tr.s("screen.dynamicvillages.build_step.smelting", "smelting");
+                case SMELTING -> from == null ? Tr.s("screen.dynamicvillages.build_step.smelting", "smelting")
+                        : Tr.s("screen.dynamicvillages.build_step.smelting_what", "smelting %s", BuildStatus.name(from));
             };
         }
     }
@@ -152,7 +159,7 @@ public record BuildStatus(Kind kind, int count, @Nullable Item item, Step step, 
         return new BuildStatus(Kind.FETCHING, 0, item, Step.NONE, null, false, List.of(), 0, null, "");
     }
 
-    /** {@code from}: what he fetches for it now ({@link Step#FETCHING}), else null. */
+    /** {@code from}: what he fetches for it now ({@link Step#FETCHING}) or has in the furnace ({@link Step#SMELTING}), else null. */
     public static BuildStatus making(Item item, int count, boolean given, Step step, @Nullable Item from) {
         return new BuildStatus(Kind.MAKING, count, item, step, from, given, List.of(), 0, null, "");
     }
@@ -173,7 +180,7 @@ public record BuildStatus(Kind kind, int count, @Nullable Item item, Step step, 
     /** A Builder is at it. */
     public boolean atWork() {
         return switch (kind) {
-            case PLAN, BUILDING, PAIR, FETCHING, MAKING -> true;
+            case PLAN, BUILDING, PAIR, FETCHING, MAKING, DOWN, DOWN_PAIR -> true;
             default -> false;
         };
     }
@@ -181,6 +188,11 @@ public record BuildStatus(Kind kind, int count, @Nullable Item item, Step step, 
     /** The same order when nobody is at it any more: he does something else, or the world was just loaded. */
     public BuildStatus away() {
         return atWork() ? of(Kind.AWAY).with(missing, more, ask) : this;
+    }
+
+    /** He stands still and lacks blocks: the order goes no further before some come, or it is to do without them. */
+    public boolean waitsForBlocks() {
+        return !missing.isEmpty() && (kind == Kind.NEEDS || kind == Kind.LATER || kind == Kind.NO_WAY);
     }
 
     /** The order can't be built any more: its file is gone. */
@@ -233,13 +245,29 @@ public record BuildStatus(Kind kind, int count, @Nullable Item item, Step step, 
                     ? Tr.s("screen.dynamicvillages.build_status.no_way1", "No way to 1 block. Trying again soon")
                     : Tr.s("screen.dynamicvillages.build_status.no_way", "No way to %s blocks. Trying again soon", count);
             case FULL -> Tr.s("screen.dynamicvillages.build_status.full", "The Builder's pack is full and storage has no room");
+            case NO_STORAGE -> Tr.s("screen.dynamicvillages.build_status.no_storage", "The Builder's pack is full and the village has no storage room");
             case FAR -> Tr.s("screen.dynamicvillages.build_status.far", "Part of the site is not loaded. It goes on when you come closer");
             case UNREADABLE -> Tr.s("screen.dynamicvillages.build_status.unreadable", "The blueprint file can't be read. Trying again soon");
             case NO_FILE -> Tr.s("screen.dynamicvillages.build_status.no_file", "The blueprint file is missing. Cancel this order");
             case DONE -> count == 0 ? Tr.s("screen.dynamicvillages.build_status.done", "Finished")
                     : count == 1 ? Tr.s("screen.dynamicvillages.build_status.done_but1", "Done except 1 block")
                     : Tr.s("screen.dynamicvillages.build_status.done_but", "Done except %s blocks", count);
+            case DOWN -> Tr.s("screen.dynamicvillages.build_status.down", "Taking it down");
+            case DOWN_PAIR -> Tr.s("screen.dynamicvillages.build_status.down_pair", "Taking it down (2 Builders)");
+            case DOWN_LATER -> count == 1
+                    ? Tr.s("screen.dynamicvillages.build_status.down_later1", "1 block can't come down yet. Trying again soon")
+                    : Tr.s("screen.dynamicvillages.build_status.down_later", "%s blocks can't come down yet. Trying again soon", count);
+            case DOWN_DONE -> count == 0 ? Tr.s("screen.dynamicvillages.build_status.down_done", "Taken down")
+                    : count == 1 ? Tr.s("screen.dynamicvillages.build_status.down_but1", "Taken down except 1 block")
+                    : Tr.s("screen.dynamicvillages.build_status.down_but", "Taken down except %s blocks", count);
         };
+    }
+
+    /** What he lacks, for a question: "1 Bell and 12 Glass Panes". */
+    public String lacks() {
+        if (missing.size() != 2 || more > 0) return names(false);
+        return Tr.s("screen.dynamicvillages.build_status.two", "%1$s and %2$s",
+                missing.get(0).count() + " " + name(missing.get(0).item()), missing.get(1).count() + " " + name(missing.get(1).item()));
     }
 
     /** "64 Oak Planks (no crafting table in a storage room), 12 Glass Panes and 3 more". */

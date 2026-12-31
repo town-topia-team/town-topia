@@ -315,12 +315,18 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
 
     public void setSlotsShown(boolean shown) { slotsShown = shown; }
 
+    /** Server only: whether this opening of the screen already got the inside of the diary's cover. */
+    private boolean diaryCoverSent;
+
+    public boolean isDiaryCoverSent() { return diaryCoverSent; }
+    public void diaryCoverSent() { diaryCoverSent = true; }
+
     public int getStatValue(int stat) { return statsData.get(stat); }
     public int getStatMaximum(int stat) { return statsData.get(STAT_COUNT + stat); }
     public int getVillagerId() { return villagerId; }
     public Profession getProfession() { return openingProfession; }
     public Component getProfessionDisplayName() {
-        return Component.translatable(openingProfession.translationKey());
+        return Component.translatableWithFallback(openingProfession.translationKey(), openingProfession.displayName());
     }
     public List<ProfessionSkill> getProfessionSkills() { return professionSkills; }
     public String getWorkNote() { return workNote; }

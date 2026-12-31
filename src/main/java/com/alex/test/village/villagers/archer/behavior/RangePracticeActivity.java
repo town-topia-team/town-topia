@@ -58,6 +58,8 @@ public final class RangePracticeActivity extends Activity {
     @Nullable private BlockPos laneTarget;
     @Nullable private BlockPos laneStand;
     private long restUntil;
+    /** What its label says: an order is work, not practice. */
+    private String shown = name();
 
     private RangePracticeActivity(ArrowRecovery recovery, @Nullable ArcheryPractice session,
                                   @Nullable FletchArrowsActivity order) {
@@ -116,6 +118,11 @@ public final class RangePracticeActivity extends Activity {
             return Status.DONE;
         }
         long now = ctx.level().getGameTime();
+        String doing = order != null ? order.name() : name();
+        if (!doing.equals(shown)) {
+            shown = doing;
+            npc.setActivityLabel(doing);
+        }
         if (order != null) {
             Status status = order.tickOuter(ctx);
             if (status == Status.RUNNING) return Status.RUNNING;
@@ -126,6 +133,7 @@ public final class RangePracticeActivity extends Activity {
         }
         if (session != null) {
             Status status = session.tick(ctx);
+            if (session.hasShot()) ctx.brain().trainingBegan(ctx.level());
             if (status == Status.RUNNING) return Status.RUNNING;
             laneTarget = session.target();
             laneStand = session.stand();

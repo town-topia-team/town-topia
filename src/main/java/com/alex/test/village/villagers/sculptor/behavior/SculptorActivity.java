@@ -24,6 +24,11 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * The Golem Sculptor's working day. One session is one errand: it picks what matters most now, does it and ends,
@@ -68,6 +73,30 @@ public final class SculptorActivity extends WorkActivity {
     private static final int LOOKS_FOR_HURT = 100;
 
     // =========================================================================
+    // What it does now, for the workshop's window
+    // =========================================================================
+
+    /** NOTHING_YET: it chooses, or puts its load away. */
+    public enum Now { NOTHING_YET, MENDING, CARVING, PRACTISING }
+
+    public Now now() {
+        if (bench == null || step == Step.CHOOSE || sub != null) return Now.NOTHING_YET;
+        return switch (errand) {
+            case MEND -> Now.MENDING;
+            case MAKE -> Now.CARVING;
+            case PRACTICE -> Now.PRACTISING;
+        };
+    }
+
+    /** The token's frame of the workshop it works in, or null while it has none. */
+    @Nullable
+    public java.util.UUID workshop() { return bench == null ? null : bench.workshop().getItemFrameId(); }
+
+    /** The golem it mends, or null. */
+    @Nullable
+    public java.util.UUID mends() { return errand == Errand.MEND && mending != null ? mending.golem() : null; }
+
+    // =========================================================================
     // Is there work
     // =========================================================================
 
@@ -76,7 +105,7 @@ public final class SculptorActivity extends WorkActivity {
             // Switched off: what it carries still goes back to storage.
             return DepositActivity.countDepositable(ctx) > 0 || WorkTrouble.because(WorkReason.WORK_SWITCHED_OFF);
         }
-        return switch (Workshops.search(ctx, badBench(ctx)).trouble()) {
+        return switch (Workshops.search(ctx, badPlaces(ctx, TAG_BAD_BENCH)).trouble()) {
             case NONE -> true;
             case NO_WORKSHOP -> WorkTrouble.because(WorkReason.NO_WORKPLACE);
             case ALL_TAKEN -> WorkTrouble.because(WorkReason.STATION_BUSY);
@@ -114,33 +143,50 @@ public final class SculptorActivity extends WorkActivity {
     private Status choose(Context ctx) {
         ProfessionSettings settings = SculptorSettingsSchema.of(ctx.npc());
         if (!settings.getBool(SculptorSettingsSchema.WORK_ENABLED)) return bank(ctx);
-        Workshops.Search search = Workshops.search(ctx, badBench(ctx));
-        if (search.bench() == null || !ctx.mgr().getClaims().claim(search.bench().stonecutter(), ctx.model().npcId)) {
-            return Status.FAILED;
-        }
-        bench = search.bench();
+        // What cannot be done in one workshop may go well in the next: a statue that nobody can wake yet must not hold up both.
+        List<Workshops.Bench> benches = Workshops.search(ctx, badPlaces(ctx, TAG_BAD_BENCH)).benches();
+        if (benches.isEmpty() || !take(ctx, benches.getFirst())) return Status.FAILED;
         ctxLevel = ctx.brain().sculptorSkillLevel();
         WorkReason mendLacks = WorkReason.NONE;
-        if (settings.getBool(SculptorSettingsSchema.MEND_GOLEMS)) {
-            GolemMending.Plan mend = GolemMending.begin(ctx, bench.workshop(), badPlace(ctx, TAG_BAD_MEND));
-            if (mend.mending() != null) {
+        if (settings.getBool(SculptorSettingsSchema.MEND_GOLEMS)) for (Workshops.Bench one : benches) {
+            GolemMending.Plan mend = GolemMending.begin(ctx, one.workshop(), badPlaces(ctx, TAG_BAD_MEND));
+            if (mend.mending() != null && take(ctx, one)) {
                 mending = mend.mending();
                 return atOnce(ctx, Errand.MEND, "mend golem");
             }
-            mendLacks = mend.missing();
+            if (mendLacks == WorkReason.NONE) mendLacks = mend.missing();
         }
-        if (GolemFitting.tryBegin(ctx, bench.workshop(), bench.stand())) return bank(ctx);
-        if (GolemWaking.tryBegin(ctx, SculptorSettingsSchema.waker(settings), badPlace(ctx, TAG_BAD_STATUE))) return bank(ctx);
-        GolemMaking.Plan plan = GolemMaking.begin(ctx, bench.workshop(),
-                kind -> SculptorSettingsSchema.wanted(settings, kind), badPlace(ctx, TAG_BAD_STATUE));
+        if (GolemFitting.tryBegin(ctx, benches)) return bank(ctx);
+        Set<BlockPos> badStatues = badPlaces(ctx, TAG_BAD_STATUE);
+        if (GolemWaking.tryBegin(ctx, SculptorSettingsSchema.waker(settings), badStatues)) return bank(ctx);
+        WorkReason makeLacks = WorkReason.NONE;
+        // The rest of a statue stands in one of them: that one first, or it would stand there while a whole new one is made next door.
+        List<Workshops.Bench> toMakeIn = new ArrayList<>(benches);
+        if (toMakeIn.size() > 1) toMakeIn.sort(Comparator.comparingInt(one -> GolemMaking.isBegunIn(ctx.level(), one.workshop()) ? 0 : 1));
+        for (Workshops.Bench one : toMakeIn) {
+            GolemMaking.Plan plan = GolemMaking.begin(ctx, one.workshop(),
+                    kind -> SculptorSettingsSchema.wanted(settings, kind), badStatues);
+            if (makeLacks == WorkReason.NONE) makeLacks = plan.missing();
+            if (plan.making() == null) continue;
+            making = plan.making();
+            makeLacks = WorkReason.NONE;
+            if (!take(ctx, one)) return Status.FAILED;
+            break;
+        }
         WorkReason waking = GolemWaking.whyWaiting(ctx, SculptorSettingsSchema.waker(settings));
         WorkReason upgrade = GolemFitting.whyWaiting(ctx);
-        noteWhatIsMissing(ctx, mendLacks != WorkReason.NONE ? mendLacks : waking != WorkReason.NONE ? waking : upgrade != WorkReason.NONE ? upgrade : plan.missing());
-        if (plan.making() != null) {
-            making = plan.making();
-            return atOnce(ctx, Errand.MAKE, "make golem");
-        }
+        noteWhatIsMissing(ctx, mendLacks != WorkReason.NONE ? mendLacks : waking != WorkReason.NONE ? waking : upgrade != WorkReason.NONE ? upgrade : makeLacks);
+        if (making != null) return atOnce(ctx, Errand.MAKE, "make golem");
         return setOut(ctx, Errand.PRACTICE, "cut stone");
+    }
+
+    /** This bench is his from now on, and only this one. */
+    private boolean take(Context ctx, Workshops.Bench one) {
+        if (bench != null && bench.stonecutter().equals(one.stonecutter())) return true;
+        if (!ctx.mgr().getClaims().claim(one.stonecutter(), ctx.model().npcId)) return false;
+        if (bench != null) ctx.mgr().getClaims().release(bench.stonecutter(), ctx.model().npcId);
+        bench = one;
+        return true;
     }
 
     /** Straight to the storage or the golem: the stonecutter is only his by claim meanwhile. */
@@ -221,8 +267,7 @@ public final class SculptorActivity extends WorkActivity {
 
     private Status make(Context ctx) {
         // A hurt golem goes before a new one. Between two moves only, never with a block in his arms.
-        if (++timer % LOOKS_FOR_HURT == 0) hurtOneWaits = SculptorSettingsSchema.of(ctx.npc()).getBool(SculptorSettingsSchema.MEND_GOLEMS)
-                && GolemMending.begin(ctx, bench.workshop(), badPlace(ctx, TAG_BAD_MEND)).mending() != null;
+        if (++timer % LOOKS_FOR_HURT == 0) hurtOneWaits = isAHurtOneWaiting(ctx);
         if (hurtOneWaits && making.canPause()) return bank(ctx);
         Status status = making.tick(ctx);
         if (status == Status.RUNNING) return Status.RUNNING;
@@ -247,8 +292,7 @@ public final class SculptorActivity extends WorkActivity {
                     0.35f, 0.9f + ctx.level().random.nextFloat() * 0.2f);
         }
         // A golem has sat down to be mended meanwhile: the stone can wait.
-        if (timer % LOOKS_FOR_HURT == 0 && SculptorSettingsSchema.of(ctx.npc()).getBool(SculptorSettingsSchema.MEND_GOLEMS)
-                && GolemMending.begin(ctx, bench.workshop(), badPlace(ctx, TAG_BAD_MEND)).mending() != null) return bank(ctx);
+        if (timer % LOOKS_FOR_HURT == 0 && isAHurtOneWaiting(ctx)) return bank(ctx);
         if (timer < PRACTICE_TICKS) return Status.RUNNING;
         DiaryWork.count(ctx, "CARVED", 1);
         ctx.brain().onSculptorWork(ctx, SculptorSkill.POINTS_PRACTICE);
@@ -299,28 +343,47 @@ public final class SculptorActivity extends WorkActivity {
     // Helpers
     // =========================================================================
 
-    @Nullable
-    private static BlockPos badBench(Context ctx) { return badPlace(ctx, TAG_BAD_BENCH); }
+    /** In any workshop he could go to, his own first. */
+    private boolean isAHurtOneWaiting(Context ctx) {
+        if (!SculptorSettingsSchema.of(ctx.npc()).getBool(SculptorSettingsSchema.MEND_GOLEMS)) return false;
+        Set<BlockPos> bad = badPlaces(ctx, TAG_BAD_MEND);
+        if (GolemMending.begin(ctx, bench.workshop(), bad).mending() != null) return true;
+        for (Workshops.Bench one : Workshops.search(ctx, badPlaces(ctx, TAG_BAD_BENCH)).benches())
+            if (one.workshop() != bench.workshop() && GolemMending.begin(ctx, one.workshop(), bad).mending() != null) return true;
+        return false;
+    }
 
-    /** The stonecutter it found no way to, or the statue it could not work at, while that is fresh. */
-    @Nullable
-    private static BlockPos badPlace(Context ctx, String tag) {
-        var data = ctx.npc().getBrainData();
-        if (!data.contains(tag)) return null;
-        long left = data.getLong(tag + "Until") - ctx.level().getGameTime();
-        // A world clock set back must not write a place off for ever.
-        if (left <= 0 || left > RETRY_TICKS) {
-            data.remove(tag);
-            data.remove(tag + "Until");
-            return null;
-        }
-        return BlockPos.of(data.getLong(tag));
+    /**
+     * The stonecutters it found no way to, or the statues it could not work at, while that is fresh. All of them: with only the last one in mind he
+     * would go from one workshop to the other and back all day.
+     */
+    private static Set<BlockPos> badPlaces(Context ctx, String tag) {
+        // Pairs: the place, and until when.
+        long[] saved = ctx.npc().getBrainData().getLongArray(tag);
+        if (saved.length == 0) return Set.of();
+        Set<BlockPos> places = new HashSet<>();
+        for (int i = 0; i + 1 < saved.length; i += 2) if (isFresh(ctx, saved[i + 1])) places.add(BlockPos.of(saved[i]));
+        if (places.isEmpty()) ctx.npc().getBrainData().remove(tag);
+        return places;
+    }
+
+    /** A world clock set back must not write a place off for ever. */
+    private static boolean isFresh(Context ctx, long until) {
+        long left = until - ctx.level().getGameTime();
+        return left > 0 && left <= RETRY_TICKS;
     }
 
     private static void rememberBadPlace(Context ctx, String tag, BlockPos place) {
-        var data = ctx.npc().getBrainData();
-        data.putLong(tag, place.asLong());
-        data.putLong(tag + "Until", ctx.level().getGameTime() + RETRY_TICKS);
+        long[] saved = ctx.npc().getBrainData().getLongArray(tag);
+        List<Long> now = new ArrayList<>();
+        for (int i = 0; i + 1 < saved.length; i += 2) {
+            if (saved[i] == place.asLong() || !isFresh(ctx, saved[i + 1])) continue;
+            now.add(saved[i]);
+            now.add(saved[i + 1]);
+        }
+        now.add(place.asLong());
+        now.add(ctx.level().getGameTime() + RETRY_TICKS);
+        ctx.npc().getBrainData().putLongArray(tag, now);
     }
 
     private static void diary(Context ctx, String line) {

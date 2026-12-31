@@ -87,8 +87,10 @@ public final class LettersCommands {
 
     private static int letter(CommandSourceStack source, VillageManager village, ServerLevel level, Newcomer who) {
         LettersData data = LettersData.get(level.getServer());
+        boolean brings = BuildingSale.brings(village, level, who);
         boolean hangs = data.of(village).hang(who);
         data.setDirty();
+        if (hangs && brings) BuildingSale.tellNew(village, level, who);
         VillageBoards.changed(village, level);
         source.sendSuccess(() -> Component.literal(hangs ? "A letter from " + who.fullName() + " hangs on the board."
                 : "No room, or they were met or have written already."), false);
@@ -106,8 +108,10 @@ public final class LettersCommands {
             source.sendFailure(Component.literal("No free spot to come in."));
             return 0;
         }
+        boolean brings = BuildingSale.brings(village, level, who);
         letters.arrived(who, npc.getUUID(), TravelerLifecycleRules.dayIndex(level.getDayTime()));
         LettersData.get(level.getServer()).setDirty();
+        if (brings) BuildingSale.tellNew(village, level, who);
         source.sendSuccess(() -> Component.literal(who.fullName() + " is on the way from " + npc.blockPosition().toShortString() + "."), false);
         return 1;
     }
@@ -120,6 +124,10 @@ public final class LettersCommands {
                 .append(one.comesOn() < 0 ? "" : " comes on day " + one.comesOn()));
         text.append("\nOpen:");
         for (Newcomer who : Newcomer.values()) if (letters.isOpen(who)) text.append(' ').append(who).append('=').append(letters.whyOpen(who));
+        text.append("\nBuildings on sale:");
+        for (Newcomer who : Newcomer.values()) {
+            if (who.brings() != null && letters.sells(who)) text.append(' ').append(who.brings()).append(letters.broughtQuietly.contains(who) ? "=had" : "=new");
+        }
         text.append("\nHere:");
         for (Newcomer who : Newcomer.values()) {
             UUID id = letters.visitor(who);
@@ -127,7 +135,7 @@ public final class LettersCommands {
             text.append(' ').append(who).append(level.getEntity(id) instanceof NomadEntity npc && npc.visit() != null
                     ? " " + npc.visit().state() + " at " + npc.blockPosition().toShortString() : " (not loaded)");
         }
-        text.append("\nSize ").append(letters.size()).append(", met ").append(letters.metCount()).append(", pins ").append(letters.pins());
+        text.append("\nSize ").append(letters.size()).append(", met ").append(letters.metCount()).append(", wanted ").append(letters.wanted());
         source.sendSuccess(() -> Component.literal(text.toString()), false);
         return 1;
     }

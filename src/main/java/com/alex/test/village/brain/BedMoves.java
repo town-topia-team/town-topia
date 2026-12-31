@@ -526,6 +526,8 @@ public final class BedMoves {
         CLIP_TICKS.put(HOME_WARM_CLIP, HOME_WARM);
         CLIP_TICKS.put(HOME_WINDOW_CLIP, HOME_WINDOW);
         CLIP_TICKS.put(TUCK_IN_CLIP, TUCK_IN);
+        ArmorDressing.clipTicks(CLIP_TICKS);
+        BedsideGear.clipTicks(CLIP_TICKS);
         CLIP_TICKS.put(FLOOR_SITDOWN_CLIP, FLOOR_SITDOWN);
         CLIP_TICKS.put(FLOOR_SITUP_CLIP, FLOOR_SITUP);
         CLIP_TICKS.put(CAMP_SITDOWN_CLIP, CAMP_SITDOWN);

@@ -15,6 +15,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,23 @@ public final class AuctionEscrow extends SavedData {
     private static final int CHECK_EVERY = 200;
 
     private final Ledger ledger = new Ledger();
+    /**
+     * Which emeralds each held bid was paid with, by auction and player, so the same ones go back (a village's own stay
+     * that village's). The {@link #ledger} alone says how many are owed; a bid held by an older version has none here.
+     */
+    private final Map<UUID, Map<UUID, List<ItemStack>>> paidWith = new HashMap<>();
+
+    /** A bid taken out of here: how many emeralds, and which. */
+    private record Held(int emeralds, List<ItemStack> paid) {}
+
+    private void notePaid(UUID auction, UUID player, List<ItemStack> paid) {
+        if (paid.isEmpty()) return;
+        paidWith.computeIfAbsent(auction, k -> new HashMap<>()).computeIfAbsent(player, k -> new ArrayList<>()).addAll(paid);
+    }
+
+    private List<ItemStack> paidBy(UUID auction, UUID player) {
+        return paidWith.getOrDefault(auction, Map.of()).getOrDefault(player, List.of());
+    }
 
     public static AuctionEscrow get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -62,20 +80,28 @@ public final class AuctionEscrow extends SavedData {
         if (e.ledger.setEnd(auction, end)) e.setDirty();
     }
 
-    /** {@code amount} emeralds just taken from {@code player} as their bid; false when the auction is not open. */
-    public static boolean hold(MinecraftServer server, UUID auction, UUID player, int amount) {
+    /**
+     * {@code amount} emeralds just taken from {@code player} as their bid, {@code paid} the very ones (empty when that is
+     * not known); false when the auction is not open.
+     */
+    public static boolean hold(MinecraftServer server, UUID auction, UUID player, int amount, List<ItemStack> paid) {
         AuctionEscrow e = get(server);
         boolean held = e.ledger.hold(auction, player, amount);
-        if (held) e.setDirty();
+        if (held) {
+            e.notePaid(auction, player, paid);
+            e.setDirty();
+        }
         return held;
     }
 
-    /** Takes {@code player}'s held bid out (the lot was sold to them: it is the merchant's now); the emeralds. */
-    public static int take(MinecraftServer server, UUID auction, UUID player) {
+    /** Takes {@code player}'s held bid out: paid back, or the merchant's when the lot was sold to them. */
+    private static Held take(MinecraftServer server, UUID auction, UUID player) {
         AuctionEscrow e = get(server);
         int n = e.ledger.take(auction, player);
+        List<ItemStack> paid = e.paidBy(auction, player);
+        if (e.paidWith.containsKey(auction)) e.paidWith.get(auction).remove(player);
         if (n > 0) e.setDirty();
-        return n;
+        return new Held(n, paid);
     }
 
     /**
@@ -84,16 +110,16 @@ public final class AuctionEscrow extends SavedData {
      * merchant already sold it, or the bid was paid back).
      */
     public static boolean takeWinning(MinecraftServer server, UUID auction, UUID player, int bid) {
-        int n = take(server, auction, player);
-        if (get(server).ledger.collected(n, bid)) return true;
-        if (n > 0) MerchantParcels.giveEmeralds(server, player, n);
+        Held held = take(server, auction, player);
+        if (get(server).ledger.collected(held.emeralds(), bid)) return true;
+        MerchantParcels.giveBack(server, player, held.emeralds(), held.paid());
         return false;
     }
 
     /** Pays {@code player}'s held bid back (now, or as a parcel when away). */
     public static void refund(MinecraftServer server, UUID auction, UUID player) {
-        int n = take(server, auction, player);
-        if (n > 0) MerchantParcels.giveEmeralds(server, player, n);
+        Held held = take(server, auction, player);
+        MerchantParcels.giveBack(server, player, held.emeralds(), held.paid());
     }
 
     /** The auction is over: every bid still held goes back, and it is no longer held here. */
@@ -101,9 +127,15 @@ public final class AuctionEscrow extends SavedData {
         if (auction == null) return;
         AuctionEscrow e = get(server);
         Map<UUID, Integer> left = e.ledger.settle(auction);
+        Map<UUID, List<ItemStack>> paid = e.paidWith.remove(auction);
         if (left == null) return;
         e.setDirty();
-        for (var b : left.entrySet()) MerchantParcels.giveEmeralds(server, b.getKey(), b.getValue());
+        for (var b : left.entrySet()) MerchantParcels.giveBack(server, b.getKey(), b.getValue(), of(paid, b.getKey()));
+    }
+
+    /** What {@code player} paid with, of a settled auction's {@code paid} (null: not known for anybody). */
+    private static List<ItemStack> of(Map<UUID, List<ItemStack>> paid, UUID player) {
+        return paid == null ? List.of() : paid.getOrDefault(player, List.of());
     }
 
     /** Settles the auctions their merchant never came back to settle. */
@@ -118,6 +150,7 @@ public final class AuctionEscrow extends SavedData {
             String lotId = e.ledger.lot(id);
             ItemStack lot = lotItem(server, lotId);
             Map<UUID, Integer> left = e.ledger.settle(id);
+            Map<UUID, List<ItemStack>> paid = e.paidWith.remove(id);
             e.setDirty();
             if (left == null) continue;
             UUID winner = lot.isEmpty() ? null : e.ledger.winner(left);
@@ -135,7 +168,7 @@ public final class AuctionEscrow extends SavedData {
             int total = 0;
             for (var b : left.entrySet()) {
                 total += b.getValue();
-                MerchantParcels.giveEmeralds(server, b.getKey(), b.getValue());
+                MerchantParcels.giveBack(server, b.getKey(), b.getValue(), of(paid, b.getKey()));
                 ServerPlayer p = server.getPlayerList().getPlayer(b.getKey());
                 if (p != null) p.sendSystemMessage(Tr.c("chat.dynamicvillages.merchant.auction.unsettled",
                         "A merchant's auction was never settled: your bid of %s emeralds is back.", b.getValue())
@@ -167,6 +200,9 @@ public final class AuctionEscrow extends SavedData {
                 CompoundTag bid = new CompoundTag();
                 bid.putUUID("Player", b.getKey());
                 bid.putInt("Emeralds", b.getValue());
+                ListTag paid = new ListTag();
+                for (ItemStack s : paidBy(a.getKey(), b.getKey())) paid.add(s.save(registries));
+                if (!paid.isEmpty()) bid.put("PaidWith", paid);
                 bids.add(bid);
             }
             one.put("Held", bids);
@@ -186,7 +222,10 @@ public final class AuctionEscrow extends SavedData {
                     one.contains("Lot", Tag.TAG_STRING) ? one.getString("Lot") : null);
             for (Tag b : one.getList("Held", Tag.TAG_COMPOUND)) {
                 CompoundTag bid = (CompoundTag) b;
-                if (bid.hasUUID("Player")) e.ledger.hold(id, bid.getUUID("Player"), bid.getInt("Emeralds"));
+                if (!bid.hasUUID("Player") || !e.ledger.hold(id, bid.getUUID("Player"), bid.getInt("Emeralds"))) continue;
+                List<ItemStack> paid = new ArrayList<>();
+                for (Tag s : bid.getList("PaidWith", Tag.TAG_COMPOUND)) ItemStack.parse(registries, s).ifPresent(paid::add);
+                e.notePaid(id, bid.getUUID("Player"), paid);
             }
         }
         return e;

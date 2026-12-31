@@ -3,8 +3,8 @@ package com.alex.test.village.building;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.StallRoomMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.villagers.builder.project.BuildingNames;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -37,7 +37,7 @@ public final class StallRoomAccess {
         StallRoomMenu.Snapshot snapshot = StallRoomMenu.look(village, stall);
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new StallRoomMenu(id, inventory, village, stall, snapshot, mayor),
-                Component.literal(stall.getDisplayName())),
+                BuildingNames.of(stall)),
                 buffer -> StallRoomMenu.writeOpeningData(buffer, stall, snapshot, mayor));
     }
 }

@@ -97,6 +97,11 @@ public final class ProfessionAnimationPreview {
                     VillagerAnimationState.RELIC_BRUSH_MID, VillagerAnimationState.RELIC_BRUSH_HIGH)
             .map(s -> new Clip(s, BrushShow.clip(s, 0), BrushShow.TICKS / 20.0)).toList();
 
+    /** The Delver at his workshop and with his finds (tools/delver), each named as its state in lower case. */
+    private static final List<Clip> DELVER_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
+            .filter(VillagerAnimationState::isRelicProps)
+            .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0)).toList();
+
     /** Every kind of job a farmer does, each put together anew as at work (FarmShow). */
     private static final List<Clip> FARM_JOBS = java.util.stream.Stream.of(VillagerAnimationState.TILL, VillagerAnimationState.HARVEST_CHOP,
             VillagerAnimationState.PLANT, VillagerAnimationState.FARM_MEAL, VillagerAnimationState.HARVEST, VillagerAnimationState.FARM_GATHER,
@@ -346,7 +351,7 @@ public final class ProfessionAnimationPreview {
             case GUARD, CAPTAIN -> GUARD_SHOW;
             case CLERIC -> CLERIC_CLIPS;
             case MAGE -> List.of(MAGE_BOLT, MAGE_NOVA, MAGE_CHAIN, MAGE_WARD, MAGE_STARFALL);
-            case RELIC_HUNTER -> List.of(BRUSH_CLIPS.get(0), BRUSH_CLIPS.get(1), BRUSH_CLIPS.get(2), MINER_SWING, CRAFT_TABLE);
+            case RELIC_HUNTER -> java.util.stream.Stream.of(BRUSH_CLIPS, List.of(MINER_SWING), DELVER_CLIPS, List.of(CRAFT_TABLE)).flatMap(List::stream).toList();
             case SCULPTOR -> SCULPTOR_CLIPS;
             case DRUID -> DRUID_SHOW;
             case BARD -> List.of(VIOLIN_PLAY, VIOLIN, VIOLIN_DANCE, FLUTE_PLAY, FLUTE, FLUTE_DANCE, BASS_PLAY, BASS_JAM,

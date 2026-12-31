@@ -61,6 +61,8 @@ final class SnowGolemFightGoal extends Goal {
     public void start() {
         unseen = 0;
         way = -1;
+        // A throw still going on is not one of its own: it puts out a friend in the middle of a fight.
+        thrown = true;
         // Not all of them at once.
         ballAt = golem.tickCount + 6 + golem.getRandom().nextInt(14);
         iceAt = Math.max(iceAt, golem.tickCount + 30);
@@ -227,13 +229,17 @@ final class SnowGolemFightGoal extends Goal {
 
     /** Aims so that it comes down on somebody who keeps walking. */
     static void shoot(SnowGolem golem, Snowball ball, LivingEntity target, float speed) {
-        Vec3 from = ball.position(), to = target.position().add(0, target.getBbHeight() * 0.55, 0);
+        shoot(golem, ball, target.position().add(0, target.getBbHeight() * 0.55, 0), target.position().subtract(target.xo, target.yo, target.zo), speed, 1.5F);
+    }
+
+    /** @param walks how far what it aims at goes in a tick */
+    static void shoot(SnowGolem golem, Snowball ball, Vec3 to, Vec3 walks, float speed, float astray) {
+        Vec3 from = ball.position();
         double ticks = Math.min(20, from.distanceTo(to) / speed);
-        Vec3 walks = target.position().subtract(target.xo, target.yo, target.zo);
         to = to.add(walks.x * ticks, 0, walks.z * ticks);
         // What gravity takes off on the way.
         double drops = 0.5 * ball.getGravity() * ticks * ticks;
-        ball.shoot(to.x - from.x, to.y - from.y + drops, to.z - from.z, speed, 1.5F);
+        ball.shoot(to.x - from.x, to.y - from.y + drops, to.z - from.z, speed, astray);
         golem.level().addFreshEntity(ball);
     }
 

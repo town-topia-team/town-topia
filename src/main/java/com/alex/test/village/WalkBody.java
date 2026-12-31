@@ -71,7 +71,7 @@ public final class WalkBody {
     /** True when the doors this body opens on its route are shut behind it. Fence gates always are. */
     public static boolean shutsDoorsBehind(PathfinderMob mob) {
         // The thief leaves no open door behind him that gives him away.
-        return mob instanceof NpcEntity || isSmallGolem(mob) || WalkFeel.ownWalkThief && mob instanceof com.alex.test.village.raid.RaidThief;
+        return mob instanceof NpcEntity || isSmallGolem(mob) || mob instanceof com.alex.test.village.raid.RaidThief;
     }
 
     /** A copper or snow golem: the golems that walk by this walker. */

@@ -3,6 +3,7 @@ package com.alex.test.village.stats;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.bard.BardBalance;
 import com.alex.test.village.villagers.blacksmith.BlacksmithBalance;
+import com.alex.test.village.villagers.builder.BuilderBalance;
 import com.alex.test.village.villagers.butcher.ButcherBalance;
 import com.alex.test.village.villagers.cleric.ClericBalance;
 import com.alex.test.village.villagers.teacher.TeacherBalance;
@@ -212,6 +213,12 @@ public final class VillagerSkills {
                     && xp >= SculptorSkill.experienceForLevel(level + 1)) level++;
             return level;
         }
+        if (profession == Profession.BUILDER) {
+            int level = 1;
+            while (level < BuilderBalance.MAX_LEVEL
+                    && xp >= BuilderBalance.experienceForLevel(level + 1)) level++;
+            return level;
+        }
         if (xp <= 0f) return 0;
         int level = (int) Math.sqrt(xp / XP_PER_FIRST_LEVEL);
         return Math.min(MAX_LEVEL, level);
@@ -261,6 +268,8 @@ public final class VillagerSkills {
         if (profession == Profession.CARTOGRAPHER) return 1f;
         // Golem Sculptor skill sets its own making time (see SculptorBalance).
         if (profession == Profession.SCULPTOR) return 1f;
+        // Builder skill sets its own time for a block (see BuilderBalance).
+        if (profession == Profession.BUILDER) return 1f;
         return 1f + MAX_SPEED_BONUS * level(profession) / (float) MAX_LEVEL;
     }
 
@@ -288,7 +297,7 @@ public final class VillagerSkills {
                 || profession == Profession.TEACHER || profession == Profession.MAGE
                 || profession == Profession.BUTCHER || profession == Profession.RANCHER
                 || profession == Profession.RELIC_HUNTER || profession == Profession.CARTOGRAPHER
-                || profession == Profession.SCULPTOR;
+                || profession == Profession.SCULPTOR || profession == Profession.BUILDER;
     }
 
     // =========================================================================
@@ -326,7 +335,8 @@ public final class VillagerSkills {
                 ? RancherBalance.MAX_LEVEL : profession == Profession.RELIC_HUNTER
                 ? RelicHunterBalance.MAX_LEVEL : profession == Profession.CARTOGRAPHER
                 ? CartographerBalance.MAX_LEVEL : profession == Profession.SCULPTOR
-                ? SculptorSkill.MAX_LEVEL : MAX_LEVEL)) return false;
+                ? SculptorSkill.MAX_LEVEL : profession == Profession.BUILDER
+                ? BuilderBalance.MAX_LEVEL : MAX_LEVEL)) return false;
         experience.merge(profession,
                 amount * learningSpeed(profession, before) * mealFactor, Float::sum);
         return level(profession) > before;
@@ -449,6 +459,12 @@ public final class VillagerSkills {
     public void setSculptorLevelAtLeast(int level) {
         experience.merge(Profession.SCULPTOR,
                 SculptorSkill.experienceForLevel(level), Math::max);
+    }
+
+    /** Preserves a builder's visible skill when moving onto the 1..100 track. */
+    public void setBuilderLevelAtLeast(int level) {
+        experience.merge(Profession.BUILDER,
+                BuilderBalance.experienceForLevel(level), Math::max);
     }
 
     /** Keeps a mage's rolled or recruited level as the floor of its track. */

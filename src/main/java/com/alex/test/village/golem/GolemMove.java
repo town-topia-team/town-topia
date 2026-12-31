@@ -13,6 +13,25 @@ public enum GolemMove {
     HEAD_NOD("head_nod"),
     WAKE_DRUID("wake_druid"),
     WAKE_MAGE("wake_mage"),
+    /** The old one from the ground, the first time in ages: slow, moss falls off it, and it looks at its hands. */
+    WAKE_ANCIENT("wake_ancient"),
+    /** The old one at the Dig Site, on one knee: listens with a hand on the ground, strokes it, knocks on it ({@link AncientVisit}). */
+    EARTH_LISTEN("earth_listen"),
+    EARTH_STROKE("earth_stroke"),
+    EARTH_KNOCK("earth_knock"),
+    /** Lifts a trunk onto its shoulder, holds it there however it walks, and puts it down again ({@link GolemLogGoal}). */
+    LOG_CARRY("log_carry"),
+    /** Golem day: takes up the rope and pulls, round after round; then thumps its chest, or goes down on its knees ({@code day.TugOfWar}). */
+    TUG("tug"),
+    /** Takes somebody up from the ground, holds him however it walks, lays him down ({@link GolemRescueGoal}); a = from behind his back, b = from before him. */
+    RESCUE_LIFT_A("rescue_lift_a"),
+    RESCUE_LIFT_B("rescue_lift_b"),
+    RESCUE_CARRY_A("rescue_carry_a"),
+    RESCUE_CARRY_B("rescue_carry_b"),
+    RESCUE_LAY_A("rescue_lay_a"),
+    RESCUE_LAY_B("rescue_lay_b"),
+    TUG_WIN("tug_win"),
+    TUG_LOSE("tug_lose"),
     DOOR_DOUBLE("door_double"),
     DOOR_SINGLE("door_single"),
     DOOR_BUMP("door_bump"),
@@ -58,6 +77,16 @@ public enum GolemMove {
             case HEAD_NOD -> 24;
             case WAKE_DRUID -> 88;
             case WAKE_MAGE -> 84;
+            case WAKE_ANCIENT -> 160;
+            case EARTH_LISTEN, EARTH_STROKE -> 140;
+            case EARTH_KNOCK -> 136;
+            case LOG_CARRY -> 52;
+            case TUG -> 40;
+            case RESCUE_LIFT_A, RESCUE_LIFT_B -> 32;
+            case RESCUE_CARRY_A, RESCUE_CARRY_B -> 4;
+            case RESCUE_LAY_A, RESCUE_LAY_B -> 50;
+            case TUG_WIN -> 88;
+            case TUG_LOSE -> 100;
             case SLAM -> 38;
             case SWEEP -> 32;
             case CHARGE -> 12;
@@ -80,12 +109,14 @@ public enum GolemMove {
     public int back() {
         return switch (this) {
             case FLOWER_OFFER -> 14;
-            case FLOWER_KNEEL, FLOWER_PICK, KNEEL_MEND -> 24;
+            case FLOWER_KNEEL, FLOWER_PICK, KNEEL_MEND, TUG -> 24;
             case SIT -> 40;
             case CHARGE -> 14;
             case FITTED -> 16;
             case COVER -> 12;
             case DANCE -> 22;
+            case LOG_CARRY -> 48;
+            case RESCUE_CARRY_A, RESCUE_CARRY_B -> 4;
             default -> 0;
         };
     }

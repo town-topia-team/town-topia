@@ -91,15 +91,13 @@ public final class CraftCheckCommands {
                     .withStyle(ChatFormatting.GRAY));
         }
 
-        Map<String, Integer> ledger = RecipeBook.villageLedger(level, village, builder, false);
+        // As for one more order: after those that aren't paused.
+        Map<String, Integer> ledger = RecipeBook.villageLedger(level, village, builder, false, Map.of());
         MaterialPlanner.Plan plan = MaterialPlanner.plan(book, ledger, stations, id, count, packSlots);
         tell(source, "From the village's goods", plan);
-        if (plan.steps().stream().anyMatch(step -> step.recipe().kind() == MaterialPlanner.Kind.SMELT)) {
-            say(source, Component.literal("  The Builder doesn't smelt yet (round 6): it only makes what needs no furnace.")
-                    .withStyle(ChatFormatting.YELLOW));
-        }
+
         if (!plan.any()) {
-            MaterialPlanner.Plan rich = MaterialPlanner.plan(book, RecipeBook.villageLedger(level, village, builder, true),
+            MaterialPlanner.Plan rich = MaterialPlanner.plan(book, RecipeBook.villageLedger(level, village, builder, true, Map.of()),
                     stations, id, count, packSlots);
             if (rich.any()) {
                 say(source, Component.literal(String.format(Locale.ROOT,
@@ -113,7 +111,7 @@ public final class CraftCheckCommands {
             say(source, Component.literal("From given blocks: players gave nothing spare to make it from.")
                     .withStyle(ChatFormatting.GRAY));
         } else {
-            tell(source, "From given blocks", MaterialPlanner.plan(book, given, stations, id, count, packSlots));
+            tell(source, "From given blocks", MaterialPlanner.plan(book, given, stations.noFire(), id, count, packSlots));
         }
         DynamicVillages.LOGGER.debug("[BuilderCraft] craftcheck {} x{}: village makes {} ({}), {} steps, takes {}, fuel {}",
                 id, count, plan.makes(), plan.why(), plan.steps().size(), plan.takes(), plan.fuel());

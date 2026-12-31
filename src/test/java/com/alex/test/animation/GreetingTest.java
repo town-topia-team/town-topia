@@ -41,16 +41,6 @@ class GreetingTest {
     }
 
     @Test
-    void onlyALookHoldsNothingUp() {
-        Greeting look = Greeting.look(30);
-        for (int tick = 0; tick < 30; tick++) {
-            assertFalse(look.holds() || look.beforeMove() || look.begins());
-            assertEquals(0, look.tick(80, false));
-        }
-        assertEquals(Greeting.Phase.OVER, look.phase());
-    }
-
-    @Test
     void theMoveLastsAsLongAsItsOwnPaceSays() {
         Greeting greeting = Greeting.passing(47, 14, false);
         while (!greeting.begins()) greeting.tick(0, false);

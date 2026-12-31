@@ -30,7 +30,7 @@ import static com.alex.test.ui.screen.StorageUi.VIEW;
 import static com.alex.test.ui.screen.StorageUi.inside;
 
 /**
- * The guide's pages (Start, Wiki, Visitors, Mines) without a window round them: the TownTopia Guide
+ * The guide's pages (Start, Builder, Wiki, Visitors, Mines) without a window round them: the TownTopia Guide
  * ({@link GuideBookScreen}) and the Mayor's Book (its Guide tab in ui/screen/mayor) both draw these, so the words live
  * once. The words are the {@code guide.dynamicvillages.*} lang lines.
  *
@@ -41,7 +41,7 @@ import static com.alex.test.ui.screen.StorageUi.inside;
 public final class GuidePages {
 
     /** The pages, in the order of their buttons. */
-    public enum Section { START, WIKI, VISITORS, MINES }
+    public enum Section { START, BUILDER, WIKI, VISITORS, MINES }
 
     /** Space between the room's edge and the cards. */
     private static final int PAD = 8;
@@ -95,23 +95,29 @@ public final class GuidePages {
                         new LinkButton(new ItemStack(Items.BOOK),
                                 Tr.s("guide.dynamicvillages.more", "More help on the wiki"), TownTopiaWiki.HOME)),
                 // Letters 12-27: thirteen jobs wait, and the three ways to open one.
-                new Heading(Tr.s("guide.dynamicvillages.letters.title", "New jobs for your village")),
+                new Heading(Tr.s("guide.dynamicvillages.letters.title", "New jobs and buildings")),
                 new Card("1", ACCENT, new ItemStack(ModItems.VILLAGE_BOARD.get()),
                         Tr.s("guide.dynamicvillages.letters.board", "Put up the Village Board. People who know a job hang letters "
-                                + "on it and say what they would like to find in your village."),
+                                + "on it and say what they would like to find in your village. The Mayor then sells the building they ask for."),
                         TEXT, Tr.s("guide.dynamicvillages.letters.get", "It lies in the gift chest of a new village, or ask the Mayor."), false),
                 new Card("2", ACCENT, new ItemStack(Items.PAPER),
                         Tr.s("guide.dynamicvillages.letters.invite", "Invite up to three of them, in any order. When everything they asked "
                                 + "for is there, they walk in the next morning, show their work and open their job."),
                         TEXT, null, false),
                 new Card("3", ACCENT, new ItemStack(Items.EMERALD),
-                        Tr.s("guide.dynamicvillages.letters.pay", "No time for that? Pay the Mayor once in the shop and the job is open "
-                                + "right away."),
+                        Tr.s("guide.dynamicvillages.letters.pay", "No time for that? Pay once on the Village Board. The job is open "
+                                + "right away and its building is for sale."),
+                        TEXT, null, false),
+                // Diary polish 12-28: nothing else tells that the villagers' window has a book in it.
+                new Heading(Tr.s("guide.dynamicvillages.diary.title", "What your villagers write")),
+                new Card(null, 0, new ItemStack(Items.WRITABLE_BOOK),
+                        Tr.s("guide.dynamicvillages.diary.about", "Every villager keeps a diary. Right click one and open the tab with "
+                                + "the book to read about its days, and what it needs from you."),
                         TEXT, null, false),
                 // Storage plan 12-21 round 11: what to do once the storage rooms fill up.
                 new Heading(Tr.s("guide.dynamicvillages.storage.title", "When storage fills up")),
                 new Card(null, 0, new ItemStack(ModItems.DISCARD_BIN.get()),
-                        Tr.s("guide.dynamicvillages.storage.bin", "Set a limit for an item on the storage Overview. "
+                        Tr.s("guide.dynamicvillages.storage.bin", "Set a limit for an item on the Items tab of a storage room. "
                                 + "Then place a Discard Bin in a storage room: at dawn the extras go in, and the next "
                                 + "dawn they are thrown away."),
                         TEXT, Tr.s("guide.dynamicvillages.storage.recipe", "Recipe: a barrel and a lava bucket."), false),
@@ -120,53 +126,64 @@ public final class GuidePages {
                 new Card("1", ACCENT, new ItemStack(ModItems.CLERIC_TOKEN.get()),
                         Tr.s("guide.dynamicvillages.hurt.cleric", "Hire a Cleric. In a fight it throws healing bottles and "
                                 + "bandages your guards. It can even save someone who falls, if it reaches them in time."),
-                        TEXT, null, false),
+                        TEXT, Tr.s("guide.dynamicvillages.hurt.you", "You can do it too: right click them with a golden apple or a healing "
+                                + "potion made in your village."), false),
                 new Card("2", ACCENT, new ItemStack(ModItems.INFIRMARY.get()),
                         Tr.s("guide.dynamicvillages.hurt.infirmary", "Build an Infirmary: a room with a brewing stand, beds and "
-                                + "a chest. Hurt villagers rest there, and you can order potions for yourself."),
+                                + "a chest. Hurt villagers rest there, and you can order potions for yourself. If the Mayor sells no token yet, invite Brother Aldous on the Village Board."),
                         TEXT, null, false),
                 new Card("3", ACCENT, new ItemStack(Items.NETHER_WART),
                         Tr.s("guide.dynamicvillages.hurt.wart", "Better potions need nether wart. Put down soul sand in the "
                                 + "village and plant one wart on it. A Farmer fills the rest."),
                         TEXT, Tr.s("guide.dynamicvillages.hurt.peddler", "The Night Peddler sometimes sells both."), false),
-                // Golems 12-25: the workshop is the only building with no walls to show what belongs in it.
+                // Golems 12-30: four short cards. Who helps, the upgrades and the storage rules are told in their own windows.
                 new Heading(Tr.s("guide.dynamicvillages.golems.title", "Golems of your own")),
                 new Card("1", ACCENT, new ItemStack(ModItems.GOLEM_WORKSHOP.get()),
-                        Tr.s("guide.dynamicvillages.golems.workshop", "Hang a Golem Workshop token on a wall or post. "
-                                + "The 7 by 7 blocks in front of it are the yard. Put a stonecutter in it and keep "
-                                + "a 3 by 3 floor free, with 4 blocks of air above."),
-                        TEXT, null, false),
+                        Tr.s("guide.dynamicvillages.golems.workshop", "Hang a Golem Workshop token on a wall or post. The 7 by 7 blocks "
+                                + "in front of it are the yard. Put a stonecutter in it and keep a 3 by 3 floor free, with 4 blocks of air above."),
+                        TEXT, Tr.s("guide.dynamicvillages.golems.invite", "The Mayor sells none yet? Invite Magda on the Village Board."), false),
                 new Card("2", ACCENT, new ItemStack(ModItems.SCULPTOR_TOKEN.get()),
-                        Tr.s("guide.dynamicvillages.golems.sculptor", "Hire a Golem Sculptor. The village's own iron and "
-                                + "pumpkins become iron golems, and hurt ones get mended. In a village golems are only built in the workshop, by the Sculptor or by you."),
+                        Tr.s("guide.dynamicvillages.golems.sculptor", "Hire a Golem Sculptor. It makes golems from the village's own goods "
+                                + "and mends hurt ones. A Druid or a Mage wakes them."),
+                        TEXT, Tr.s("guide.dynamicvillages.golems.yourself", "You can build one too, but only in the workshop."), false),
+                new Card("3", ACCENT, new ItemStack(Items.IRON_BLOCK),
+                        Tr.s("guide.dynamicvillages.golems.kinds", "Iron golems fight and carry the wounded to safety. Snow golems slow monsters and put out fires, but need a Mage. "
+                                + "Copper golems carry goods and bring tools and lunch."),
+                        TEXT, Tr.s("guide.dynamicvillages.golems.green", "Copper goes green and at last stands still. The Sculptor scrapes it "
+                                + "clean, or you do with an axe."), false),
+                new Card("4", ACCENT, new ItemStack(Items.ANVIL),
+                        Tr.s("guide.dynamicvillages.golems.window", "Right click the workshop's token to pick who helps with the next golem, "
+                                + "order upgrades and call a hurt golem to be mended."),
                         TEXT, null, false),
-                new Card("3", ACCENT, new ItemStack(Items.ANVIL),
-                        Tr.s("guide.dynamicvillages.golems.helper", "Click the workshop's token to pick who lends a hand with "
-                                + "the next golem. A Blacksmith gives it armor plates, an Enchanter hits that push further, "
-                                + "a Cleric a healing touch and a Bard music and dance."),
+                new LinkButton(new ItemStack(Items.BOOK),
+                        Tr.s("guide.dynamicvillages.golems.wiki", "All about golems on the wiki"), TownTopiaWiki.HOME + "golems/")));
+        // Builder polish 12-28 (round 12): from the token to a placed order.
+        pages.put(Section.BUILDER, List.of(
+                new Heading(Tr.s("guide.dynamicvillages.builder.title", "Let the Builder build for you")),
+                new Card("1", ACCENT, new ItemStack(ModItems.BUILDER_TOKEN.get()),
+                        Tr.s("guide.dynamicvillages.builder.token", "Buy a Builder Token from the Mayor, hold it and right click "
+                                + "a villager."),
                         TEXT, null, false),
-                new Card("4", ACCENT, new ItemStack(Items.SNOW_BLOCK),
-                        Tr.s("guide.dynamicvillages.golems.snow", "With a Mage in the village the Sculptor makes snow golems "
-                                + "too. The Mage conjures the snow. Their snowballs slow monsters, and now and then "
-                                + "they freeze one in a block of ice. An iron golem's slam breaks that ice and hits twice as hard."),
+                new Card("2", ACCENT, new ItemStack(Items.BOOKSHELF),
+                        Tr.s("guide.dynamicvillages.builder.pick", "Right click the Builder and open the Builder's desk. The "
+                                + "Themes tab has buildings ready to use. Blocks shows what one needs and what is missing, "
+                                + "and lets you use another wood or color."),
+                        TEXT, Tr.s("guide.dynamicvillages.builder.own", "The Build tab has your own files, and copies buildings you like."), false),
+                new Card("3", ACCENT, new ItemStack(Items.FILLED_MAP),
+                        Tr.s("guide.dynamicvillages.builder.place", "Press Show on map, click a free spot in your village and press "
+                                + "Build. Or press Preview in world and see it where it will stand."),
                         TEXT, null, false),
-                new Card("5", ACCENT, new ItemStack(Items.COPPER_BLOCK),
-                        Tr.s("guide.dynamicvillages.golems.copper", "From 9 copper ingots and a pumpkin the Sculptor makes a "
-                                + "small copper golem. It never fights and hides in the storage when there is danger. With "
-                                + "the weeks it goes green, slows down and at last stands still as a statue. The Sculptor "
-                                + "scrapes it clean. You can do it too with an axe, or keep a color you like with honeycomb."),
-                        TEXT, null, false),
-                new Card("6", ACCENT, new ItemStack(Items.CHEST),
-                        Tr.s("guide.dynamicvillages.golems.copper_work", "By day a copper golem lends a hand. It brings a villager a "
-                                + "new tool from storage when the old one is nearly worn out, and carries goods from storage rooms "
-                                + "that are over half full to the main one. Pick the main room on the Overview tab of a storage room. "
-                                + "One woken by a Druid also brings Farmers seeds and bone meal, one woken by a Mage carries faster."),
-                        TEXT, null, false),
-                new Card("7", ACCENT, new ItemStack(Items.IRON_BARS),
-                        Tr.s("guide.dynamicvillages.golems.copper_rules", "Copper golems follow your storage settings. They carry no goods "
-                                + "out of a locked chest or one set to Nothing, and leave items you picked where they are. A chest set "
-                                + "up for something gets it from other rooms too. Food, tools and your own things always stay. They "
-                                + "stop when the main room is nearly full."),
+                new Card("4", ACCENT, new ItemStack(Items.OAK_PLANKS),
+                        Tr.s("guide.dynamicvillages.builder.blocks", "The Builder takes blocks from the village storage and makes many "
+                                + "of the others: more of them with a stonecutter and a furnace in the storage room. Bring "
+                                + "what is missing: right click the Builder with it in your hand, or give it at the desk. "
+                                + "Logs do for everything made of wood."),
+                        TEXT, Tr.s("guide.dynamicvillages.builder.projects", "The Projects tab says what an order waits for. Take "
+                                + "the list gives you a book of the missing blocks. With Build without these the Builder leaves "
+                                + "them out."), false),
+                new Card("5", ACCENT, new ItemStack(Items.ITEM_FRAME),
+                        Tr.s("guide.dynamicvillages.builder.token_slot", "A building counts once its token hangs in an item frame. Put "
+                                + "the token in the order's slot on the Projects tab, and the Builder hangs it when done."),
                         TEXT, null, false)));
         pages.put(Section.WIKI, List.of(
                 new Heading(Tr.s("guide.dynamicvillages.wiki.title", "The TownTopia Wiki")),
@@ -206,6 +223,7 @@ public final class GuidePages {
     public static ItemStack icon(Section target) {
         return new ItemStack(switch (target) {
             case START -> ModItems.TOWN_HALL.get();
+            case BUILDER -> Items.BRICKS;
             case WIKI -> Items.COMPASS;
             case VISITORS -> Items.CAMPFIRE;
             case MINES -> Items.IRON_PICKAXE;
@@ -215,6 +233,7 @@ public final class GuidePages {
     public static String label(Section target) {
         return switch (target) {
             case START -> Tr.s("guide.dynamicvillages.tab.start", "Start");
+            case BUILDER -> Tr.s("guide.dynamicvillages.tab.builder", "Builder");
             case WIKI -> Tr.s("guide.dynamicvillages.tab.wiki", "Wiki");
             case VISITORS -> Tr.s("guide.dynamicvillages.tab.visitors", "Visitors");
             case MINES -> Tr.s("guide.dynamicvillages.tab.mines", "Mines");

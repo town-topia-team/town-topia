@@ -10,7 +10,6 @@ import com.alex.test.village.WalkFeel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.golem.GolemKind;
 import com.alex.test.village.golem.copper.CopperGolemEntity;
-import com.alex.test.village.golem.copper.errand.CopperMapWalk;
 import com.alex.test.village.walk.OwnNavigation;
 import com.alex.test.village.walk.WalkMind.Habits;
 import com.alex.test.village.walk.WalkMind.State;
@@ -49,8 +48,6 @@ public final class GolemNavigation extends OwnNavigation {
 
     private final GolemKind kind;
     private final WideWalk wide;
-    /** The small golems' walk of 12-28, while {@link WalkFeel#ownWalkGolem} is off. */
-    private final CopperMapWalk before;
 
     /** The exact spot, for a big golem. */
     @Nullable private Vec3 aim;
@@ -69,7 +66,6 @@ public final class GolemNavigation extends OwnNavigation {
     public GolemNavigation(PathfinderMob golem, Level level, Supplier<VillageManager> village) {
         super(golem, level, village, own -> rules(village, ((GolemNavigation) own)::opensDoors));
         kind = golem instanceof IronGolem ? GolemKind.IRON : golem instanceof CopperGolemEntity ? GolemKind.COPPER : GolemKind.SNOW;
-        before = new CopperMapWalk(golem, this::opensDoors);
         wide = new WideWalk(golem);
     }
 
@@ -94,19 +90,7 @@ public final class GolemNavigation extends OwnNavigation {
     // What is a golem's own
     // =========================================================================
 
-    /** Whether golems of its kind walk by the village map at all. */
-    @Override
-    protected boolean walksOurWay() {
-        return switch (kind) {
-            case COPPER -> WalkFeel.golemNav;
-            case SNOW -> WalkFeel.golemSnow;
-            default -> WalkFeel.golemWide;
-        };
-    }
-
     @Override protected boolean isAtHomeSomewhere() { return village.get() != null; }
-    @Override protected boolean helpsItself() { return WalkFeel.golemNoWay; }
-    @Override protected boolean goesOutside() { return WalkFeel.golemField; }
     @Override protected boolean staysInside() { return WalkFeel.golemBorder; }
     @Override protected boolean isBig() { return mob instanceof IronGolem; }
     @Override protected double floatsAt() { return isBig() ? BIG_FLOATS : super.floatsAt(); }
@@ -157,9 +141,9 @@ public final class GolemNavigation extends OwnNavigation {
     @Nullable
     protected Path wayTo(NavGraph graph, Set<BlockPos> targets) {
         if (!isBig()) return super.wayTo(graph, targets);
-        for (BlockPos to : targets) if (reaches(graph, Vec3.atBottomCenterOf(to), WalkFeel.golemNoWay ? IN_REACH : WideWalk.GOAL_FAR)) return new MapPath(to.immutable(), Vec3.atBottomCenterOf(to), true, graph);
+        for (BlockPos to : targets) if (reaches(graph, Vec3.atBottomCenterOf(to), IN_REACH)) return new MapPath(to.immutable(), Vec3.atBottomCenterOf(to), true, graph);
         // No way right to it: as near as it gets.
-        if (WalkFeel.golemNoWay) for (BlockPos to : targets) if (canWalk(graph, Vec3.atBottomCenterOf(to), WideWalk.GOAL_NEAR)) return new MapPath(to.immutable(), Vec3.atBottomCenterOf(to), false, graph);
+        for (BlockPos to : targets) if (canWalk(graph, Vec3.atBottomCenterOf(to), WideWalk.GOAL_NEAR)) return new MapPath(to.immutable(), Vec3.atBottomCenterOf(to), false, graph);
         return null;
     }
 
@@ -227,8 +211,6 @@ public final class GolemNavigation extends OwnNavigation {
 
     @Override
     protected void begins(MapPath path, double speed) {
-        // Another pace is another walk.
-        if (end() != null && speed != speedModifier) before.drop();
         whom = null;
         aim = isBig() ? path.aim : null;
     }
@@ -242,7 +224,6 @@ public final class GolemNavigation extends OwnNavigation {
     @Override
     protected void dropWalk() {
         super.dropWalk();
-        before.drop();
         wide.drop();
     }
 
@@ -258,14 +239,7 @@ public final class GolemNavigation extends OwnNavigation {
 
     @Override
     protected State step(NavGraph on, BlockPos end, double speed, boolean moving) {
-        if (aim == null) {
-            if (WalkFeel.ownWalkGolem) return super.step(on, end, speed, moving);
-            return switch (before.tick(village.get(), on, end, speed, moving)) {
-                case GOING -> State.GOING;
-                case THERE -> State.THERE;
-                case NO_WAY -> State.NO_WAY;
-            };
-        }
+        if (aim == null) return super.step(on, end, speed, moving);
         if (whom != null) {
             if (whom.isAlive() && whom.level() == level) aim = under(whom);
             else whom = null;

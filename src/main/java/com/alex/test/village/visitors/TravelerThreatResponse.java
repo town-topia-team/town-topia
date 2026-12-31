@@ -3,11 +3,9 @@ package com.alex.test.village.visitors;
 import com.alex.test.animation.HurryGait;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
-import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
-import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.FleeActivity;
 import com.alex.test.village.social.MemoryTopic;
@@ -30,8 +28,8 @@ import javax.annotation.Nullable;
  * real {@link FleeActivity} over the village nav graph: the run into the
  * safest building and the wait there until it is clear, as a villager does
  * (merchants and nomads hide in the village's houses too). Outside the graph the
- * model would drag the traveller back across the border, so there it falls
- * back to vanilla navigation away from the threat.
+ * model would drag the traveller back across the border, so there it runs
+ * away from the threat by its own walk outside ({@code village/walk/OwnNavigation}).
  */
 public final class TravelerThreatResponse {
 
@@ -50,7 +48,7 @@ public final class TravelerThreatResponse {
     @Nullable private FleeActivity villageFlee;
     @Nullable private VillageManager fleeVillage;
 
-    // Wilderness flee: vanilla navigation.
+    // Wilderness flee: the walk outside.
     private int wildFleeTicksLeft;
     private int wildRepathTimer;
     private Vec3 wildFleeFrom = Vec3.ZERO;
@@ -126,7 +124,6 @@ public final class TravelerThreatResponse {
         if (--wildRepathTimer <= 0 || traveler.getNavigation().isDone()) {
             wildRepathTimer = 20;
             Vec3 target = DefaultRandomPos.getPosAway(traveler, FLEE_RANGE, FLEE_Y_RANGE, wildFleeFrom);
-            if (target != null) VanillaNavCount.note(VanillaNavCount.Site.WILD_FLEE, traveler);
             if (target == null || !traveler.getNavigation().moveTo(
                     target.x, target.y, target.z, FLEE_SPEED) && !runsStraight(target)) {
                 return endWildFlee();
@@ -137,7 +134,7 @@ public final class TravelerThreatResponse {
 
     /** The ground there is still being looked at, or no way leads there: straight away from them, never into fire or down a cliff. */
     private boolean runsStraight(Vec3 to) {
-        return WalkFeel.ownWalkOutside && traveler.getNavigation() instanceof OwnNavigation own && own.wadeTo(to, FLEE_SPEED, 0);
+        return traveler.getNavigation() instanceof OwnNavigation own && own.wadeTo(to, FLEE_SPEED, 0);
     }
 
     private boolean endWildFlee() {

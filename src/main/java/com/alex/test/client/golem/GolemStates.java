@@ -32,6 +32,16 @@ public final class GolemStates {
         return KNOWN.get(golem);
     }
 
+    /** The wood it carries, lying on its side. */
+    static BlockState log(IronGolem golem) {
+        GolemStatePayload state = KNOWN.get(golem);
+        ResourceLocation id = state == null || state.log().isEmpty() ? null : ResourceLocation.tryParse(state.log());
+        net.minecraft.world.level.block.Block wood = id == null ? Blocks.AIR : BuiltInRegistries.BLOCK.get(id);
+        BlockState log = (wood == Blocks.AIR ? Blocks.OAK_LOG : wood).defaultBlockState();
+        return log.hasProperty(net.minecraft.world.level.block.RotatedPillarBlock.AXIS)
+                ? log.setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.X) : log;
+    }
+
     /** The flower it gives; a poppy where the server sent none, as in Minecraft. */
     static BlockState flower(IronGolem golem) {
         GolemStatePayload state = KNOWN.get(golem);

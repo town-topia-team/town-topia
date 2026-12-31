@@ -1,5 +1,6 @@
 package com.alex.test.village.golem;
 
+import com.alex.test.village.golem.day.GolemCalendar;
 import com.alex.test.LegacyModId;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.GolemStatuePayload;
@@ -27,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -55,12 +57,17 @@ public final class GolemBook extends SavedData {
     private static final Factory<GolemBook> FACTORY = new Factory<>(GolemBook::new, GolemBook::load, null);
 
     private final Map<UUID, GolemStatue> statues = new LinkedHashMap<>();
+    /** Statues that lost a block and had a name or a helper: whoever builds on what is left of one gives them back ({@link #restOf}). */
+    private final Map<UUID, GolemStatue> rests = new LinkedHashMap<>();
     /** By village, then by golem. */
     private final Map<UUID, Map<UUID, GolemRecord>> records = new LinkedHashMap<>();
     /** By village: who is to lend a hand with the next golem. No entry: nobody. */
     private final Map<UUID, GolemHelper> nextHelper = new LinkedHashMap<>();
     /** By village: the upgrade its people are working on. No entry: none. */
     private final Map<UUID, GolemProject> projects = new LinkedHashMap<>();
+    /** By village: the old golem in its ground, as far as it is dug up. No entry: nobody dug deep yet. */
+    private final Map<UUID, AncientGolem> ancients = new LinkedHashMap<>();
+    private final Map<UUID, GolemCalendar> calendars = new LinkedHashMap<>();
     /** Players who have seen the popup once; from then on they get one short line. */
     private final Set<UUID> told = new HashSet<>();
     /** Golems woken since the world was last saved, with the statue each one was. */
@@ -112,6 +119,20 @@ public final class GolemBook extends SavedData {
         return false;
     }
 
+    /** Whether this statue is the old golem a Delver dug up ({@link AncientGolem}): it comes on top of what a Sculptor can look after. */
+    public boolean isAncient(GolemStatue statue) {
+        GolemRecord core = statue.core() == null ? null : record(statue.village(), statue.core());
+        return core != null && core.isAncient();
+    }
+
+    /** The old golem, dug up or fallen again, when nobody has begun to put it together. */
+    @Nullable
+    public GolemRecord ancientToMake(UUID village) {
+        for (GolemRecord record : records(village))
+            if (record.isAncient() && record.state() == GolemRecord.State.CORE && !isBeingMade(record.golem())) return record;
+        return null;
+    }
+
     /** Whether a statue stands that is made from this fallen golem. */
     public boolean isBeingMade(UUID core) {
         for (GolemStatue statue : List.copyOf(statues.values())) if (core.equals(statue.core()) && stillStands(statue)) return true;
@@ -122,6 +143,7 @@ public final class GolemBook extends SavedData {
     void put(GolemStatue statue) {
         // Only entries of a village that is gone can still be in the way here.
         statues.values().removeIf(old -> !old.id().equals(statue.id()) && old.sharesBlockWith(statue));
+        rests.values().removeIf(old -> old.sharesBlockWith(statue));
         statues.put(statue.id(), statue);
         if (statue.finished()) writeNow();
         else setDirty();
@@ -172,7 +194,33 @@ public final class GolemBook extends SavedData {
 
     /** Forgets it; its blocks stay and are plain blocks from now on. */
     public void forgetStatue(UUID id) {
-        if (statues.remove(id) != null) setDirty();
+        GolemStatue gone = statues.remove(id);
+        if (gone == null) return;
+        if (!gone.name().isEmpty() || gone.helper() != GolemHelper.NONE) rests.put(id, gone);
+        setDirty();
+    }
+
+    /** The statue whose blocks this new one is built on, as it was before it lost one of them; or null. */
+    @Nullable
+    GolemStatue restOf(ServerLevel level, GolemStatue begun) {
+        for (GolemStatue rest : rests.values()) {
+            if (rest.village().equals(begun.village()) && rest.dimension().equals(begun.dimension()) && rest.base().equals(begun.base())
+                    && rest.kind() == begun.kind() && Objects.equals(rest.core(), begun.core()) && isAnyLeft(level, rest)) return rest;
+        }
+        return null;
+    }
+
+    private static boolean isAnyLeft(ServerLevel level, GolemStatue rest) {
+        for (GolemPart part : rest.kind().parts) if (GolemStatue.fits(level, rest.kind(), rest.at(part), part)) return true;
+        return false;
+    }
+
+    /** Taken down to the last block: the next statue there is another one. */
+    void forgetRests() {
+        if (rests.values().removeIf(rest -> {
+            ServerLevel level = server.getLevel(rest.dimension());
+            return level != null && rest.isLoaded(level) && !isAnyLeft(level, rest);
+        })) setDirty();
     }
 
     /** Forgets it at once for a gone block. False also for the statues of a village that is not there now. */
@@ -243,6 +291,55 @@ public final class GolemBook extends SavedData {
         setDirty();
     }
 
+    // ---- the old golem in the ground ------------------------------------------------------------------------------
+
+    /** Which pieces of the old golem this village has, a bit for each ({@link AncientFinds#bit}). */
+    public int ancientPieces(UUID village) {
+        AncientGolem old = ancients.get(village);
+        return old == null ? 0 : old.have();
+    }
+
+    /**
+     * A Delver dug a block deep in the pit. The piece of the old golem that lay in it, or null. It is written down at once, and with the
+     * fifth so is the whole golem, as one that fell long ago.
+     *
+     * @param whether in [0, 1), and {@code which} too
+     */
+    @Nullable
+    public GolemPart digDeep(UUID village, double whether, double which, String who, long day) {
+        AncientGolem old = ancients.computeIfAbsent(village, id -> new AncientGolem());
+        if (old.isWhole()) return null;
+        GolemPart part = old.dig(whether, which, who);
+        setDirty();
+        if (part == null) return null;
+        if (old.isWhole()) addRecord(village, GolemRecord.unearthed(UUID.randomUUID(), old.finders(), day));
+        writeNow();
+        return part;
+    }
+
+    /** Deep blocks dug while the village slept. */
+    public void dugDeepAway(UUID village, int blocks) {
+        AncientGolem old = ancients.computeIfAbsent(village, id -> new AncientGolem());
+        if (old.isWhole()) return;
+        old.dugAway(blocks);
+        setDirty();
+    }
+
+    /** True once a village: from then on everybody knows who puts the old golem together. */
+    public boolean firstTellingOfAncient(UUID village) {
+        AncientGolem old = ancients.get(village);
+        if (old == null || !old.firstTelling()) return false;
+        setDirty();
+        return true;
+    }
+
+    // ---- golem days -----------------------------------------------------------------------------------------------
+
+    /** When this village has its golem days. Whoever changes it calls {@link #setDirty()}. */
+    public GolemCalendar calendar(UUID village) {
+        return calendars.computeIfAbsent(village, id -> new GolemCalendar());
+    }
+
     // ---- a server that dies ---------------------------------------------------------------------------------------
 
     /** The statue is a golem now. */
@@ -297,11 +394,28 @@ public final class GolemBook extends SavedData {
         setDirty();
     }
 
+    /** Whether only the lists are being written now, without the world: the golems and packs on the disk are still the old ones. */
+    private boolean aloneNow;
+
+    /** For whoever writes all saved lists at once without the world ({@code getDataStorage().save()}). */
+    public void whileSavedAlone(Runnable save) {
+        aloneNow = true;
+        try {
+            save.run();
+        } finally {
+            aloneNow = false;
+            // Written again with the world, then without the golems the world has saved itself.
+            setDirty();
+        }
+    }
+
     /** The world is being saved, its golems with it. */
     @Override
     public void save(File file, HolderLookup.Provider registries) {
-        justWoken.clear();
-        ledger.worldSaved();
+        if (!aloneNow) {
+            justWoken.clear();
+            ledger.worldSaved();
+        }
         super.save(file, registries);
     }
 
@@ -331,6 +445,13 @@ public final class GolemBook extends SavedData {
             stood.add(entry);
         }
         tag.put("Statues", stood);
+        ListTag broken = new ListTag();
+        rests.values().forEach(rest -> {
+            CompoundTag entry = rest.save();
+            entry.putUUID("Village", rest.village());
+            broken.add(entry);
+        });
+        if (!broken.isEmpty()) tag.put("Rests", broken);
         ListTag lives = new ListTag();
         records.forEach((village, own) -> own.values().forEach(record -> {
             CompoundTag entry = record.save();
@@ -353,6 +474,27 @@ public final class GolemBook extends SavedData {
             works.add(entry);
         });
         if (!works.isEmpty()) tag.put("Projects", works);
+        ListTag old = new ListTag();
+        ancients.forEach((village, golem) -> {
+            CompoundTag entry = golem.save();
+            entry.putUUID("Village", village);
+            old.add(entry);
+        });
+        if (!old.isEmpty()) tag.put("Ancient", old);
+        ListTag days = new ListTag();
+        calendars.forEach((village, calendar) -> {
+            if (calendar.next() < 0 && calendar.raid() < 0) return;
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("Village", village);
+            entry.putLong("Next", calendar.next());
+            entry.putLong("Raid", calendar.raid());
+            entry.putLong("Announced", calendar.announced());
+            entry.putInt("Played", calendar.played());
+            entry.putBoolean("NoRoom", calendar.toldNoRoom());
+            if (calendar.last() != null) entry.putString("Last", calendar.last().name());
+            days.add(entry);
+        });
+        if (!days.isEmpty()) tag.put("GolemDays", days);
         ListTag players = new ListTag();
         told.forEach(id -> players.add(NbtUtils.createUUID(id)));
         tag.put("Told", players);
@@ -376,6 +518,11 @@ public final class GolemBook extends SavedData {
             GolemStatue statue = GolemStatue.load(saved.getUUID("Village"), saved);
             book.statues.put(statue.id(), statue);
         });
+        each(tag, "Rests", Tag.TAG_COMPOUND, broken, entry -> {
+            CompoundTag saved = (CompoundTag) entry;
+            GolemStatue rest = GolemStatue.load(saved.getUUID("Village"), saved);
+            book.rests.put(rest.id(), rest);
+        });
         each(tag, "Golems", Tag.TAG_COMPOUND, broken, entry -> {
             CompoundTag saved = (CompoundTag) entry;
             book.addRecord(saved.getUUID("Village"), GolemRecord.load(saved));
@@ -388,6 +535,15 @@ public final class GolemBook extends SavedData {
         each(tag, "Projects", Tag.TAG_COMPOUND, broken, entry -> {
             CompoundTag saved = (CompoundTag) entry;
             book.projects.put(saved.getUUID("Village"), GolemProject.load(saved));
+        });
+        each(tag, "Ancient", Tag.TAG_COMPOUND, broken, entry -> {
+            CompoundTag saved = (CompoundTag) entry;
+            book.ancients.put(saved.getUUID("Village"), AncientGolem.load(saved));
+        });
+        each(tag, "GolemDays", Tag.TAG_COMPOUND, broken, entry -> {
+            CompoundTag saved = (CompoundTag) entry;
+            book.calendars.put(saved.getUUID("Village"), new GolemCalendar(saved.getLong("Next"), saved.getLong("Raid"), saved.getLong("Announced"),
+                    saved.getInt("Played"), saved.getBoolean("NoRoom"), saved.getString("Last")));
         });
         each(tag, "Told", Tag.TAG_INT_ARRAY, broken, entry -> book.told.add(NbtUtils.loadUUID(entry)));
         each(tag, "JustWoken", Tag.TAG_COMPOUND, broken, entry -> {

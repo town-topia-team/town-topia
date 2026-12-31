@@ -1,7 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.ui.screen.mayor.MayorLayout.Box;
-import com.alex.test.village.letters.Newcomer;
+import com.alex.test.village.letters.BoardPath;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -40,73 +40,136 @@ class BoardLayoutTest {
 
     @Test
     void theWindowFitsTheScreen() {
-        for (int[] size : new int[][] {{426, 240}, {480, 270}, {1920, 1080}}) {
-            BoardLayout at = new BoardLayout(size[0], size[1]);
-            inside(new Box(0, 0, size[0], size[1]), at.frame(), "frame");
-            inside(at.inner, at.cloth(), "cloth");
-            inside(at.cloth(), at.page, "page");
-        }
-    }
-
-    @Test
-    void lettersPage() {
         onEveryScreen((at, screen) -> {
-            List<Box> all = new ArrayList<>(List.of(at.mayorStrip()));
-            for (int i = 0; i < 3; i++) {
-                all.add(at.tab(i));
-                all.add(at.letterCard(i));
-                inside(at.letterCard(i), at.letterFace(i), screen + " face");
-                assertTrue(at.letterFace(i).h() >= 34, screen + " face only " + at.letterFace(i).h() + " high");
-                // Name, job and three lines end above the button.
-                assertTrue(at.letterFace(i).bottom() + 6 + 25 + 28 <= at.cardButton(at.letterCard(i)).y(), screen + " text over the button");
-            }
-            for (Box box : all) inside(at.page, box, screen);
-            apart(all, screen);
+            String[] size = screen.split("x");
+            inside(new Box(2, 2, Integer.parseInt(size[0]) - 4, Integer.parseInt(size[1]) - 4), at.window, "window");
+            inside(at.window, at.page, "page");
+            // Two tabs in the longest language, and 60 pixels of the village's name.
+            Box people = at.tab(0, 110, 110), hire = at.tab(1, 110, 110);
+            apart(List.of(people, hire, at.page), screen + " tabs");
+            assertTrue(people.x() >= at.page.x() + 21 + 60 + 78 && hire.right() == at.page.right(), screen + " tabs " + people);
         });
     }
 
     @Test
-    void oneLetter() {
-        for (Newcomer who : Newcomer.values()) {
-            int wishes = who.wishes().size();
-            onEveryScreen((at, screen) -> {
-                List<Box> all = List.of(at.portrait(), at.letterText(wishes), at.wishBox(wishes), at.outcome(),
-                        at.letterButton(0, 3), at.letterButton(1, 3), at.letterButton(2, 3));
-                for (Box box : all) inside(at.page, box, who + " " + screen);
-                apart(all, who + " " + screen);
-                assertTrue(at.letterText(wishes).h() >= 7 + 4 * 11 + 3, who + " " + screen + ": four lines do not fit " + at.letterText(wishes).h());
-            });
-        }
+    void paths() {
+        onEveryScreen((at, screen) -> {
+            List<Box> rows = new ArrayList<>(List.of(at.side(), at.foot()));
+            for (BoardPath path : BoardPath.values()) {
+                int row = path.ordinal(), count = path.people().size();
+                String what = screen + " " + path;
+                Box all = at.path(row);
+                rows.add(all);
+                Box ribbon = at.ribbon(row);
+                inside(all, ribbon, what);
+                List<Box> starters = new ArrayList<>();
+                // Under the path's name, which ends 13 down.
+                for (int i = 0; i < path.starts().size(); i++) {
+                    starters.add(at.starter(row, i, path.starts().size()));
+                    inside(new Box(ribbon.x() + 1, ribbon.y() + 14, ribbon.w() - 2, ribbon.h() - 15), starters.get(i), what + " starter");
+                }
+                apart(starters, what);
+                List<Box> beside = new ArrayList<>(List.of(new Box(ribbon.x(), ribbon.y(), ribbon.w() + BoardLayout.POINT, ribbon.h()), at.banner(row)));
+                List<Box> names = new ArrayList<>();
+                for (int i = 0; i < count; i++) {
+                    Box one = at.person(row, i, count);
+                    assertTrue(one.w() == one.h() && one.w() >= 24, what + " face " + one);
+                    Box framed = new Box(one.x() - 2, one.y() - 2, one.w() + 4, one.h() + 4);
+                    inside(all, framed, what + " face");
+                    beside.add(framed);
+                    beside.add(at.linkToken(row, i, count));
+                    Box link = at.link(row, i, count), token = at.linkToken(row, i, count);
+                    assertTrue(token.x() > link.x() && token.right() < link.right(), what + " no line beside the token " + token + " on " + link);
+                    names.add(at.personName(row, i, count));
+                    inside(all, names.get(i), what + " name");
+                    assertTrue(names.get(i).w() >= 45, what + " name only " + names.get(i).w() + " wide");
+                }
+                assertTrue(at.lastLink(row, count).w() >= 2, what + " no line to the banner");
+                for (Box box : beside) inside(all, box, what);
+                apart(beside, what);
+                apart(names, what + " names");
+            }
+            for (Box box : rows) inside(at.page, box, screen);
+            apart(rows, screen);
+        });
     }
 
     @Test
-    void albumPage() {
+    void panel() {
         onEveryScreen((at, screen) -> {
-            List<Box> all = new ArrayList<>(List.of(at.albumTitle(), at.albumSide()));
-            for (int i = 0; i < BoardLayout.COLUMNS * BoardLayout.ROWS; i++) all.add(at.face(i));
-            for (Box box : all) inside(at.under(), box, screen);
-            apart(all, screen);
-            for (int wishes = 1; wishes <= 4; wishes++) {
-                Box portrait = at.albumPortrait(wishes);
-                inside(at.albumSide(), portrait, screen + " portrait with " + wishes);
-                assertTrue(portrait.h() >= 16, screen + " portrait only " + portrait.h() + " high with " + wishes);
-                assertTrue(portrait.bottom() + 6 + 27 + 13 + wishes * BoardLayout.WISH_H <= at.albumButton(0, 2).y(), screen + " wishes over the buttons");
+            for (int lines = 1; lines <= 2; lines++) for (int wishes = 1; wishes <= 4; wishes++) {
+                String what = screen + " " + lines + " lines, " + wishes + " wishes";
+                Box picture = at.sidePicture(lines, wishes);
+                inside(at.side(), picture, what);
+                assertTrue(picture.h() >= 26, what + ": picture only " + picture.h() + " high");
+                assertTrue(picture.bottom() + BoardLayout.wordsHeight(lines, wishes) <= at.sideButton(0, 2).y(), what + ": words over the buttons");
             }
+            Box left = at.sideButton(0, 2), right = at.sideButton(1, 2);
+            for (Box box : List.of(left, right, at.next())) inside(at.side(), box, screen);
+            apart(List.of(left, right, at.next()), screen);
+            assertTrue(left.w() >= 50, screen + " button only " + left.w());
+            Box invite = at.mainButton(), pay = at.payButton();
+            for (Box box : List.of(invite, pay)) inside(at.side(), box, screen);
+            apart(List.of(invite, pay, at.next()), screen);
+            assertTrue(invite.w() >= 4 * pay.w(), screen + ": inviting is the big one");
+            // "Sure?" grows out of the small button, so the second click needs no moving.
+            assertTrue(right.x() <= pay.x() && right.right() == pay.right() && right.y() == pay.y() && right.h() == pay.h(), screen + ": sure is elsewhere");
         });
     }
 
     @Test
     void hirePage() {
         onEveryScreen((at, screen) -> {
-            List<Box> all = new ArrayList<>();
-            for (int i = 0; i < 3; i++) {
-                all.add(at.pin(i));
-                all.add(at.nameCard(i));
-                inside(at.nameCard(i), at.nameFace(i), screen + " name");
+            List<Box> all = new ArrayList<>(List.of(at.foot(), at.peopleTitle()));
+            for (int i = 0; i < BoardLayout.POSTERS; i++) {
+                all.add(at.poster(i));
+                inside(at.poster(i), at.posterSign(i), screen + " poster");
+                inside(at.poster(i), at.posterOff(i), screen + " poster");
+                int words = at.posterOff(i).x() - at.posterSign(i).right() - BoardLayout.POSTER_POINT - 5;
+                assertTrue(words >= 30, screen + " poster: only " + words + " for the job");
             }
-            for (Box box : all) inside(at.under(), box, screen);
+            for (int i = 0; i < BoardLayout.CARDS; i++) {
+                all.add(at.card(i));
+                inside(at.cards(), at.card(i), screen + " card");
+                inside(at.card(i), at.cardFace(i), screen + " face");
+                assertTrue(at.cardFace(i).h() >= 36, screen + " face only " + at.cardFace(i).h() + " high");
+                assertTrue(at.card(i).w() >= 48, screen + " card only " + at.card(i).w() + " wide");
+            }
+            for (Box box : all) inside(at.left(), box, screen);
             apart(all, screen);
-            for (int i = 0; i < BoardLayout.MOST_CHOICES; i++) inside(at.choices(), at.choice(i), screen + " choice " + i);
+            apart(List.of(at.pager(0), at.pager(1), at.card(0), at.card(4), at.poster(2)), screen + " arrows");
+            inside(at.left(), at.pager(1), screen + " arrow");
+        });
+    }
+
+    @Test
+    void whichJob() {
+        onEveryScreen((at, screen) -> {
+            inside(at.left(), at.jobs(), screen);
+            List<Box> all = new ArrayList<>(List.of(at.jobsBack()));
+            for (int i = 0; i < BoardLayout.JOB_COLUMNS * BoardLayout.JOB_ROWS; i++) all.add(at.job(i));
+            for (Box box : all) inside(at.jobs(), box, screen);
+            apart(all, screen);
+            assertTrue(at.job(0).h() >= 15, screen + " job only " + at.job(0).h() + " high");
+            apart(List.of(at.jobs(), at.foot()), screen);
+        });
+    }
+
+    @Test
+    void hirePanel() {
+        onEveryScreen((at, screen) -> {
+            // Three jobs and one to learn, which can still be changed; or four they know.
+            for (int rows = 1; rows <= 4; rows++) for (boolean other : new boolean[]{false, true}) {
+                String what = screen + " " + rows + " rows" + (other ? " and another" : "");
+                Box picture = at.hirePicture(rows, other);
+                inside(at.side(), picture, what);
+                assertTrue(picture.h() >= 30, what + ": picture only " + picture.h() + " high");
+                List<Box> all = new ArrayList<>(List.of(picture, new Box(at.sideText().x(), at.hireWords(rows, other), at.sideText().w(), 43), at.hireButton()));
+                for (int i = 0; i < rows; i++) all.add(at.jobRow(i, rows, other));
+                if (other) all.add(at.otherJob(rows, other));
+                for (Box box : all) inside(at.side(), box, what);
+                apart(all, what);
+            }
         });
     }
 }

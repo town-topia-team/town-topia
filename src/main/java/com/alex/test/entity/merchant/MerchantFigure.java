@@ -42,8 +42,10 @@ public interface MerchantFigure extends StallMerchant {
     /** Client: for the head's look blend, when acting (a beat, an answer, unpack, pack-up) last began or ended. */
     ActingClock actingClock();
 
-    /** Client-side record of when he last started or stopped acting. */
+    /** Client-side record of when he last started or stopped acting, and of his head's look. */
     final class ActingClock {
+        /** Where his head is turned; ticked by the merchant, drawn by {@code client/MerchantGeoModel}. */
+        public final MerchantGaze gaze = new MerchantGaze();
         public boolean acting;
         public int since = -1;
     }

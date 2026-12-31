@@ -51,7 +51,7 @@ class SculptorClipsTest {
     void everyMoveIsInTheAnimationFileAndHasItsNumberAlone() throws IOException {
         String clips = Files.readString(ASSETS.resolve("animations/sculptor.animation.json"));
         for (VillagerAnimationState state : VillagerAnimationState.values()) {
-            if (!state.isSculptMove()) continue;
+            if (!state.isSculptMove() || state.isRelicProps()) continue;      // the Delver's are in a file of their own (RelicClipsTest)
             assertTrue(clips.contains("\"" + state.name().toLowerCase(Locale.ROOT) + "\""), state + " has no clip");
             assertEquals(state, VillagerAnimationState.byId(state.getId()), state + " shares its number");
         }

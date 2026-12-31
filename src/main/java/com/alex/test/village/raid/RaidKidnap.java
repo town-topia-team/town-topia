@@ -27,7 +27,7 @@ public final class RaidKidnap {
 
     /**
      * The villager the snatcher goes for: a grown villager outside (not in a
-     * building, not hiding), never a child or the Mayor, as far from every
+     * building, not hiding), never a child, the Mayor or a cleric who heals in fights, as far from every
      * guard as can be, and not too far from the snatcher. Null when nobody is
      * out.
      */
@@ -48,6 +48,8 @@ public final class RaidKidnap {
             Profession job = model.brain().profession();
             if (job == Profession.CHILD || job.isDefender() || model.brain().isTakingShelter()) continue;
             if (model.brain().called() != null) continue;
+            // It stands outside for the guards while everybody else hides: it was the one taken in 15 raids of 18 (12-28).
+            if (com.alex.test.village.villagers.cleric.behavior.ClericCallOut.fieldMedic(npc)) continue;
             if (npc.isSleeping() || model.isBrainSuspended()) continue;
             double toSnatcher = npc.distanceToSqr(snatcher);
             if (toSnatcher > REACH_SQ || insideBuilding(village, npc)) continue;

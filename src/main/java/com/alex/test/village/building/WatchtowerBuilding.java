@@ -51,7 +51,8 @@ public final class WatchtowerBuilding extends Building {
     private boolean heightIncomplete;
     private long nextRemeasureAt;
     @Nullable private BlockPos bell;
-    private int unrailedEdges;
+    /** Floor tiles with a side open to a drop, in a fixed order. */
+    private List<BlockPos> unrailedEdges = List.of();
     /** Where the ground was measured from last time (top of the ground, feet level). */
     private final List<BlockPos> groundSamples = new ArrayList<>();
     /** Samples left out for standing as tall as the platform (their tops). */
@@ -94,13 +95,13 @@ public final class WatchtowerBuilding extends Building {
     @Override
     protected boolean scanFunctionalBlocks(ServerLevel level) {
         bell = null;
-        unrailedEdges = 0;
+        unrailedEdges = List.of();
         heightAboveGround = 0;
         if (navMeshBlocks.isEmpty()) return false;
         heightAboveGround = measureHeight(level);
         bell = findBell(level);
         if (bell != null) functionalBlocks.add(bell);
-        unrailedEdges = countUnrailedEdges(level);
+        unrailedEdges = findUnrailedEdges(level);
         return true;
     }
 
@@ -183,8 +184,8 @@ public final class WatchtowerBuilding extends Building {
     }
 
     /** Floor tiles with a side open to a drop: no floor there and nothing to stop a fall. */
-    private int countUnrailedEdges(ServerLevel level) {
-        int count = 0;
+    private List<BlockPos> findUnrailedEdges(ServerLevel level) {
+        List<BlockPos> open = new ArrayList<>();
         for (BlockPos tile : navMeshBlocks) {
             for (Direction dir : Direction.Plane.HORIZONTAL) {
                 BlockPos side = tile.relative(dir);
@@ -194,12 +195,13 @@ public final class WatchtowerBuilding extends Building {
                 boolean railed = !level.getBlockState(side).getCollisionShape(level, side).isEmpty();
                 boolean floored = !level.getBlockState(side.below()).getCollisionShape(level, side.below()).isEmpty();
                 if (!railed && !floored) {
-                    count++;
+                    open.add(tile.immutable());
                     break;
                 }
             }
         }
-        return count;
+        open.sort(null);
+        return List.copyOf(open);
     }
 
     public int getHeightAboveGround() {
@@ -294,7 +296,17 @@ public final class WatchtowerBuilding extends Building {
     }
 
     public int getUnrailedEdges() {
+        return unrailedEdges.size();
+    }
+
+    /** Where those edges are, for showing the player. */
+    public List<BlockPos> unrailedTiles() {
         return unrailedEdges;
+    }
+
+    /** False while some of the ground around was not loaded when the height was measured: it may be higher than it says. */
+    public boolean isHeightComplete() {
+        return !heightIncomplete;
     }
 
     /** The platform floor, where the lookout stands; empty while the platform is gone. */
@@ -310,6 +322,6 @@ public final class WatchtowerBuilding extends Building {
 
     /** Changes whenever what the player would be told about the tower changes. */
     public String summaryKey() {
-        return heightAboveGround + "/" + (bell != null) + "/" + unrailedEdges;
+        return heightAboveGround + "/" + (bell != null) + "/" + unrailedEdges.size();
     }
 }

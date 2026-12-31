@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -25,9 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Raid bookkeeping from world events: a raider loaded back from its chunk
- * gets its orders again (or leaves, when its raid is over), and deaths of
- * raiders and villagers are counted by the raid they belong to.
+ * Raid bookkeeping from world events: a raider of an old raid loaded back from its chunk
+ * leaves, deaths of raiders and villagers are counted by the raid they belong to, and a
+ * player's Bad Omen goes to the village they stand in.
  */
 public final class RaidEvents {
 
@@ -88,31 +87,18 @@ public final class RaidEvents {
         }
     }
 
-    /** A raider that could not get at a foe for a while leaves it alone and marches on ({@link RaidStandoff}). */
+    /** Nobody has noticed the Raiding Thief: no golem or pet goes for it. */
     @SubscribeEvent
     public static void onChangeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
-        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
-        LivingEntity asked = event.getNewAboutToBeSetTarget();
-        // Nobody has noticed the Raiding Thief: no golem or pet goes for it.
-        if (asked instanceof RaidThief thief && thief.isUnseen()) {
-            event.setNewAboutToBeSetTarget(null);
-            return;
-        }
-        LivingEntity taken = RaidStandoff.onTarget(mob, asked);
-        if (taken != asked) event.setNewAboutToBeSetTarget(taken);
+        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof net.minecraft.world.entity.Mob)) return;
+        if (event.getNewAboutToBeSetTarget() instanceof RaidThief thief && thief.isUnseen()) event.setNewAboutToBeSetTarget(null);
     }
 
     /** ... and does not see it when it looks for somebody to fight. */
     @SubscribeEvent
     public static void onLookForTarget(net.neoforged.neoforge.event.entity.living.LivingEvent.LivingVisibilityEvent event) {
         // A thief nobody has noticed is not even looked at: a golem would pick it, drop it and never see the raider behind it.
-        if (event.getEntity() instanceof RaidThief thief && thief.isUnseen()) {
-            event.modifyVisibility(0.0);
-            return;
-        }
-        if (event.getEntity() instanceof LivingEntity seen && RaidStandoff.overlooks(event.getLookingEntity(), seen)) {
-            event.modifyVisibility(0.0);
-        }
+        if (event.getEntity() instanceof RaidThief thief && thief.isUnseen()) event.modifyVisibility(0.0);
     }
 
     /**
@@ -191,11 +177,11 @@ public final class RaidEvents {
     private static final int OMEN_CHECK_TICKS = 100;
 
     /**
-     * A player with Bad Omen inside one of our villages' borders calls the Bad
-     * Omen raid (checked every 5 seconds). Our villagers claim no village POIs, so Minecraft
+     * A player with Bad Omen inside one of our villages' borders calls the Toller
+     * (checked every 5 seconds). Our villagers claim no village POIs, so Minecraft
      * rarely turns the omen into a Raid Omen here; when it does (a vanilla
      * villager's POI stands nearby), its raid position is cleared so Minecraft's
-     * own raid never starts, and the omen goes to ours.
+     * own raid never starts, and the omen goes to him.
      */
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
@@ -304,7 +290,6 @@ public final class RaidEvents {
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         PENDING_DISCARDS.clear();
-        RaidStandoff.clearAll();
         RaidKidnap.clearCaptives();
         com.alex.test.village.villagers.cleric.behavior.ClericCare.clearAll();
         com.alex.test.village.villagers.cleric.behavior.KnockedDown.clearAll();

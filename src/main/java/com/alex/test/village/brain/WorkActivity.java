@@ -82,6 +82,11 @@ public abstract class WorkActivity extends Activity {
         return false;
     }
 
+    /** Whether he is bringing what he carries to storage right now; asked of jobs a copper golem collects from. */
+    public boolean isBringingToStorage() {
+        return false;
+    }
+
     /** Whether a settings change leaves this work running: it has something in hand to finish first. */
     public boolean holdsThroughSettingsChange() {
         return false;

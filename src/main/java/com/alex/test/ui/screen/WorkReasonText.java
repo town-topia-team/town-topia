@@ -135,6 +135,7 @@ final class WorkReasonText {
             case NEEDS_BRUSH -> Tr.s("screen.dynamicvillages.why.needs_brush", "Needs a brush");
             case NEEDS_LADDERS -> Tr.s("screen.dynamicvillages.why.needs_ladders", "Needs ladders");
             case DIG_SITE_DUG_OUT -> Tr.s("screen.dynamicvillages.why.dig_site_dug_out", "Dig Site is dug out");
+            case DIG_SITE_LADDER_BLOCKED -> Tr.s("screen.dynamicvillages.why.dig_site_ladder_blocked", "Ladder spot is blocked");
             case DIG_SITE_REFILLING -> Tr.s("screen.dynamicvillages.why.dig_site_refilling", "Waiting for the druid");
             case NO_TREES_IN_AREA -> Tr.s("screen.dynamicvillages.why.no_trees_in_area", "No trees in the lumber areas");
             case NEEDS_IRON -> Tr.s("screen.dynamicvillages.why.needs_iron", "Needs iron for a golem");
@@ -154,9 +155,14 @@ final class WorkReasonText {
             case BUILD_NEEDS_BLOCKS -> Tr.s("screen.dynamicvillages.why.build_needs_blocks", "Needs blocks to build");
             case BUILD_IN_THE_WAY -> Tr.s("screen.dynamicvillages.why.build_in_the_way", "Something is in the way");
             case BUILD_PAUSED -> Tr.s("screen.dynamicvillages.why.build_paused", "Order is paused");
+            case BUILD_NO_STORAGE -> Tr.s("screen.dynamicvillages.why.build_no_storage", "No storage room");
+            case BUILD_NO_FILE -> Tr.s("screen.dynamicvillages.why.build_no_file", "Can't read its blueprint");
+            case BUILD_FAR -> Tr.s("screen.dynamicvillages.why.build_far", "Its site is too far away");
+            case BUILD_LATER -> Tr.s("screen.dynamicvillages.why.build_later", "Waits to build on");
             case SNOW_NEEDS_MAGE -> Tr.s("screen.dynamicvillages.why.snow_needs_mage", "Needs a Mage for snow");
             case SNOW_NEEDS_MAGIC -> Tr.s("screen.dynamicvillages.why.snow_needs_magic", "Too little to make snow with");
             case GOLEM_NO_WAY_OUT -> Tr.s("screen.dynamicvillages.why.golem_no_way_out", "No way out for a golem");
+            case GOLEM_PLINTH_TAKEN -> Tr.s("screen.dynamicvillages.why.golem_plinth_taken", "Block in the golem's place");
             case DIG_SITE_FULL -> Tr.s("screen.dynamicvillages.why.dig_site_full", "Dig Site is full");
             case NEEDS_FUEL -> Tr.s("screen.dynamicvillages.why.needs_fuel", "No fuel for the stove");
             case NO_COOK_STOVE -> Tr.s("screen.dynamicvillages.why.no_cook_stove", "No stove that cooks food");
@@ -196,7 +202,7 @@ final class WorkReasonText {
             case NEEDS_SWORD -> Tr.lines("screen.dynamicvillages.why.needs_sword.fix",
                     "It needs a sword for its work.\nPut one in a storage room.");
             case NO_RANCH -> Tr.lines("screen.dynamicvillages.why.no_ranch.fix",
-                    "It only takes animals from a\nRanch. Build a pen and hang a\nRanch token on it.");
+                    "It only takes animals from a\nRanch: a pen with a Ranch token.\nIf the Mayor sells none yet, invite\nNessa on the Village Board.");
             case NO_BUTCHERY -> Tr.lines("screen.dynamicvillages.why.no_butchery.fix",
                     "It needs a room to work in.\nBuild one and hang a Butchery\ntoken by its door.");
             case NO_CHOPPING_BLOCK -> Tr.lines("screen.dynamicvillages.why.no_chopping_block.fix",
@@ -279,12 +285,14 @@ final class WorkReasonText {
                     "It needs a ladder to get into the pit.\nIt makes them at a crafting table at the\nDig Site, from sticks a Lumberjack finds.\nYour own ladders and sticks don't count.");
             case DIG_SITE_DUG_OUT -> Tr.lines("screen.dynamicvillages.why.dig_site_dug_out.fix",
                     "Nothing left it can dig safely:\nthe depth limit, a cave below, or\nstone with Cutting Stone off. A druid\ngrows the pit back, or fill it yourself.");
+            case DIG_SITE_LADDER_BLOCKED -> Tr.lines("screen.dynamicvillages.why.dig_site_ladder_blocked.fix",
+                    "The ground right beside the top of the\npit's ladder must be flat and empty.\nTake away the block that stands there,\nor fill the ground back in.");
             case DIG_SITE_REFILLING -> Tr.lines("screen.dynamicvillages.why.dig_site_refilling.fix",
                     "All is well. A druid is growing\nfresh earth back into the pit.\nIt goes down again once\nthere is something to dig.");
             case NO_TREES_IN_AREA -> Tr.lines("screen.dynamicvillages.why.no_trees_in_area.fix",
                     "No trees are left where the village\nmap lets it cut. Draw a new Cut here\narea, or erase one.");
             case NEEDS_IRON -> Tr.lines("screen.dynamicvillages.why.needs_iron.fix",
-                    "A golem takes 36 ingots above what you\ntold the village to leave. The Blacksmith\nmay be saving iron too. Or build it in\nthe workshop yourself: 4 iron blocks\nand a carved pumpkin.");
+                    "A new golem takes 36 ingots above what\nyou told the village to leave, one that\nfell takes less. The Blacksmith may be\nsaving iron too. Or build it in the\nworkshop yourself: 4 iron blocks\nand a carved pumpkin.");
             case GOLEM_NEEDS_CASTER -> Tr.lines("screen.dynamicvillages.why.golem_needs_caster.fix",
                     "A golem statue is done. A Druid or a\nMage has to wake it. Hire one, or see\nin the settings whose magic it asks for.");
             case GOLEM_MEND_NEEDS_IRON -> Tr.lines("screen.dynamicvillages.why.golem_mend_needs_iron.fix",
@@ -306,19 +314,29 @@ final class WorkReasonText {
             case NEEDS_MATERIALS -> Tr.lines("screen.dynamicvillages.why.needs_materials.fix",
                     "There is work, but storage has too\nlittle to make it from. Miners bring\nstone and coal, Lumberjacks bring\nwood. Your own doesn't count.");
             case ORDER_WAITS -> Tr.lines("screen.dynamicvillages.why.order_waits.fix",
-                    "What you asked for can't be made yet.\nThe Stock tab of a storage room says\nwhat it waits for.");
+                    "What you asked for can't be made yet.\nThe Orders tab of a storage room says\nwhat it waits for.");
             case BUILD_NEEDS_BLOCKS -> Tr.lines("screen.dynamicvillages.why.build_needs_blocks.fix",
                     "An order needs blocks the village has\nnone of. The Projects tab of its desk\nlists them. Right click it with blocks\nof your own to give them.");
             case BUILD_IN_THE_WAY -> Tr.lines("screen.dynamicvillages.why.build_in_the_way.fix",
                     "A full chest or another building's room\nis where it has to build. The spot has\nan outline. Clear it, and it builds on.");
             case BUILD_PAUSED -> Tr.lines("screen.dynamicvillages.why.build_paused.fix",
                     "You paused its order. Press Resume on\nthe Projects tab of its desk to let it\nbuild on.");
+            case BUILD_NO_STORAGE -> Tr.lines("screen.dynamicvillages.why.build_no_storage.fix",
+                    "Its pack is full and the village has no\nstorage room to empty it into. Hang a\nStorage token next to the door of a\nroom with chests.");
+            case BUILD_NO_FILE -> Tr.lines("screen.dynamicvillages.why.build_no_file.fix",
+                    "The blueprint file of an order can't be\nread. If it stays that way, cancel the\norder on the Projects tab of its desk\nand order it again.");
+            case BUILD_FAR -> Tr.lines("screen.dynamicvillages.why.build_far.fix",
+                    "Part of the site is asleep while nobody\nis near it. Go there, and it builds on.");
+            case BUILD_LATER -> Tr.lines("screen.dynamicvillages.why.build_later.fix",
+                    "Some blocks of its order can't go in or\ncome out yet. It tries again by itself\nin a moment.");
             case GOLEM_UPGRADE_WAITS -> Tr.lines("screen.dynamicvillages.why.golem_upgrade_waits.fix",
                     "You chose an upgrade for a golem.\nIt lacks a villager, goods or a better\nGolem Sculptor. Right click the Golem\nWorkshop's token to see which.");
             case SNOW_NEEDS_MAGE -> Tr.lines("screen.dynamicvillages.why.snow_needs_mage.fix",
                     "Only a Mage makes snow in a village.\nHire one, or switch its work on again.\nOr set the snow golems to 0 in the\nGolem Sculptor's settings.");
             case SNOW_NEEDS_MAGIC -> Tr.lines("screen.dynamicvillages.why.snow_needs_magic.fix",
                     "The Mage pays 1 amethyst shard or lapis\nfor a block of snow. There is none in\nstorage it may use. A Miner digs lapis.\nThe Mage's settings say what it may take.");
+            case GOLEM_PLINTH_TAKEN -> Tr.lines("screen.dynamicvillages.why.golem_plinth_taken.fix",
+                    "A block stands in the middle of the\nworkshop, where the next golem goes.\nTake it away and the work goes on.");
             case GOLEM_NO_WAY_OUT -> Tr.lines("screen.dynamicvillages.why.golem_no_way_out.fix",
                     "A golem made in here could not get out.\nIt needs a wooden door and free floor,\n2 blocks wide and 3 high, right inside\nand right outside of it.");
             case NEEDS_PUMPKIN -> Tr.lines("screen.dynamicvillages.why.needs_pumpkin.fix",
@@ -527,13 +545,16 @@ final class WorkReasonText {
                     Tr.s("screen.dynamicvillages.why.waiting_for_merchant.diary2", "No trader here right now. I'm ready when one comes."),
             };
             case NEEDS_BRUSH -> new String[] {
-                    Tr.s("screen.dynamicvillages.why.needs_brush.diary", "My brush wore out and there was no other to be had."),
+                    Tr.s("screen.dynamicvillages.why.needs_brush.diary", "I have no brush, and there's none for me anywhere."),
             };
             case NEEDS_LADDERS -> new String[] {
                     Tr.s("screen.dynamicvillages.why.needs_ladders.diary", "There's no ladder down into the pit. I'd need one to go on."),
             };
             case DIG_SITE_DUG_OUT -> new String[] {
                     Tr.s("screen.dynamicvillages.why.dig_site_dug_out.diary", "The pit is as deep as it goes. Nothing left to sift."),
+            };
+            case DIG_SITE_LADDER_BLOCKED -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.dig_site_ladder_blocked.diary", "I couldn't get onto my ladder. The spot beside it is no good any more."),
             };
             case DIG_SITE_REFILLING -> new String[] {
                     Tr.s("screen.dynamicvillages.why.dig_site_refilling.diary", "The pit has to fill up with earth first. That's druid's work."),
@@ -584,23 +605,40 @@ final class WorkReasonText {
                     Tr.s("screen.dynamicvillages.why.order_waits.diary", "There's an order on the wall I can't fill yet. It looks at me."),
             };
             case BUILD_NEEDS_BLOCKS -> new String[] {
-                    Tr.s("screen.dynamicvillages.why.build_needs_blocks.diary", "The build stands still. I've run out of blocks for it."),
-                    Tr.s("screen.dynamicvillages.why.build_needs_blocks.diary2", "No blocks, no walls. I looked after the other houses instead."),
+                    Tr.s("screen.dynamicvillages.why.build_needs_blocks.diary", "The build stands still. The blocks for it aren't there."),
+                    Tr.s("screen.dynamicvillages.why.build_needs_blocks.diary2", "No blocks, no walls. A builder can't build with good wishes."),
                     Tr.s("screen.dynamicvillages.why.build_needs_blocks.diary3", "I counted what the site still needs. Twice. Storage doesn't have it."),
             };
             case BUILD_IN_THE_WAY -> new String[] {
                     Tr.s("screen.dynamicvillages.why.build_in_the_way.diary", "Something stands right where I have to build, and it isn't mine to move."),
-                    Tr.s("screen.dynamicvillages.why.build_in_the_way.diary2", "The build is nearly there, but somebody's things are in the way."),
+                    Tr.s("screen.dynamicvillages.why.build_in_the_way.diary2", "I could go on building, if somebody's things weren't in the way."),
             };
             case BUILD_PAUSED -> new String[] {
-                    Tr.s("screen.dynamicvillages.why.build_paused.diary", "My build is on hold. I looked after the other houses instead."),
+                    Tr.s("screen.dynamicvillages.why.build_paused.diary", "My build is on hold. My hammer keeps asking about it."),
                     Tr.s("screen.dynamicvillages.why.build_paused.diary2", "The plans are rolled up for now. They'll keep."),
+            };
+            case BUILD_NO_STORAGE -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.build_no_storage.diary", "My pack is full to the top, and this village has no storage room to empty it into."),
+                    Tr.s("screen.dynamicvillages.why.build_no_storage.diary2", "I carry half a quarry on my back. A storage room would be a fine thing."),
+            };
+            case BUILD_NO_FILE -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.build_no_file.diary", "I unrolled the plan for my build and could not make out a single line of it."),
+            };
+            case BUILD_FAR -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.build_far.diary", "Half of my site lies too far off today. It has to wait for me."),
+            };
+            case BUILD_LATER -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.build_later.diary", "A few blocks would not go where they belong. I'll try them again."),
             };
             case GOLEM_UPGRADE_WAITS -> new String[] {
                     Tr.s("screen.dynamicvillages.why.golem_upgrade_waits.diary", "The drawing for the golem's new part hangs on the wall. We are not all there yet, it and I."),
             };
             case SNOW_NEEDS_MAGE -> new String[] {
                     Tr.s("screen.dynamicvillages.why.snow_needs_mage.diary", "A snow golem would be lovely. For that we'd need a Mage."),
+            };
+            case GOLEM_PLINTH_TAKEN -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.golem_plinth_taken.diary", "Somebody left a block right where my golem goes. I walked round it twice. It is still there."),
+                    Tr.s("screen.dynamicvillages.why.golem_plinth_taken.diary2", "I can't build a golem round somebody else's block. I did think about it."),
             };
             case GOLEM_NO_WAY_OUT -> new String[] {
                     Tr.s("screen.dynamicvillages.why.golem_no_way_out.diary", "A golem won't fit through that door. I'm not starting something that can't come out."),

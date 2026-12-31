@@ -7,6 +7,7 @@ import com.alex.test.ui.WorkRoomMenu;
 import com.alex.test.ui.screen.mayor.MayorStatsScreen;
 import com.alex.test.village.brain.WorkReason;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -14,10 +15,13 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.Item;
@@ -25,8 +29,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -43,28 +51,39 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 /**
  * The window of a room villagers work in, from its token or through the Mayor: a cutaway of the room as it stands with
  * its workers in it, orange tiles where one stands to work and green ones where somebody works now, and red blocks that
- * are of no use; beside it a panel with tabs. What they make now and next hangs on the wall as order slips. The Kitchen
+ * are of no use; beside it a panel with tabs. What they make now and next is a row on top of the first tab. The Kitchen
  * ({@link KitchenRoomScreen}), the Forge ({@link ForgeRoomScreen}), the School ({@link SchoolRoomScreen}), the
- * Library ({@link LibraryRoomScreen}) and the Merchant Stall ({@link StallRoomScreen}) fill in what is theirs; how it is drawn is {@link WorkRoomLook}'s.
+ * Library ({@link LibraryRoomScreen}), the Infirmary ({@link InfirmaryRoomScreen}), the Merchant Stall ({@link StallRoomScreen}), the Archery Range ({@link ArcheryRangeScreen})
+ * and the Watchtower ({@link WatchtowerScreen}) fill in what is theirs; how it is drawn is {@link WorkRoomLook}'s.
  *
  * <p>The room is drawn as in the Tavern's window ({@link TavernRoomScreen}).
  */
 abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> extends AbstractContainerScreen<M> {
-    /** {@code RAIL_H}: the strip of wall under the header that the order slips hang on. */
-    private static final int PAD = 8, HEAD_H = 26, RAIL_H = 33, BUTTON_H = 18, SIDE_W = 192, TAB_H = 22, SHUT_TAB_W = 32, TAB_GAP = 4, STATUS_H = 55;
+    /** {@code RAIL_H}: the strip of wall under the header that the tabs stand on; the room reaches up beside them. */
+    static final int PAD = 8, SIDE_W = 192;
+    static final int HEAD_H = 26, RAIL_H = 33, BUTTON_H = 18, TAB_H = 22, TAB_GAP = 4, STATUS_H = 55, STEADY_TABS = 3;
+    private static final int SHUT_TAB_W = 32;
     private static final int ROW_H = 14, PIECE_H = 19, BAR_W = 4, SCROLL_STEP = 14, REBUILD_TICKS = 20;
-    static final int LINE = 10;
+    static final int LINE = 10, BIG_BUTTON_H = 22;
+    private static final int HOVER_W = 200, STEP = 16, STEP_H = 22, STEP_VALUE = 62;
     /** A worker's picture: its size, how big the worker is in it and how far down, so that head and shoulders show. */
-    private static final int FACE_W = 32, FACE_H = 42, FACE_SCALE = 34;
+    static final int FACE_W = 32, FACE_H = 42;
+    private static final int FACE_SCALE = 34;
     private static final float FACE_DOWN = 0.55F;
+    /** The same for a head alone, and how high a row with one is. */
+    static final int HEAD = 24, PERSON_H = 30;
+    private static final int HEAD_SCALE = 30;
+    private static final float HEAD_DOWN = 0.74F;
 
     /** Where somebody stands to work: free, and taken now. */
     static final int SPOT = 0xFFE08A3C, USED = StorageUi.ACCENT;
     static final int BAD = 0xFFC7342B;
+    private static final int TOKEN = 0xFFE6D49A;
 
     private static final float[] HOVER_TINT = {1f, 0.95f, 0.8f};
     private static final float[] LIT_TINT = {1f, 0.86f, 0.4f};
@@ -85,7 +104,10 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
      * Something a worker makes, or is to make. {@code aside}: only on the way to something else, so it gets no slip of its own before it is made.
      * {@code share}: how much of it is done; {@code mark}: what stands in the corner of its picture, else how many.
      */
-    record Work(Item item, int count, boolean now, boolean ordered, boolean aside, List<Component> words, double share, @Nullable String mark) {
+    record Work(ItemStack stack, int count, boolean now, boolean ordered, boolean aside, List<Component> words, double share, @Nullable String mark) {
+        Work(Item item, int count, boolean now, boolean ordered, boolean aside, List<Component> words, double share, @Nullable String mark) {
+            this(new ItemStack(item), count, now, ordered, aside, words, share, mark);
+        }
         Work(Item item, int count, boolean now, boolean ordered, boolean aside, List<Component> words) {
             this(item, count, now, ordered, aside, words, 1, null);
         }
@@ -95,12 +117,15 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     /** One worker: what it does now in words, with their colour, and what it makes. */
     record Worker(int entityId, String name, int level, boolean inside, String doing, int ink, List<Component> words, List<Work> list) {}
 
-    /** An order slip on the wall. {@code top}: the colour of the line along its top, drawn for {@code share} of it; 0 for none. {@code past}: over and done with, so it is faded. */
+    /** Something made, waiting or planned, in the row on top of the first tab. {@code top}: the colour of the line under it, drawn for {@code share} of it; 0 for none. {@code past}: over and done with, so it is faded. */
     record Slip(ItemStack stack, @Nullable String count, int top, double share, boolean ordered, boolean past, List<Component> words, Collection<BlockPos> lights) {
         Slip(ItemStack stack, @Nullable String count, int top, double share, boolean ordered, List<Component> words, Collection<BlockPos> lights) {
             this(stack, count, top, share, ordered, false, words, lights);
         }
     }
+
+    /** A place that draws itself; {@code key}: everything it reads from the world, equal keys draw the same blocks. */
+    record Own(List<Object> key, Consumer<RoomSchematicView> draw) {}
 
     /** What a colour in the room means. */
     record Key(int color, String label) {}
@@ -115,14 +140,17 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     private final RoomSchematicView view = new RoomSchematicView(new RoomSchematicView.Styler() {
         @Override public float[] tint(BlockPos target, boolean hovered) {
             if (!lit.isEmpty()) return lit.contains(target) ? LIT_TINT : DIM_TINT;
+            float[] own = tintOf(target, hovered);
+            if (own != null) return own;
             if (useless.contains(target)) return hovered ? STUCK_HOVER_TINT : STUCK_TINT;
             return hovered ? HOVER_TINT : RoomSchematicView.NO_TINT;
         }
         @Override public int boxColor(BlockPos target, int base, boolean hovered) {
             if (!lit.isEmpty() && !lit.contains(target)) return dim(base);
-            return hovered || !lit.isEmpty() ? RoomSchematicView.lighten(base) : base;
+            Integer own = lit.isEmpty() ? boxColorOf(target, base, hovered) : null;
+            return own != null ? own : hovered || !lit.isEmpty() ? RoomSchematicView.lighten(base) : base;
         }
-    });
+    }, startPitch());
 
     private final List<Hit> hits = new ArrayList<>();
     /** What hovering a target in the room says. */
@@ -137,7 +165,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     /** Everything the last build read from the world: equal keys draw the same blocks. */
     @Nullable private List<Object> builtBlocks;
     private int seenVersion, ticks;
-    private int tab, scroll, contentHeight;
+    private int tab, scroll, contentHeight, wanted = -1;
     private int hitTop = Integer.MIN_VALUE, hitBottom = Integer.MAX_VALUE;
     private boolean draggingBar, roomShown;
 
@@ -163,9 +191,12 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     /** The blocks somebody works at now. */
     abstract Set<BlockPos> used();
     abstract List<Worker> workers();
-    /** Slips that hang behind the workers' own. */
-    abstract List<Slip> moreSlips(boolean anyWork);
-    abstract String noSlips();
+    /** What the row of slips on top of the first tab is called; null for a window without one. */
+    @Nullable String slipTitle() { return null; }
+    /** Slips behind the workers' own. */
+    List<Slip> moreSlips(boolean anyWork) { return List.of(); }
+    /** What stands there while there is nothing to show. */
+    String noSlips() { return ""; }
     /** Gives every block, tile and worker of the room its hover text, with {@link #tip}. */
     abstract void describe(@Nullable ClientLevel world);
     abstract List<Tip> tips();
@@ -173,17 +204,53 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     List<Key> keys() {
         return List.of(new Key(SPOT, placeName()), new Key(USED, Tr.s("screen.dynamicvillages.kitchen.key.used", "In use")));
     }
+    /** Cells that belong to the room though nobody stands in them, as a pen's pond: no wall is drawn before them. */
+    Set<BlockPos> inside() { return Set.of(); }
+
     /** Tiles marked besides those to work from, with their colour. */
     Map<BlockPos, Integer> morePads() { return Map.of(); }
     /** Who else belongs in the room, by entity number, with the hover text. */
     Map<Integer, List<Component>> others() { return Map.of(); }
+    /** True for a place that is no room (a pit, a tunnel): {@link #own} draws it instead of the {@link #model}. */
+    boolean drawsItself() { return false; }
+    /** The place as it draws itself, with its hover texts given by {@link #tip}; null while there is nothing to show. */
+    @Nullable Own own(@Nullable ClientLevel world) { return null; }
+    /** What stands in the view while there is nothing to show. */
+    String unseenWords() { return Tr.s("screen.dynamicvillages.room.unavailable", "Room unavailable now"); }
     /** Walls and a door round it; a stall in the open has neither. */
     boolean walled() { return true; }
+    /** False for a place so big that its real blocks would be slow: it is drawn as flat slabs. */
+    boolean real() { return true; }
     /** Draws what stands beside a place that is not {@link #walled}; {@code drawn}: the cells that are drawn already. */
     void addOutside(RoomSchematicView view, ClientLevel world, Set<BlockPos> drawn) {}
+    /** Marks on the ground besides tiles, drawn over the floor; {@code world} is null when the room is not loaded. */
+    void addMarks(RoomSchematicView view, @Nullable ClientLevel world) {}
+    /** Blocks drawn that lie further than two above or three beside the floor: a change of one draws the room anew. */
+    Collection<BlockPos> farBlocks() { return List.of(); }
+    /** How steep the room is seen from at first, in radians. Asked while the window is being made: only a fixed number. */
+    double startPitch() { return RoomSchematicView.DEFAULT_PITCH; }
+    /** Something drawn over the room, cut to its view. */
+    void renderOver(GuiGraphics graphics, RoomSchematicView view, int left, int top, int right, int bottom) {}
+    /** An own colour for a block of the room, as one that is picked; null for the usual. Asked every frame. */
+    @Nullable float[] tintOf(BlockPos target, boolean hovered) { return null; }
+    /** The same for a plain box that stands for the block. */
+    @Nullable Integer boxColorOf(BlockPos target, int base, boolean hovered) { return null; }
+    /** Draws one of the model's places its own way; false for the usual. {@code pieces}: every piece of furniture. */
+    boolean addPlace(RoomSchematicView view, @Nullable ClientLevel world, BlockPos pos, Set<BlockPos> pieces) { return false; }
+    /** A click in the room that was no turn of it, on a block with a target or on nothing (null). */
+    void clicked(@Nullable BlockPos target, boolean shift) {}
+    /** The player leaves by a key or back to the Mayor; the server still knows the window as open. */
+    void leaving() {}
+    /** How high a strip that stays put above the page of a tab is, and one below it. */
+    /** Whether the card on top of the panel is shown; without it the page begins there. */
+    boolean hasStatus(int tab) { return true; }
+    int headHeight(int tab) { return 0; }
+    int footHeight(int tab) { return 0; }
+    void renderHead(GuiGraphics graphics, int tab, int x, int y, int width, int mouseX, int mouseY) {}
+    void renderFoot(GuiGraphics graphics, int tab, int x, int y, int width, int mouseX, int mouseY) {}
     /** What hovering the block the menu calls its door says. */
     List<Component> doorWords() { return Tr.lines("screen.dynamicvillages.room.door", "Door"); }
-    /** The four tabs, in order. */
+    /** The tabs, in order: three or four; of three, a label must not change while the window is open, or the tabs would move. */
     abstract List<Tab> tabs(List<Tip> tips);
     /** The words and bars of the card on top, the same on every tab. */
     abstract void renderStatus(GuiGraphics graphics, int x, int y, int width);
@@ -207,10 +274,15 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         if (++ticks % REBUILD_TICKS == 0) buildRoom();
     }
 
-    private void buildRoom() {
+    /** Draws the room anew, with its hover texts; blocks that are the same stay recorded. */
+    final void buildRoom() {
+        if (drawsItself()) {
+            buildOwn();
+            return;
+        }
         Model room = model();
         ClientLevel world = Minecraft.getInstance().level;
-        ClientLevel source = world != null && world.isLoaded(menu.doorPos()) ? world : null;
+        ClientLevel source = real() && hasPlace(world, room.floor()) ? world : null;
         findStoreys(room);
         List<Object> key = blockKey(source, room);
         if (key.equals(builtBlocks)) view.clearKeepingBlocks();
@@ -230,7 +302,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         Map<BlockPos, BlockPos> pieces = new LinkedHashMap<>();
         for (Place place : room.places()) if (shown(place.pos())) pieces.put(place.pos(), place.pos());
         for (BlockPos pos : shown(useless)) pieces.put(pos, pos);
-        if (source != null) for (BlockPos pos : otherFurniture(source, tiles, pieces.keySet())) pieces.putIfAbsent(pos, null);
+        if (source != null) for (BlockPos pos : otherFurniture(source, tiles, pieces.keySet(), !walled())) pieces.putIfAbsent(pos, null);
 
         Set<BlockPos> objects = pieces.keySet();
         List<BlockPos> doors = walled() && shown(menu.doorPos()) ? RoomSchematicView.doorCells(source, menu.doorPos()) : List.of();
@@ -238,6 +310,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         Set<BlockPos> inside = new HashSet<>(floor);
         inside.addAll(objects);
         inside.addAll(doors);
+        inside.addAll(inside());
         view.centerOn(inside);
         view.addShell(source, floor, inside, doors, menu.doorPos(), "D", walled());
         if (source != null) {
@@ -247,7 +320,9 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
                 if (!objects.contains(tile)) view.addDraw(source, tile, 0, null);
             }
         }
-        pieces.forEach((pos, target) -> addPiece(source, pos, target, objects));
+        pieces.forEach((pos, target) -> {
+            if (target == null || !addPlace(view, source, pos, objects)) addPiece(source, pos, target, objects);
+        });
 
         // Taken spots first: a tile two blocks share is drawn once.
         Set<BlockPos> padded = new HashSet<>();
@@ -257,10 +332,28 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         morePads().forEach((tile, color) -> {
             if (shown(tile)) addPad(source, tile, color, 0.14, padded);
         });
+        addMarks(view, source);
         if (world != null) for (Worker worker : workers()) if (worker.inside()) addWorker(world, worker.entityId());
         if (world != null) for (int entityId : others().keySet()) addWorker(world, entityId);
         view.finish();
         describe(source);
+    }
+
+    private void buildOwn() {
+        viewTips.clear();
+        Own own = own(Minecraft.getInstance().level);
+        roomShown = own != null;
+        // Recording the blocks is the slow part: while only villagers move, the recorded ones stay.
+        if (own != null && own.key().equals(builtBlocks)) view.clearKeepingBlocks();
+        else view.clear();
+        builtBlocks = own == null ? null : own.key();
+        if (own != null) own.draw().accept(view);
+        view.finish();
+    }
+
+    /** Whether this game has all of the place: one at the edge of sight would be drawn half real and half as grey slabs. */
+    final boolean hasPlace(@Nullable ClientLevel world, Collection<BlockPos> floor) {
+        return world != null && world.isLoaded(menu.doorPos()) && floor.stream().allMatch(world::isLoaded);
     }
 
     private void addStand(@Nullable ClientLevel world, Place place, int color, Set<BlockPos> padded) {
@@ -287,6 +380,21 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
                 tile.getZ() + 1 - inset, color, tile, null, 0, true);
     }
 
+    /** A block drawn whole that is not in {@code done} yet. */
+    static void addWhole(RoomSchematicView view, ClientLevel world, BlockPos pos, Set<BlockPos> done) {
+        if (done.add(pos) && view.addDraw(world, pos, 0, null)) view.addBlockBox(pos, 0, 1, null, null);
+    }
+
+    /** The framed token as it hangs there; a small box where the game does not have it (yet). */
+    static void addToken(RoomSchematicView view, ClientLevel world, BlockPos frame, BlockPos target) {
+        boolean hangs = false;
+        for (ItemFrame one : world.getEntitiesOfClass(ItemFrame.class, new AABB(frame))) {
+            hangs |= view.addEntity(one.getId(), one.getType(), target, 0);
+        }
+        view.addBox(frame.getX() + 0.34, frame.getY() + 0.34, frame.getZ() + 0.34, frame.getX() + 0.66, frame.getY() + 0.66, frame.getZ() + 0.66,
+                TOKEN, target, null, 0, !hangs);
+    }
+
     /** A worker in the room, live: drawn where they are each frame. */
     private void addWorker(ClientLevel world, int entityId) {
         Entity entity = world.getEntity(entityId);
@@ -299,9 +407,19 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         view.addEntity(entityId, entity.getType(), targetOf(entityId), 0);
     }
 
+    private static final int PERSON_Y = -100000;
+
     /** Workers have no tile of their own in the view: a made-up cell far below the world names each. */
     static BlockPos targetOf(int entityId) {
-        return new BlockPos(entityId, -100000, 0);
+        return new BlockPos(entityId, PERSON_Y, 0);
+    }
+
+    /** The tile somebody drawn in the room stands on, or the target itself when it is no person or animal. */
+    @Nullable static BlockPos tileUnder(BlockPos target) {
+        if (target.getY() != PERSON_Y) return target;
+        ClientLevel world = Minecraft.getInstance().level;
+        Entity entity = world == null ? null : world.getEntity(target.getX());
+        return entity == null ? null : entity.blockPosition();
     }
 
     /** What to light up for a worker: itself, while it is in the room. */
@@ -317,9 +435,9 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
 
     /**
      * Tables, bars and anything else standing in the room: a solid block next to the floor (or next to other furniture)
-     * with nothing tall on it. A wall has more wall on it, so it is left to the cutaway rim.
+     * with nothing tall on it. A wall has more wall on it, so it is left to the cutaway rim. {@code toFence}: a fence ends the look.
      */
-    private static Set<BlockPos> otherFurniture(ClientLevel world, Collection<BlockPos> tiles, Set<BlockPos> known) {
+    private static Set<BlockPos> otherFurniture(ClientLevel world, Collection<BlockPos> tiles, Set<BlockPos> known, boolean toFence) {
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (BlockPos t : tiles) {
             minX = Math.min(minX, t.getX() - 2); maxX = Math.max(maxX, t.getX() + 2);
@@ -340,7 +458,8 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
                 if (state.isAir() || state.getBlock() instanceof DoorBlock
                         || state.getCollisionShape(world, at).isEmpty() || !isLow(world, at.above())) continue;
                 found.add(at);
-                open.add(at);
+                // Behind the fence of a yard lies the land around it, which is not part of it.
+                if (!toFence || !(state.getBlock() instanceof FenceBlock || state.getBlock() instanceof WallBlock || state.getBlock() instanceof FenceGateBlock)) open.add(at);
             }
         }
         return found;
@@ -377,7 +496,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     }
 
     /** Where feet stand on a tile: on a carpet lying in it, else on the top of the block under it. */
-    private static double standTop(@Nullable ClientLevel world, BlockPos tile) {
+    static double standTop(@Nullable ClientLevel world, BlockPos tile) {
         if (world == null) return tile.getY() - 0.03;
         VoxelShape here = world.getBlockState(tile).getCollisionShape(world, tile);
         if (!here.isEmpty() && here.max(Direction.Axis.Y) <= 0.25) return tile.getY() + here.max(Direction.Axis.Y);
@@ -399,6 +518,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
             max = BlockPos.max(max, t);
         }
         for (BlockPos pos : BlockPos.betweenClosed(min.offset(-3, -1, -3), max.offset(3, 2, 3))) key.add(source.getBlockState(pos));
+        for (BlockPos pos : farBlocks()) key.add(source.getBlockState(pos));
         return key;
     }
 
@@ -421,7 +541,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         if (storey >= storeys.size()) storey = -1;
     }
 
-    private boolean shown(BlockPos pos) {
+    final boolean shown(BlockPos pos) {
         if (storey < 0 || storey >= storeys.size()) return true;
         int[] range = storeys.get(storey);
         return pos.getY() >= range[0] && pos.getY() <= range[1] + 1;
@@ -475,18 +595,18 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     }
 
     // =========================================================================
-    // Layout: the header, the wall the order slips hang on, the opening with the room; the panel to the right of them
+    // Layout: the header, the opening with the room; the tabs and the panel to the right of it
     // =========================================================================
 
     private static String resetLabel() { return Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"); }
     private int viewLeft() { return leftPos + PAD + 2; }
-    private int viewTop() { return topPos + HEAD_H + RAIL_H; }
+    private int viewTop() { return tabY() + 1; }
     final int viewRight() { return sideLeft() - 10; }
     private int viewBottom() { return topPos + imageHeight - PAD - 2; }
     private int sideLeft() { return leftPos + imageWidth - PAD - SIDE_W; }
     private int tabY() { return topPos + HEAD_H + 5; }
     /** Level with the frame of the room; the wall shows between the tabs and the panel, so neither covers the other's border. */
-    private int pageTop() { return viewTop() - 1; }
+    private int pageTop() { return topPos + HEAD_H + RAIL_H - 1; }
     private int pageBottom() { return topPos + imageHeight - PAD; }
     private int contentX() { return sideLeft() + 5; }
     private int fullWidth() { return SIDE_W - 10; }
@@ -498,8 +618,9 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     private int mayorX() { return resetX() - TAB_GAP - mayorWidth(); }
     /** Where the floor buttons must stop: before the Mayor button when there is one, else before Reset. */
     private int floorsRight() { return (fromMayor() ? mayorX() : resetX()) - TAB_GAP; }
-    private int bandTop() { return pageTop() + STATUS_H; }
-    private int bandBottom() { return pageBottom() - 3; }
+    private int headTop() { return pageTop() + (hasStatus(tab) ? STATUS_H : 5); }
+    private int bandTop() { return headTop() + headHeight(tab); }
+    private int bandBottom() { return pageBottom() - 3 - footHeight(tab); }
     private int bandHeight() { return bandBottom() - bandTop(); }
     private int scrollMax() { return Math.max(0, contentHeight - bandHeight()); }
     private int bandWidth() { return fullWidth() - (scrollMax() > 0 ? BAR_W + 4 : 0); }
@@ -513,9 +634,13 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         int x = leftPos, y = topPos;
         drawWall(graphics, x, y, imageWidth, imageHeight, HEAD_H);
         graphics.renderFakeItem(new ItemStack(token()), x + PAD, y + 4);
-        graphics.drawString(font, title, x + PAD + 21, y + 8, StorageUi.TEXT, false);
-        floorButtons(graphics, mouseX, mouseY);
+        String name = titleText();
+        graphics.drawString(font, name, titleX(), y + 8, StorageUi.TEXT, false);
+        floorButtons(graphics, titleX() + font.width(name) + TAB_GAP * 2, mouseX, mouseY);
         headButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(), false, mouseX, mouseY, view::resetCamera);
+        // Over the button's own area, which has no words.
+        hit(resetX(), topPos + (HEAD_H - 2 - BUTTON_H) / 2, resetWidth(), BUTTON_H, view::resetCamera,
+                Tr.lines("screen.dynamicvillages.room.reset.tip", "Shows the room as it was at first.\nDrag to turn it, scroll to zoom,\nright drag to move it."), List.of());
         if (fromMayor()) {
             headButton(graphics, mayorX(), mayorWidth(), Items.WRITABLE_BOOK, mayorLabel(), false, mouseX, mouseY, this::backToMayor);
         }
@@ -524,23 +649,63 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         view.render(graphics, font);
         WorkRoomLook.frame(graphics, viewLeft(), viewTop(), viewRight(), viewBottom());
         if (!roomShown) {
-            graphics.drawCenteredString(font, trim(Tr.s("screen.dynamicvillages.room.unavailable", "Room unavailable now"),
-                    viewRight() - viewLeft() - 8), (viewLeft() + viewRight()) / 2, (viewTop() + viewBottom()) / 2 - 4, StorageUi.MUTED);
+            List<FormattedCharSequence> lines = font.split(Component.literal(unseenWords()), viewRight() - viewLeft() - 24);
+            int lineY = (viewTop() + viewBottom() - lines.size() * LINE) / 2;
+            for (FormattedCharSequence line : lines) {
+                graphics.drawCenteredString(font, line, (viewLeft() + viewRight()) / 2, lineY, StorageUi.MUTED);
+                lineY += LINE;
+            }
+        }
+        if (roomShown) {
+            graphics.enableScissor(viewLeft(), viewTop(), viewRight(), viewBottom());
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, 361);
+            renderOver(graphics, view, viewLeft(), viewTop(), viewRight(), viewBottom());
+            graphics.pose().popPose();
+            graphics.disableScissor();
         }
         renderKey(graphics);
-        renderSlips(graphics, mouseX, mouseY);
         renderPanel(graphics, mouseX, mouseY);
     }
 
-    /** One button per floor for a room with an upstairs. */
-    private void floorButtons(GuiGraphics graphics, int mouseX, int mouseY) {
+    private int titleX() { return leftPos + PAD + 21; }
+
+    /** What the title says where the whole of it leaves no room for the buttons. */
+    Component shortTitle() { return title; }
+
+    /** The title as far as it fits beside the buttons: whole, else the short one, else cut off. */
+    private String titleText() {
+        int room = floorsRight() - titleX() - (storeys.size() < 2 ? 0 : TAB_GAP * 2 + allFloorsWidth());
+        String whole = title.getString();
+        return font.width(whole) <= room ? whole : trim(shortTitle().getString(), Math.max(room, floorsRight() - titleX() - TAB_GAP * 2 - floorWidth(-1)));
+    }
+
+    private static String floorLabel(int floor) {
+        return floor < 0 ? Tr.s("screen.dynamicvillages.room.all_floors", "All floors") : Tr.s("screen.dynamicvillages.room.floor", "Floor %s", floor + 1);
+    }
+
+    private int floorWidth(int floor) { return font.width(floorLabel(floor)) + 16; }
+
+    private int allFloorsWidth() {
+        int width = -TAB_GAP;
+        for (int i = -1; i < storeys.size(); i++) width += floorWidth(i) + TAB_GAP;
+        return width;
+    }
+
+    /** One button per floor for a room with an upstairs; one that goes on to the next floor where they do not all fit. */
+    private void floorButtons(GuiGraphics graphics, int x, int mouseX, int mouseY) {
         if (storeys.size() < 2) return;
-        int x = leftPos + PAD + 21 + font.width(title) + TAB_GAP * 2;
+        if (x + allFloorsWidth() > floorsRight()) {
+            if (x + floorWidth(storey) > floorsRight()) return;
+            headButton(graphics, x, floorWidth(storey), null, floorLabel(storey), true, mouseX, mouseY, () -> {
+                storey = storey + 1 < storeys.size() ? storey + 1 : -1;
+                buildRoom();
+            });
+            return;
+        }
         for (int i = -1; i < storeys.size(); i++) {
-            String label = i < 0 ? Tr.s("screen.dynamicvillages.room.all_floors", "All floors")
-                    : Tr.s("screen.dynamicvillages.room.floor", "Floor %s", i + 1);
-            int width = font.width(label) + 16;
-            if (x + width > floorsRight()) return;
+            String label = floorLabel(i);
+            int width = floorWidth(i);
             int pick = i;
             headButton(graphics, x, width, null, label, storey == i, mouseX, mouseY, () -> {
                 storey = pick;
@@ -551,6 +716,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
     }
 
     private void backToMayor() {
+        leaving();
         MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
         PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
     }
@@ -568,30 +734,46 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         hit(x, y, width, BUTTON_H, action, List.of(), List.of());
     }
 
-    /** In a corner of the view: what the coloured tiles are, and how to turn the room when there is space for it. */
+    /** In a corner of the view: what the colours are, in as many lines as they need, and how to turn the room when the last has space for it. */
     private void renderKey(GuiGraphics graphics) {
         graphics.pose().pushPose();
         // Over the room, which reaches up to 340; hover texts are at 400.
         graphics.pose().translate(0, 0, 361);
-        int x = viewLeft() + 6, y = viewBottom() - 13;
-        for (Key key : keys()) x = keyEntry(graphics, x, y, key.color(), key.label());
+        int left = viewLeft() + 6, room = viewRight() - 6 - left, x = 0;
+        List<Key> keys = keys();
+        int[] at = new int[keys.size()], row = new int[keys.size()];
+        int rows = 0;
+        for (int i = 0; i < at.length; i++) {
+            int width = 12 + font.width(keys.get(i).label());
+            if (x > 0 && x + width > room) {
+                rows++;
+                x = 0;
+            }
+            at[i] = x;
+            row[i] = rows;
+            x += width + 10;
+        }
+        int bottom = viewBottom() - 13;
+        // In a very narrow view the colours would cover the room they are about.
+        if (rows > 3) {
+            graphics.pose().popPose();
+            return;
+        }
+        for (int i = 0; i < at.length; i++) {
+            int keyX = left + at[i], y = bottom - (rows - row[i]) * (LINE + 1);
+            graphics.fill(keyX, y, keyX + 8, y + 8, keys.get(i).color());
+            graphics.drawString(font, trim(keys.get(i).label(), room - 12), keyX + 12, y, StorageUi.MUTED, true);
+        }
         String hint = Tr.s("screen.dynamicvillages.kitchen.view.hint", "Drag to turn, scroll to zoom");
-        if (x + 8 + font.width(hint) <= viewRight() - 6) {
-            graphics.drawString(font, hint, viewRight() - 6 - font.width(hint), y, StorageUi.MUTED, true);
+        if (x + 8 + font.width(hint) <= room) {
+            graphics.drawString(font, hint, left + room - font.width(hint), bottom, StorageUi.MUTED, true);
         }
         graphics.pose().popPose();
     }
 
-    private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
-        if (x + 11 + font.width(label) > viewRight() - 6) return x;
-        graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 12, y, StorageUi.MUTED, true);
-        return x + 12 + font.width(label) + 10;
-    }
-
     /**
-     * What all workers make now and next, as order slips on the wall: everybody's first thing, then everybody's second.
-     * What is only on the way to something else hangs there only while it is made.
+     * What all workers make now and next: everybody's first thing, then everybody's second.
+     * What is only on the way to something else is there only while it is made.
      */
     List<Slip> workSlips() {
         List<Slip> slips = new ArrayList<>();
@@ -610,21 +792,29 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         return slips;
     }
 
-    private void renderSlips(GuiGraphics graphics, int mouseX, int mouseY) {
+    /** The row on top of the first tab: what is made now with a line under it, what comes next, what waits. Two lines of them at most; returns where it ends. */
+    private int renderSlips(GuiGraphics graphics, String title, int x, int y, int width, int mouseX, int mouseY) {
         List<Slip> slips = new ArrayList<>(workSlips());
         slips.addAll(moreSlips(!slips.isEmpty()));
-        int x = viewLeft() + 1, y = topPos + HEAD_H + 1;
-        for (Slip slip : slips) {
-            if (x + WorkRoomLook.SLIP_W > viewRight()) return;
-            WorkRoomLook.slip(graphics, font, x, y, slip, StorageUi.inside(mouseX, mouseY, x, y, WorkRoomLook.SLIP_W, WorkRoomLook.SLIP_H));
-            hit(x, y, WorkRoomLook.SLIP_W, WorkRoomLook.SLIP_H, null, slip.words(), slip.lights());
-            x += WorkRoomLook.SLIP_STEP;
+        graphics.drawString(font, trim(title, width), x + 1, y + 2, StorageUi.GOLD, false);
+        y += LINE + 4;
+        if (slips.isEmpty()) return drawNote(graphics, noSlips(), x + 1, y, width - 2, StorageUi.MUTED) + 4;
+        int perLine = (width - 2 + WorkRoomLook.SLOT_STEP - WorkRoomLook.SLOT) / WorkRoomLook.SLOT_STEP, high = WorkRoomLook.SLOT + 6;
+        int shown = Math.min(slips.size(), perLine * 2);
+        for (int i = 0; i < shown; i++) {
+            Slip slip = slips.get(i);
+            int slotX = x + 1 + i % perLine * WorkRoomLook.SLOT_STEP, slotY = y + i / perLine * high;
+            WorkRoomLook.slot(graphics, slotX, slotY, StorageUi.inside(mouseX, mouseY, slotX, slotY, WorkRoomLook.SLOT, WorkRoomLook.SLOT), slip.ordered() ? WorkRoomLook.ORDERED : 0);
+            DishView.item(graphics, font, slip.stack(), slip.count(), slotX, slotY, false);
+            if (slip.past()) WorkRoomLook.veil(graphics, slotX, slotY);
+            if (slip.top() != 0) WorkRoomLook.under(graphics, slotX, slotY + WorkRoomLook.SLOT + 1, slip.share(), slip.top());
+            hit(slotX, slotY, WorkRoomLook.SLOT, WorkRoomLook.SLOT + 3, null, slip.words(), slip.lights());
         }
-        if (slips.isEmpty()) graphics.drawString(font, trim(noSlips(), viewRight() - x), x + 2, y + 11, StorageUi.TEXT, true);
+        return y + (shown + perLine - 1) / perLine * high + 2;
     }
 
     static Slip slipOf(Work work, List<Component> words, Collection<BlockPos> lights) {
-        return new Slip(new ItemStack(work.item()), work.corner(), work.now() ? WorkRoomLook.SLIP_NOW : 0, work.share(), work.ordered(), words, lights);
+        return new Slip(work.stack(), work.corner(), work.now() ? WorkRoomLook.SLIP_NOW : 0, work.share(), work.ordered(), words, lights);
     }
 
     /** Whether any of these rows of pixels lie in the part of the scrolling band on screen. */
@@ -643,15 +833,19 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         List<Tip> tips = tips();
         List<Tab> tabs = tabs(tips);
         VillagerScreen.drawPanel(graphics, sideLeft(), pageTop(), SIDE_W, pageBottom() - pageTop(), StorageUi.PANEL);
+        int[] widths = tabWidths(font, tabs, tab, SIDE_W);
         for (int i = 0, tabX = sideLeft(); i < tabs.size(); i++) {
-            int tabWidth = i == tab ? SIDE_W - (tabs.size() - 1) * (SHUT_TAB_W + TAB_GAP) : SHUT_TAB_W;
-            tabButton(graphics, i, tabX, tabWidth, tabs.get(i), mouseX, mouseY);
-            tabX += tabWidth + TAB_GAP;
+            tabButton(graphics, i, tabX, widths[i], tabs.get(i), tabs.size() <= STEADY_TABS, mouseX, mouseY);
+            tabX += widths[i] + TAB_GAP;
         }
-        WorkRoomLook.card(graphics, contentX(), pageTop() + 5, fullWidth(), STATUS_H - 10);
-        renderStatus(graphics, contentX() + 5, pageTop() + 10, fullWidth() - 10);
+        if (hasStatus(tab)) {
+            WorkRoomLook.card(graphics, contentX(), pageTop() + 5, fullWidth(), STATUS_H - 10);
+            renderStatus(graphics, contentX() + 5, pageTop() + 10, fullWidth() - 10);
+        }
 
         int x = contentX();
+        if (headHeight(tab) > 0) renderHead(graphics, tab, x, headTop(), fullWidth(), mouseX, mouseY);
+        if (footHeight(tab) > 0) renderFoot(graphics, tab, x, bandBottom(), fullWidth(), mouseX, mouseY);
         scroll = Mth.clamp(scroll, 0, scrollMax());
         int bandTop = bandTop(), bandBottom = bandBottom();
         int hoverY = mouseY >= bandTop && mouseY < bandBottom ? mouseY : Integer.MIN_VALUE / 2;
@@ -661,30 +855,67 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         graphics.enableScissor(sideLeft(), bandTop, sideLeft() + SIDE_W, bandBottom);
         int end;
         try {
-            end = renderPage(graphics, tab, tips, x, tab == 0 ? top : top + 2, bandWidth(), mouseX, mouseY, hoverY);
+            String slips = tab == 0 ? slipTitle() : null;
+            int from = slips != null ? renderSlips(graphics, slips, x, top, bandWidth(), mouseX, hoverY) : tab == 0 ? top : top + 2;
+            end = renderPage(graphics, tab, tips, x, from, bandWidth(), mouseX, mouseY, hoverY);
         } finally {
             graphics.disableScissor();
             hitTop = Integer.MIN_VALUE;
             hitBottom = Integer.MAX_VALUE;
         }
         contentHeight = end - top;
+        if (wanted >= 0) scroll = Mth.clamp(wanted, 0, scrollMax());
+        wanted = -1;
         if (scrollMax() > 0) {
             StorageUi.scrollbar(graphics, barX(), bandTop, bandHeight(), Math.min(scroll, scrollMax()), scrollMax(), bandHeight());
         }
     }
 
-    private void tabButton(GuiGraphics graphics, int index, int x, int width, Tab shown, int mouseX, int mouseY) {
+    /** Up to three tabs always show picture and name and never move; of more only the open one has room for its name. */
+    static int[] tabWidths(Font font, List<Tab> tabs, int open, int side) {
+        int count = tabs.size(), room = side - (count - 1) * TAB_GAP;
+        int[] widths = new int[count];
+        if (count > STEADY_TABS) {
+            for (int i = 0; i < count; i++) widths[i] = i == open ? room - (count - 1) * SHUT_TAB_W : SHUT_TAB_W;
+            return widths;
+        }
+        int[] needs = tabs.stream().mapToInt(one -> WorkRoomLook.TAB_TEXT + font.width(one.label()) + 6).toArray();
+        int all = Math.max(1, java.util.Arrays.stream(needs).sum()), left = room;
+        for (int i = 0; i < count; i++) {
+            // What is over goes to all alike; what is short is taken from the long ones most.
+            widths[i] = i == count - 1 ? left : all <= room ? needs[i] + (room - all) / count : needs[i] * room / all;
+            left -= widths[i];
+        }
+        return widths;
+    }
+
+    private void tabButton(GuiGraphics graphics, int index, int x, int width, Tab shown, boolean steady, int mouseX, int mouseY) {
         boolean hover = tab != index && StorageUi.inside(mouseX, mouseY, x, tabY(), width, TAB_H);
-        WorkRoomLook.tab(graphics, font, x, tabY(), width, TAB_H, new ItemStack(shown.icon()), trim(shown.label(), width - 29), shown.mark(), tab == index, hover);
+        ItemStack icon = new ItemStack(shown.icon());
+        String label = trim(shown.label(), width - (steady ? WorkRoomLook.TAB_TEXT + 4 : 29));
+        if (steady) WorkRoomLook.steadyTab(graphics, font, x, tabY(), width, TAB_H, icon, label, shown.mark(), tab == index, hover);
+        else WorkRoomLook.tab(graphics, font, x, tabY(), width, TAB_H, icon, label, shown.mark(), tab == index, hover);
+        // The name, where it does not stand on the tab in full.
+        boolean named = steady ? label.equals(shown.label()) : tab == index;
         hit(x, tabY(), width, TAB_H, () -> {
             if (tab != index) openTab(index);
-        }, tab == index ? List.of() : List.of(Component.literal(shown.label())), List.of());
+        }, named ? List.of() : List.of(Component.literal(shown.label())), List.of());
     }
 
     final void openTab(int index) {
         tab = index;
         scroll = 0;
+        wanted = -1;
+        tabOpened(index);
     }
+
+    /** A tab was opened, by a click or by the window itself. */
+    void tabOpened(int index) {}
+
+    final int tab() { return tab; }
+    final int scrolled() { return scroll; }
+    /** Also to a part that is only there once the page is drawn anew: {@link #wanted} is kept until then. */
+    final void scrollTo(int rows) { scroll = wanted = Math.max(0, rows); }
 
     /** A line for one kind of block: its picture, its name and how many; faded when there is none. */
     final int piece(GuiGraphics graphics, Item icon, String label, boolean bad, List<Component> tooltip, List<BlockPos> spots,
@@ -771,14 +1002,18 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
             Work work = worker.list().get(i);
             int slotX = text + i * WorkRoomLook.SLOT_STEP, slotY = y + FACE_H - WorkRoomLook.SLOT;
             WorkRoomLook.slot(graphics, slotX, slotY, false, work.now() ? StorageUi.ACCENT : work.ordered() ? WorkRoomLook.ORDERED : 0);
-            DishView.item(graphics, font, work.item(), work.corner(), slotX, slotY, false);
+            DishView.item(graphics, font, work.stack(), work.corner(), slotX, slotY, false);
             hit(slotX, slotY, WorkRoomLook.SLOT, WorkRoomLook.SLOT, null, work.words(), List.of());
         }
         return y + FACE_H;
     }
 
     /** The worker as it is in the world now; the job's token while it lies in bed or is out of sight. */
-    private void renderFace(GuiGraphics graphics, int entityId, int x, int y, int mouseX, int mouseY) {
+    final void renderFace(GuiGraphics graphics, int entityId, int x, int y, int mouseX, int mouseY) {
+        renderFace(graphics, entityId, jobToken(), x, y, mouseX, mouseY);
+    }
+
+    final void renderFace(GuiGraphics graphics, int entityId, Item token, int x, int y, int mouseX, int mouseY) {
         WorkRoomLook.face(graphics, x, y, FACE_W, FACE_H);
         ClientLevel world = Minecraft.getInstance().level;
         if (world != null && world.getEntity(entityId) instanceof LivingEntity who && !who.isSleeping()) {
@@ -791,7 +1026,119 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
             }
             return;
         }
-        graphics.renderFakeItem(new ItemStack(jobToken()), x + (FACE_W - 16) / 2, y + (FACE_H - 16) / 2);
+        graphics.renderFakeItem(new ItemStack(token), x + (FACE_W - 16) / 2, y + (FACE_H - 16) / 2);
+    }
+
+    /** Head and shoulders in a small frame, for lists of many. */
+    final void drawHead(GuiGraphics graphics, int entityId, Item token, int x, int y, int mouseX, int mouseY) {
+        WorkRoomLook.face(graphics, x, y, HEAD, HEAD);
+        ClientLevel world = Minecraft.getInstance().level;
+        if (world != null && world.getEntity(entityId) instanceof LivingEntity who && !who.isSleeping()) {
+            ThoughtBubbleRenderer.off = true;
+            try {
+                InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, x + 1, y + 1, x + HEAD - 1, y + HEAD - 1,
+                        HEAD_SCALE, HEAD_DOWN, mouseX, mouseY, who);
+            } finally {
+                ThoughtBubbleRenderer.off = false;
+            }
+            return;
+        }
+        graphics.renderFakeItem(new ItemStack(token), x + (HEAD - 16) / 2, y + (HEAD - 16) / 2);
+    }
+
+    /** Somebody in two lines beside their head; {@code token} where they can't be drawn now. */
+    final int personRow(GuiGraphics graphics, int entityId, Item token, String name, String doing, int ink, List<Component> words,
+                        Collection<BlockPos> lights, int x, int y, int width, int mouseX, int mouseY) {
+        if (inSight(y, PERSON_H)) {
+            WorkRoomLook.card(graphics, x, y, width, PERSON_H - 2);
+            drawHead(graphics, entityId, token, x + 2, y + 2, mouseX, mouseY);
+            graphics.drawString(font, trim(name, width - HEAD - 12), x + HEAD + 8, y + 4, StorageUi.TEXT, false);
+            graphics.drawString(font, trim(doing, width - HEAD - 12), x + HEAD + 8, y + 15, ink, false);
+        }
+        hit(x, y, width, PERSON_H - 2, null, words, lights);
+        return y + PERSON_H;
+    }
+
+    /** As {@link #heading}, with how many at the right end; hovering it says {@code words}. */
+    final int heading(GuiGraphics graphics, String label, String many, List<Component> words, int x, int y, int width) {
+        int manyX = x + width - 4 - font.width(many);
+        graphics.drawString(font, trim(label, manyX - x - 8), x + 2, y, StorageUi.GOLD, false);
+        graphics.drawString(font, many, manyX, y, StorageUi.MUTED, false);
+        hit(x, y - 1, width, 11, null, words, List.of());
+        return y + 12;
+    }
+
+    /** The card on top with the place's token, big, and three lines beside it; {@code words}: its hover text. */
+    final void tokenCard(GuiGraphics graphics, String status, int ink, String now, int nowInk, String more, List<Component> words, int x, int y, int width) {
+        WorkRoomLook.face(graphics, x - 2, y - 1, 36, 36);
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y + 1, 0);
+        graphics.pose().scale(2, 2, 1);
+        graphics.renderFakeItem(new ItemStack(token()), 0, 0);
+        graphics.pose().popPose();
+        int text = x + 40, space = width - 40;
+        graphics.drawString(font, trim(status, space), text, y, ink, false);
+        graphics.drawString(font, trim(now, space), text, y + 12, nowInk, false);
+        graphics.drawString(font, trim(more, space), text, y + 24, StorageUi.MUTED, false);
+        hit(x - 5, y - 5, width + 10, 45, null, words, List.of());
+    }
+
+    /** What is as it should be, one short line each, under the tips. */
+    final int renderFine(GuiGraphics graphics, List<String> fine, int x, int y, int width) {
+        if (fine.isEmpty()) return y;
+        y = heading(graphics, Tr.s("screen.dynamicvillages.butchery.section.fine", "As it should be"), x, y + 5);
+        for (String line : fine) {
+            WorkRoomLook.swatch(graphics, x + 3, y + 1, StorageUi.ACCENT);
+            y = drawNote(graphics, line, x + 16, y + 2, width - 18, StorageUi.TEXT) + 1;
+        }
+        return y;
+    }
+
+    /** A long sentence as lines of a hover text. */
+    final List<Component> wrapped(String words, int color) {
+        List<Component> lines = new ArrayList<>();
+        for (FormattedText line : font.getSplitter().splitLines(words, HOVER_W, Style.EMPTY)) lines.add(Component.literal(line.getString()).withColor(color));
+        return lines;
+    }
+
+    /** A golden line over a part of a page; returns where the part begins. */
+    final int heading(GuiGraphics graphics, String words, int x, int y) {
+        graphics.drawString(font, words, x + 2, y, StorageUi.GOLD, false);
+        return y + 12;
+    }
+
+    /** A wide button, green while it can be clicked. */
+    final void bigButton(GuiGraphics graphics, ItemStack icon, String label, boolean on, int x, int y, int width, int mouseX, int mouseY, Runnable action, List<Component> words) {
+        WorkRoomLook.bigButton(graphics, font, icon, label, on, on && StorageUi.inside(mouseX, mouseY, x, y, width, BIG_BUTTON_H), x, y, width, BIG_BUTTON_H);
+        hit(x, y, width, BIG_BUTTON_H, on ? action : null, words, List.of());
+    }
+
+    /** The same without a colour of its own, for what is no everyday click. */
+    final void plainButton(GuiGraphics graphics, String label, boolean on, int x, int y, int width, int mouseX, int mouseY, Runnable action, List<Component> words) {
+        WorkRoomLook.plainButton(graphics, font, label, on, on && StorageUi.inside(mouseX, mouseY, x, y, width, BIG_BUTTON_H), x, y, width, BIG_BUTTON_H);
+        hit(x, y, width, BIG_BUTTON_H, on ? action : null, words, List.of());
+    }
+
+    /**
+     * A number with a button to lower it and one to raise it, each null while it cannot; with a {@code label} at the left end,
+     * or without one ("") the buttons at both ends. Returns where the next row starts.
+     */
+    final int stepRow(GuiGraphics graphics, String label, String value, @Nullable Runnable lower, @Nullable Runnable raise, List<Component> words,
+                      int x, int y, int width, int mouseX, int mouseY) {
+        WorkRoomLook.card(graphics, x, y, width, STEP_H);
+        hit(x, y, width, STEP_H, null, words, List.of());
+        int minusX = label.isEmpty() ? x + 3 : x + width - 3 - 2 * STEP - STEP_VALUE, plusX = x + width - 3 - STEP;
+        graphics.drawString(font, trim(label, minusX - x - 9), x + 6, y + 7, StorageUi.TEXT, false);
+        String shown = trim(value, plusX - minusX - STEP - 4);
+        graphics.drawString(font, shown, minusX + STEP + (plusX - minusX - STEP - font.width(shown)) / 2, y + 7, StorageUi.TEXT, false);
+        stepButton(graphics, minusX, y + 3, "-", lower, words, mouseX, mouseY);
+        stepButton(graphics, plusX, y + 3, "+", raise, words, mouseX, mouseY);
+        return y + STEP_H + 2;
+    }
+
+    private void stepButton(GuiGraphics graphics, int x, int y, String label, @Nullable Runnable action, List<Component> words, int mouseX, int mouseY) {
+        StorageUi.button(graphics, font, x, y, STEP, STEP, label, StorageUi.inside(mouseX, mouseY, x, y, STEP, STEP), action != null);
+        hit(x, y, STEP, STEP, action, words, List.of());
     }
 
     final int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color) {
@@ -818,7 +1165,9 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
         boolean dragging = view.isDragging() || draggingBar;
         // The line under the mouse as it was drawn last frame lights up what it counts.
         Hit under = dragging ? null : hitAt(mouseX, mouseY);
-        lit = under == null ? Set.of() : new HashSet<>(under.lights());
+        // Nothing of another storey than the one looked at: it would only darken what is there.
+        lit = new HashSet<>();
+        if (under != null) for (BlockPos pos : under.lights()) if (pos.getY() == PERSON_Y || shown(pos)) lit.add(pos);
         hits.clear();
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.setHovered(dragging ? null : view.pick(mouseX, mouseY));
@@ -838,6 +1187,11 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
             if (StorageUi.inside(mouseX, mouseY, hit.x(), hit.y(), hit.width(), hit.height())) return hit;
         }
         return null;
+    }
+
+    @Override public void onClose() {
+        leaving();
+        super.onClose();
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -883,7 +1237,7 @@ abstract class WorkRoomScreen<M extends AbstractContainerMenu & WorkRoomMenu> ex
 
     @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (button == 0) draggingBar = false;
-        view.endDrag(button);
+        if (view.endDrag(button)) clicked(view.pick(mouseX, mouseY), hasShiftDown());
         return super.mouseReleased(mouseX, mouseY, button);
     }
 

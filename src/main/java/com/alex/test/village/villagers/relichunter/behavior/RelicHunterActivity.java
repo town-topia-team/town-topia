@@ -2,6 +2,7 @@ package com.alex.test.village.villagers.relichunter.behavior;
 
 import com.alex.test.Tr;
 import com.alex.test.animation.BrushShow;
+import com.alex.test.animation.DelverShow;
 import com.alex.test.animation.MinerSwing;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -136,7 +137,13 @@ public final class RelicHunterActivity extends WorkActivity {
 
     private record Claim(UUID hunter, long since) {}
 
-    private enum Phase { CHOOSE, WALK, BRUSH, RUNGS, NAV_WAIT, WORKSHOP_WALK, WORKSHOP, GRIND_WALK, GRIND }
+    private enum Phase { CHOOSE, WALK, BRUSH, LIFT, SHOW, RUNGS, NAV_WAIT, WORKSHOP_WALK, WORKSHOP, GRIND_WALK, GRIND }
+
+    /** It lifts a piece of the old golem out of the ground for so long; the piece comes free, and is up over its head, at these ticks. */
+    private static final int LIFT_TICKS = VillagerAnimationState.WORK_BLEND_TICKS + VillagerAnimationState.cycleTicks(VillagerAnimationState.RELIC_LIFT),
+            LIFT_FREE = VillagerAnimationState.WORK_BLEND_TICKS + 22, LIFT_UP = VillagerAnimationState.WORK_BLEND_TICKS + 40;
+    /** The piece that lay in the last block, until it has been held up. It is written down already ({@link com.alex.test.village.golem.GolemBook}). */
+    @Nullable private com.alex.test.village.golem.GolemPart piece;
 
     private Phase phase = Phase.CHOOSE;
     @Nullable private DigSiteBuilding site;
@@ -154,6 +161,21 @@ public final class RelicHunterActivity extends WorkActivity {
     private boolean groundThisSession;
     /** After a walk to the grindstone failed: no grinding until then. */
     private long grindSkipUntil;
+    /** The block it works at (table, furnace, grindstone), its own from setting out to the end; the tile it stands on there, and whether it does. */
+    @Nullable private CraftingStation station;
+    /** That tile, held as the block is: nobody else stands in the same spot. */
+    @Nullable private CraftingStation place;
+    @Nullable private BlockPos stand;
+    private boolean there;
+    /** Not beside that block on a level with it (a step in the way): the moves made for it would hang in the air, so it makes the old one. */
+    private boolean plain;
+    /** The move it makes there now, how many ticks into it, and which version. */
+    @Nullable private VillagerAnimationState playing;
+    private int moveTicks, version;
+    /** How often it has begun its piece of work at the table anew, after it was held up. */
+    private int begunAnew;
+    /** The move of a batch of bricks it is at ({@link DelverShow#kilnMove}), below 0 before the first. */
+    private int kilnMove;
     /** The block in hand is stone, cut with the pickaxe. */
     private boolean cutting;
     /** Ticks into the block in hand; the pickaxe's hits it takes, how many have landed, and how fast it swings. */
@@ -167,6 +189,9 @@ public final class RelicHunterActivity extends WorkActivity {
     private boolean followingThrough;
     /** Brush or pickaxe still in hand and at work: from one block it goes straight on to the next. */
     private boolean atWork;
+    /** What came out of the block in hand, for it to show (it is in the pack already), and what kind; of two, the rarer. */
+    private ItemStack found = ItemStack.EMPTY;
+    private FindTable.Kind foundKind = FindTable.Kind.NONE;
     /** The block it shows cracks on. */
     @Nullable private BlockPos cracked;
     /** No new trip for a brush, or for a pickaxe, before then. */
@@ -210,7 +235,9 @@ public final class RelicHunterActivity extends WorkActivity {
                 if (job != null && ctx.npc().blockPosition().distSqr(job.station()) <= 9.0) {
                     startWorkshop(ctx);
                 } else {
+                    leaveStation(ctx);
                     diary(ctx, "RELIC could not reach the workshop " + (job == null ? "" : job.station().toShortString()));
+                    if (job != null) SKIPPED.put(job.station().asLong(), ctx.level().getGameTime() + SKIP_TICKS);
                     job = null;
                     phase = Phase.CHOOSE;
                 }
@@ -220,6 +247,7 @@ public final class RelicHunterActivity extends WorkActivity {
                 if (grind != null && ctx.npc().blockPosition().distSqr(grind.station()) <= 9.0) {
                     startGrind(ctx);
                 } else {
+                    leaveStation(ctx);
                     diary(ctx, "RELIC could not reach the grindstone " + (grind == null ? "" : grind.station().toShortString()));
                     grindSkipUntil = ctx.level().getGameTime() + SKIP_TICKS;
                     grind = null;
@@ -233,6 +261,8 @@ public final class RelicHunterActivity extends WorkActivity {
 
         return switch (phase) {
             case BRUSH -> tickBrush(ctx);
+            case LIFT -> tickLift(ctx);
+            case SHOW -> tickShow(ctx);
             case RUNGS -> tickRungs(ctx);
             case NAV_WAIT -> tickNavWait(ctx);
             case WORKSHOP -> tickWorkshop(ctx);
@@ -251,7 +281,14 @@ public final class RelicHunterActivity extends WorkActivity {
         if (move != null) { move.stop(ctx); move = null; }
         releaseBlock(ctx);
         atWork = followingThrough = false;
+        if (phase == Phase.LIFT) ctx.npc().setBuildLoad(null, null);
+        // called away with it in the hands: the piece is the village's already, only the news is still to be told
+        if (piece != null && (phase != Phase.LIFT || timer < LIFT_UP)) tellPiece(ctx);
+        piece = null;
+        if (phase == Phase.SHOW) ctx.npc().setCookProp(ItemStack.EMPTY);
+        found = ItemStack.EMPTY;
         ctx.npc().clearDisplayItem();
+        leaveStation(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
         phase = Phase.CHOOSE;
@@ -268,7 +305,7 @@ public final class RelicHunterActivity extends WorkActivity {
 
     @Override
     public boolean allowsRoutineInterruption() {
-        return phase != Phase.BRUSH && phase != Phase.RUNGS && phase != Phase.WORKSHOP && phase != Phase.GRIND;
+        return phase != Phase.BRUSH && phase != Phase.LIFT && phase != Phase.SHOW && phase != Phase.RUNGS && phase != Phase.WORKSHOP && phase != Phase.GRIND;
     }
 
     // =========================================================================
@@ -299,16 +336,12 @@ public final class RelicHunterActivity extends WorkActivity {
         if (sale != null) return startSub(sale);
 
         WorkshopWork.Job next = WorkshopWork.next(ctx, site);
-        if (next != null) {
+        if (next != null && hasPlace(ctx, site, next.station())) {
             Status fetch = fetchFor(ctx, next.needs());
             if (fetch != null) return fetch;
-            job = next;
-            BlockPos stand = standBeside(site, next.station());
-            if (stand == null) {
-                job = null;
-            } else {
+            if (goTo(ctx, site, next.station())) {
+                job = next;
                 phase = Phase.WORKSHOP_WALK;
-                move = new MoveActivity(stand, WALK_SPEED, true);
                 npc.setActivityLabel(next.describe());
                 return Status.RUNNING;
             }
@@ -362,6 +395,11 @@ public final class RelicHunterActivity extends WorkActivity {
 
         BlockPos next2 = nextBlock(ctx, site, now, brush, pickaxe || pickaxeToGet);
         if (next2 == null) return grindOrFinish(ctx, site, now);
+        if (Columns.key(next2.getX(), next2.getZ()) == site.ladderColumn() && BrushSupply.ladders(npc) <= 0) {
+            // The rung for it first: with that block gone and no ladder in its pack it could not climb out to get one.
+            return startSub(FetchFromStorageActivity.forItem(new ItemStack(Items.LADDER),
+                    Math.min(WorkshopWork.fetchable(ctx, Items.LADDER), 5), "fetch_ladders"));
+        }
         boolean stone = !DigWorld.isSoil(ctx.level().getBlockState(next2));
         if (stone && !pickaxe) {
             pickaxeTripAt = now + TOOL_RETRY_TICKS;
@@ -402,7 +440,7 @@ public final class RelicHunterActivity extends WorkActivity {
         // A slot for the stone, and room for the batch and its finds (never dropped).
         if (emptySlots(ctx.npc()) < ROOM_TO_BRUSH + 1) return null;
         GrindWork.Job next = GrindWork.next(ctx, site);
-        if (next == null) return null;
+        if (next == null || !hasPlace(ctx, site, next.station())) return null;
         Status fetch = fetchFor(ctx, next.needs());
         if (fetch != null) {
             // Straight to the grindstone once it is back (chooseNext), past the
@@ -420,12 +458,10 @@ public final class RelicHunterActivity extends WorkActivity {
         if (BrushSupply.count(ctx.npc(), next.input()) < need) return null;
         if (emptySlots(ctx.npc()) < ROOM_TO_BRUSH) return null;
         if (!next.station().equals(site.grindstone())) return null;
-        BlockPos stand = standBeside(site, next.station());
-        if (stand == null) return null;
+        if (!goTo(ctx, site, next.station())) return null;
         grind = next;
         groundThisSession = true;
         phase = Phase.GRIND_WALK;
-        move = new MoveActivity(stand, WALK_SPEED, true);
         ctx.npc().setActivityLabel(next.describe());
         return Status.RUNNING;
     }
@@ -477,11 +513,26 @@ public final class RelicHunterActivity extends WorkActivity {
         DigOrder.Ladder ladder = DigWorld.ladder(ctx.level(), site);
         Set<Long> people = DigWorld.peopleIn(ctx.level(), site);
         int limitY = DigSites.brushLimitY(ctx.mgr(), site);
-        BlockPos found = pick(grid, site, withoutSkipped(zone, now), feet, me, ladder, limitY, people);
+        boolean rung = hasRung(ctx);
+        BlockPos found = pick(grid, site, diggable(site, zone, now, rung), feet, me, ladder, limitY, people);
         if (found == null && zone != site.pitCells()) {
-            found = pick(grid, site, withoutSkipped(site.pitCells(), now), feet, me, ladder, limitY, people);
+            found = pick(grid, site, diggable(site, site.pitCells(), now, rung), feet, me, ladder, limitY, people);
         }
         return found;
+    }
+
+    /** Has a ladder, or can fetch one. */
+    private static boolean hasRung(Context ctx) {
+        return BrushSupply.ladders(ctx.npc()) > 0 || WorkshopWork.fetchable(ctx, Items.LADDER) > 0;
+    }
+
+    /** {@link #withoutSkipped}, and without the ladder's own column while there is no rung to hang where its block was. */
+    private static Set<Long> diggable(DigSiteBuilding site, Set<Long> zone, long now, boolean rung) {
+        Set<Long> left = withoutSkipped(zone, now);
+        if (rung || !left.contains(site.ladderColumn())) return left;
+        left = new HashSet<>(left);
+        left.remove(site.ladderColumn());
+        return left;
     }
 
     /** {@code zone} less the columns whose block somebody could not reach a short while ago. */
@@ -559,15 +610,131 @@ public final class RelicHunterActivity extends WorkActivity {
         if (site != null && block != null) move = new MoveActivity(standFor(ctx, site, block), WALK_SPEED, true, true);
     }
 
-    /** A rim tile beside {@code station}, nearest the Relic Hunter. */
+    /**
+     * A rim tile beside {@code block}, or null: on a level with it before one a step lower (its moves are made for a block that
+     * stands on its own floor), then in front of a furnace's mouth or a grindstone's wheel, then nearest the Relic Hunter.
+     * Never one another stands on: in a corner the table and the grindstone may share a tile.
+     */
     @Nullable
-    private static BlockPos standBeside(DigSiteBuilding site, BlockPos station) {
+    private static BlockPos standBeside(Context ctx, DigSiteBuilding site, BlockPos block) {
+        BlockState state = ctx.level().getBlockState(block);
+        net.minecraft.core.Direction front = state.hasProperty(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)
+                ? state.getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING) : null;
+        boolean wheel = state.getBlock() instanceof net.minecraft.world.level.block.GrindstoneBlock;
+        BlockPos best = null;
+        double bestCost = 0;
         for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockPos tile = station.relative(dir);
-            if (site.rimTiles().contains(tile)) return tile;
-            if (site.rimTiles().contains(tile.below())) return tile.below();
+            BlockPos beside = block.relative(dir);
+            BlockPos tile = site.rimTiles().contains(beside) ? beside : site.rimTiles().contains(beside.below()) ? beside.below() : null;
+            if (tile == null || busy(ctx, tile) || builtOn(ctx, tile)) continue;
+            boolean before = front == null || (wheel ? dir.getAxis() == front.getAxis() : dir == front);
+            double cost = (tile.getY() == block.getY() ? 0 : 2.0E6) + (before ? 0 : 1.0E6)
+                    + Math.min(9.0E5, tile.distSqr(ctx.npc().blockPosition()));
+            if (best == null || cost < bestCost) {
+                best = tile;
+                bestCost = cost;
+            }
         }
-        return null;
+        return best;
+    }
+
+    /** Somebody built on the tile since the site was last looked over: no place to stand. */
+    private static boolean builtOn(Context ctx, BlockPos tile) {
+        return ctx.level().getBlockState(tile).isSuffocating(ctx.level(), tile)
+                || ctx.level().getBlockState(tile.above()).isSuffocating(ctx.level(), tile.above());
+    }
+
+    /** The block is free, so is a tile beside it, and nobody failed to get there a short while ago. Asks nothing of the world: it may be far away. */
+    private static boolean hasPlace(Context ctx, DigSiteBuilding site, BlockPos block) {
+        long until = SKIPPED.getOrDefault(block.asLong(), 0L), now = ctx.level().getGameTime();
+        if (busy(ctx, block) || until > now && until <= now + SKIP_TICKS) return false;
+        for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos beside = block.relative(dir);
+            BlockPos tile = site.rimTiles().contains(beside) ? beside : site.rimTiles().contains(beside.below()) ? beside.below() : null;
+            if (tile != null && !busy(ctx, tile)) return true;
+        }
+        return false;
+    }
+
+    /** Another villager is at that block or on the way to it. */
+    private static boolean busy(Context ctx, BlockPos block) {
+        UUID holder = ctx.mgr().getClaims().holder(block);
+        if (holder == null || holder.equals(ctx.model().npcId)) return false;
+        com.alex.test.village.VillagerModel other = ctx.mgr().getModel(holder);
+        NpcEntity body = other == null ? null : other.puppet();
+        return body != null && body.isAlive();
+    }
+
+    /** Sets out for the tile beside {@code block}, which is its own from now on; false when there is no tile or somebody else has the block. */
+    private boolean goTo(Context ctx, DigSiteBuilding site, BlockPos block) {
+        leaveStation(ctx);
+        BlockPos beside = standBeside(ctx, site, block);
+        CraftingStation next = new CraftingStation(block);
+        if (beside == null) {
+            // Built on all round: left for now, or it would set out for it again and again.
+            if (hasPlace(ctx, site, block)) SKIPPED.put(block.asLong(), ctx.level().getGameTime() + SKIP_TICKS);
+            return false;
+        }
+        if (!next.tryClaim(ctx)) return false;
+        station = next;
+        stand = beside;
+        place = new CraftingStation(beside);
+        place.tryClaim(ctx);
+        // Onto the very tile: a walk otherwise ends up to a block short of it.
+        move = new MoveActivity(beside, WALK_SPEED, true, true);
+        return true;
+    }
+
+    /** Done there, or called away: the block is free for the next one, and nothing in its hands. */
+    private void leaveStation(Context ctx) {
+        if (station != null) {
+            station.release(ctx);
+            ctx.npc().setCookProp(ItemStack.EMPTY);
+        }
+        if (place != null) place.release(ctx);
+        place = null;
+        station = null;
+        stand = null;
+        there = plain = false;
+        playing = null;
+    }
+
+    /** Every tick of the work there: on the middle of its tile and square to the block. False while it is still getting there. */
+    private boolean atStation(Context ctx) {
+        if (station == null || stand == null) return true;
+        NpcEntity npc = ctx.npc();
+        if (!there) {
+            // The walk ended short of it: no straight line from there, the pit may lie between. It works from where it is.
+            boolean blocked = builtOn(ctx, stand);
+            boolean near = !blocked && horizontalDistance(npc, stand) <= 1.5 && Math.abs(npc.getY() - stand.getY()) <= 0.6;
+            if (near && !station.settle(ctx, stand)) return false;
+            there = true;
+            ctx.model().stopMoving();
+            plain = blocked || horizontalDistance(npc, stand) >= 0.9 || Math.abs(npc.getY() - station.table().getY()) > 0.2;
+        }
+        if (plain) CraftingStation.face(npc, station.table());
+        else CraftingStation.holdPlace(npc, stand, station.table());
+        return true;
+    }
+
+    /** Its hands are not in the move any more: not begun, or somebody spoke to it meanwhile, or it became sad (and slower) or cheered up. */
+    private boolean outOfMove(Context ctx) {
+        return playing == null || ctx.npc().getAnimation() != playing
+                || ctx.level().getGameTime() - ctx.clock() != pausedBefore || sadBefore != ctx.npc().isSad();
+    }
+
+    /** Begins a move at the block, with {@code shown} the thing it is about ({@link NpcEntity#setCookProp}). */
+    private void play(Context ctx, VillagerAnimationState state, ItemStack shown) {
+        play(ctx, state, shown, 1f);
+    }
+
+    private void play(Context ctx, VillagerAnimationState state, ItemStack shown, float speed) {
+        playing = state;
+        moveTicks = 0;
+        pausedBefore = ctx.level().getGameTime() - ctx.clock();
+        sadBefore = ctx.npc().isSad();
+        ctx.npc().setCookProp(shown);
+        ctx.npc().startWorkAnimation(state, speed * MinerActivity.pace(ctx));
     }
 
     // =========================================================================
@@ -579,6 +746,7 @@ public final class RelicHunterActivity extends WorkActivity {
         cutting = !DigWorld.isSoil(ctx.level().getBlockState(block));
         workedTicks = landed = 0;
         followingThrough = false;
+        found = ItemStack.EMPTY;
         atWork = true;
         ctx.model().stopMoving();                          // first: it also puts him back to standing still
         if (cutting) {
@@ -597,9 +765,9 @@ public final class RelicHunterActivity extends WorkActivity {
         sadBefore = npc.isSad();
         if (tool != null) npc.holdDisplayItem(tool, ctx.level().getGameTime() + TOOL_SHOWN_TICKS);
         // As fast as the server really runs: a busy one counts the strokes slower than the screens play them.
-        float pace = com.alex.test.village.villagers.miner.behavior.MinerActivity.pace(ctx);
+        float pace = MinerActivity.pace(ctx);
         if (cutting) npc.startMinerSwing(swingSpeed * pace);
-        else npc.startWorkAnimation(BrushShow.state(block.getY() - feetY(npc)), pace);
+        else npc.startBrushing(BrushShow.state(block.getY() - feetY(npc)), pace);
     }
 
     /**
@@ -732,6 +900,95 @@ public final class RelicHunterActivity extends WorkActivity {
         followingThrough = false;
         phase = Phase.CHOOSE;
         chooseGate.progressed();
+        if (piece != null) startLift(ctx);
+        else if (!found.isEmpty()) startShow(ctx);
+        found = ItemStack.EMPTY;
+    }
+
+    /** Something lay in that block: tool away, and a look at it; a rare thing is held up for everybody to see. */
+    private void startShow(Context ctx) {
+        phase = Phase.SHOW;
+        atWork = false;
+        ctx.model().stopMoving();
+        ctx.npc().clearDisplayItem();
+        boolean rare = foundKind.ordinal() >= FindTable.Kind.SHERD.ordinal();         // a sherd too: that is what it digs for
+        play(ctx, DelverShow.find(rare, ctx.npc().nextDelverMove(rare ? DelverShow.Kind.FIND_RARE : DelverShow.Kind.FIND)), found.copyWithCount(1));
+    }
+
+    private Status tickShow(Context ctx) {
+        // Held up in the middle of it: that was that. The thing itself is in the pack since the block went.
+        if (!outOfMove(ctx)) {
+            showEffects(ctx, DelverShow.findCue(playing, moveTicks));
+            if (++moveTicks < VillagerAnimationState.WORK_BLEND_TICKS + VillagerAnimationState.cycleTicks(playing)) return Status.RUNNING;
+        }
+        ctx.npc().setCookProp(ItemStack.EMPTY);
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        playing = null;
+        phase = Phase.CHOOSE;
+        return Status.RUNNING;
+    }
+
+    /** Earth coming off it, a soft ring as a rare one catches the light, and the pack. */
+    private void showEffects(Context ctx, DelverShow.Cue cue) {
+        if (cue == DelverShow.Cue.NONE) return;
+        NpcEntity npc = ctx.npc();
+        float pitch = 0.95f + ctx.level().random.nextFloat() * 0.1f;
+        double yaw = Math.toRadians(npc.getYRot()), x = npc.getX() - Math.sin(yaw) * 0.6, z = npc.getZ() + Math.cos(yaw) * 0.6;
+        switch (cue) {
+            case PICK -> ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.25f, 0.8f * pitch);
+            case DUST -> {
+                ctx.level().playSound(null, npc.blockPosition(), SoundEvents.BRUSH_GENERIC, SoundSource.NEUTRAL, 0.35f, 1.2f * pitch);
+                ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.FALLING_DUST, net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState()),
+                        x, npc.getY() + 1.1, z, 3, 0.1, 0.05, 0.1, 0);
+            }
+            case SHINE -> ctx.level().playSound(null, npc.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 0.7f, pitch);
+            case POCKET -> ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ARMOR_EQUIP_LEATHER.value(), SoundSource.NEUTRAL, 0.35f, pitch);
+            default -> { }
+        }
+    }
+
+    private void tellPiece(Context ctx) {
+        // The last one is always told: now there is something to do.
+        if (piece != null && (settings(ctx).getBool(RelicHunterSettingsSchema.ANNOUNCE_RARE) || com.alex.test.village.golem.ancient.AncientDig.hasAll(ctx.level(), ctx.mgr()))) {
+            com.alex.test.village.golem.ancient.AncientDig.tell(ctx.level(), ctx.mgr(), ctx.model(), piece);
+        }
+    }
+
+    /** A piece of the old golem lay in that block: tool away, and up with it for everybody to see. */
+    private void startLift(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        phase = Phase.LIFT;
+        timer = 0;
+        atWork = false;
+        ctx.model().stopMoving();
+        npc.clearDisplayItem();
+        npc.setBuildLoad(com.alex.test.village.golem.GolemStatues.blockOf(com.alex.test.village.golem.GolemKind.IRON, piece, npc.getDirection()), null);
+        npc.startWorkAnimation(VillagerAnimationState.RELIC_LIFT, 1f);
+        npc.setActivityLabel("found a golem piece");
+    }
+
+    private Status tickLift(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        timer++;
+        double yaw = Math.toRadians(npc.getYRot());
+        if (timer == LIFT_FREE) {
+            ctx.level().playSound(null, npc.blockPosition(), SoundEvents.IRON_GOLEM_STEP, SoundSource.NEUTRAL, 1.0f, 0.6f);
+            ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState()),
+                    npc.getX() - Math.sin(yaw) * 0.7, npc.getY() + 0.3, npc.getZ() + Math.cos(yaw) * 0.7, 14, 0.2, 0.15, 0.2, 0.02);
+        }
+        if (timer >= LIFT_FREE && timer < LIFT_UP + 24 && timer % 4 == 0) {
+            // the last earth comes off it
+            double up = Math.min(1.0, (timer - LIFT_FREE) / (double) (LIFT_UP - LIFT_FREE));
+            ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.FALLING_DUST, net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState()),
+                    npc.getX() - Math.sin(yaw) * (0.5 - 0.3 * up), npc.getY() + 0.5 + 1.6 * up, npc.getZ() + Math.cos(yaw) * (0.5 - 0.3 * up), 1, 0.12, 0.05, 0.12, 0);
+        }
+        if (timer == LIFT_UP) tellPiece(ctx);
+        if (timer < LIFT_TICKS) return Status.RUNNING;
+        npc.setBuildLoad(null, null);
+        npc.setAnimation(VillagerAnimationState.IDLE);
+        piece = null;
+        phase = Phase.CHOOSE;
+        return Status.RUNNING;
     }
 
     /** Up from its work, hands empty. */
@@ -758,6 +1015,7 @@ public final class RelicHunterActivity extends WorkActivity {
         List<ItemStack> kept = cutting ? cutItems(ctx, state, settings) : List.of(DigWorld.blockItem(state, settings));
         int rolls = DigWorld.isSuspicious(state) ? 2 : 1;
         int finds = 0;
+        boolean promised = ctx.mgr().digSiteBook().takePromise(site.getItemFrameId());
         DigWorld.removeBrushed(ctx.level(), ctx.mgr(), block);
         if (cutting) {
             ctx.level().levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, block, Block.getId(state));
@@ -768,10 +1026,15 @@ public final class RelicHunterActivity extends WorkActivity {
             if (!item.isEmpty()) give(ctx, item);
         }
         for (int i = 0; i < rolls; i++) {
-            FindTable.Kind kind = FindTable.roll(depth, skill, ctx.level().random.nextDouble());
+            FindTable.Kind kind = promised && i == 0 ? FindTable.sure(depth, skill, ctx.level().random.nextDouble())
+                    : FindTable.roll(depth, skill, ctx.level().random.nextDouble());
             ItemStack find = RelicFinds.item(kind, ctx.level().random, cutting);
             if (find.isEmpty()) continue;
             finds++;
+            if (found.isEmpty() || kind.ordinal() > foundKind.ordinal()) {
+                found = find.copy();
+                foundKind = kind;
+            }
             give(ctx, find.copy());
             diary(ctx, "RELIC found " + find.getHoverName().getString() + " at depth " + depth);
             boolean first = ctx.mgr().digSiteBook().recordFind(site.getItemFrameId(), DigSites.today(ctx.level()),
@@ -785,6 +1048,12 @@ public final class RelicHunterActivity extends WorkActivity {
             if ((piece || RelicFinds.isRare(kind)) && settings.getBool(RelicHunterSettingsSchema.ANNOUNCE_RARE)) {
                 announce(ctx, find, piece);
             }
+        }
+        com.alex.test.village.golem.GolemPart found = com.alex.test.village.golem.ancient.AncientDig.dug(ctx.level(), ctx.mgr(), ctx.model(), depth);
+        if (found != null) {
+            piece = found;
+            diary(ctx, "RELIC dug up a golem piece: " + found);
+            ctx.brain().remember(com.alex.test.village.social.MemoryTopic.SKILL_UP, ctx.level());
         }
         ItemStack brush = cutting ? null : BrushSupply.brush(npc);
         if (brush != null && ctx.level().random.nextDouble() >= RelicHunterBalance.noWearChance(skill)) {
@@ -898,6 +1167,7 @@ public final class RelicHunterActivity extends WorkActivity {
         if (job == null) return;
         for (Map.Entry<Item, Integer> need : job.needs().entrySet()) {
             if (BrushSupply.count(ctx.npc(), need.getKey()) < need.getValue()) {
+                leaveStation(ctx);
                 job = null;
                 phase = Phase.CHOOSE;
                 return;
@@ -905,8 +1175,9 @@ public final class RelicHunterActivity extends WorkActivity {
         }
         phase = Phase.WORKSHOP;
         timer = job.ticks();
+        begunAnew = 0;
+        kilnMove = -1;
         ctx.model().stopMoving();
-        ctx.npc().startWorkAnimation(VillagerAnimationState.CRAFT_TABLE, 1f);
     }
 
     private Status tickWorkshop(Context ctx) {
@@ -914,13 +1185,21 @@ public final class RelicHunterActivity extends WorkActivity {
             endWorkshop(ctx);
             return Status.RUNNING;
         }
-        CraftingStation.face(ctx.npc(), job.station());
+        if (!atStation(ctx)) return Status.RUNNING;
+        if (plain) {
+            if (outOfMove(ctx)) play(ctx, VillagerAnimationState.CRAFT_TABLE, ItemStack.EMPTY);
+        } else if (job.kind() == WorkshopWork.Kind.BRICKS) {
+            bake(ctx, job);
+        } else {
+            craft(ctx, job);
+        }
         if (job.kind() == WorkshopWork.Kind.BRICKS && timer % 20 == 0) {
             BlockPos f = job.station();
             ctx.level().sendParticles(ParticleTypes.SMOKE, f.getX() + 0.5, f.getY() + 1.1, f.getZ() + 0.5,
                     2, 0.15, 0.05, 0.15, 0.0);
             if (timer % 60 == 0) ctx.level().playSound(null, f, SoundEvents.FURNACE_FIRE_CRACKLE,
                     SoundSource.BLOCKS, 0.8f, 1.0f);
+            atMouth(ctx, f, ParticleTypes.FLAME, 1);
         }
         if (--timer > 0) return Status.RUNNING;
         finishWorkshop(ctx);
@@ -928,16 +1207,100 @@ public final class RelicHunterActivity extends WorkActivity {
         return Status.RUNNING;
     }
 
-    private void finishWorkshop(Context ctx) {
-        if (job == null) return;
-        NpcEntity npc = ctx.npc();
-        for (Map.Entry<Item, Integer> need : job.needs().entrySet()) {
-            if (BrushSupply.count(npc, need.getKey()) < need.getValue()) return;
+    /** At the table: one move from its makings to the finished thing held up, as long as the work. */
+    private void craft(Context ctx, WorkshopWork.Job job) {
+        boolean pot = job.kind() == WorkshopWork.Kind.POT;
+        if (outOfMove(ctx)) {
+            // Held up in the middle of it: once more from the start, or it would be done before its hands are. Not for ever, though.
+            if (playing != null && begunAnew < 3) {
+                begunAnew++;
+                timer = job.ticks();
+            }
+            version = ctx.npc().nextDelverMove(pot ? DelverShow.Kind.POT : DelverShow.Kind.CRAFT);
+            play(ctx, pot ? DelverShow.pot(version) : DelverShow.craft(version), product(job));
         }
-        for (Map.Entry<Item, Integer> need : job.needs().entrySet()) {
-            BrushSupply.consume(npc, need.getKey(), need.getValue());
+        craftEffects(ctx, job, pot ? DelverShow.potCue(version, moveTicks) : DelverShow.craftCue(version, moveTicks));
+        moveTicks++;
+    }
+
+    /** At the furnace: the clay in, some waiting, never the same way twice running, and a brick out as the batch is done. */
+    private void bake(Context ctx, WorkshopWork.Job job) {
+        int now = DelverShow.kilnMove(job.ticks(), job.ticks() - timer);
+        float speed = DelverShow.kilnSpeed(job.ticks());
+        if (now != kilnMove || outOfMove(ctx)) {
+            // Held up in the middle of a move: that one from its start. As at the table, not for ever.
+            if (now == kilnMove && begunAnew < 3) {
+                begunAnew++;
+                timer = job.ticks() - DelverShow.kilnStart(job.ticks(), now);
+            }
+            kilnMove = now;
+            boolean side = !beforeMouth(ctx, job.station());
+            play(ctx, now == 0 ? side ? VillagerAnimationState.RELIC_KILN_IN_SIDE : VillagerAnimationState.RELIC_KILN_IN
+                    : now < DelverShow.kilnMoves(job.ticks()) - 1 ? DelverShow.kilnWait(ctx.npc().nextDelverMove(DelverShow.Kind.KILN_WAIT))
+                    : side ? VillagerAnimationState.RELIC_KILN_OUT_SIDE : VillagerAnimationState.RELIC_KILN_OUT, ItemStack.EMPTY, speed);
         }
-        ItemStack made = switch (job.kind()) {
+        DelverShow.Cue cue = DelverShow.kilnCue(playing, (int) (moveTicks * speed), (int) ((moveTicks + 1) * speed));
+        moveTicks++;
+        if (cue == DelverShow.Cue.NONE) return;
+        BlockPos f = job.station();
+        float pitch = 0.95f + ctx.level().random.nextFloat() * 0.1f;
+        switch (cue) {
+            case CLAY -> ctx.level().playSound(null, f, net.minecraft.world.level.block.SoundType.GRAVEL.getPlaceSound(), SoundSource.NEUTRAL, 0.4f, pitch);
+            case HOT -> ctx.level().playSound(null, f, SoundEvents.FIRE_EXTINGUISH, SoundSource.NEUTRAL, 0.15f, 1.3f * pitch);
+            case KNOCK -> ctx.level().playSound(null, ctx.npc().blockPosition(), net.minecraft.world.level.block.SoundType.DECORATED_POT.getHitSound(), SoundSource.NEUTRAL, 0.5f, pitch);
+            case PUFF -> {
+                ctx.level().playSound(null, f, SoundEvents.FURNACE_FIRE_CRACKLE, SoundSource.BLOCKS, 1.0f, 0.8f);
+                atMouth(ctx, f, ParticleTypes.SMOKE, 8);
+            }
+            default -> { }
+        }
+    }
+
+    /** It stands where the furnace's mouth opens, not at its side or back. */
+    private boolean beforeMouth(Context ctx, BlockPos furnace) {
+        BlockState state = ctx.level().getBlockState(furnace);
+        return stand != null && (!state.hasProperty(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)
+                || furnace.relative(state.getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)).equals(stand));
+    }
+
+    /** Fire or smoke out of a furnace's mouth, as a burning one has it. */
+    private static void atMouth(Context ctx, BlockPos furnace, net.minecraft.core.particles.SimpleParticleType what, int count) {
+        BlockState state = ctx.level().getBlockState(furnace);
+        if (!state.hasProperty(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING)) return;
+        net.minecraft.core.Direction front = state.getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING);
+        ctx.level().sendParticles(what, furnace.getX() + 0.5 + front.getStepX() * 0.54, furnace.getY() + 0.25, furnace.getZ() + 0.5 + front.getStepZ() * 0.54,
+                count, front.getStepX() == 0 ? 0.15 : 0.0, 0.08, front.getStepZ() == 0 ? 0.15 : 0.0, 0.0);
+    }
+
+    /** The sound of what it makes as it is laid down, knocked and pressed together, and a little dust off it. */
+    private void craftEffects(Context ctx, WorkshopWork.Job job, DelverShow.Cue cue) {
+        if (cue == DelverShow.Cue.NONE) return;
+        Block of = switch (job.kind()) {
+            case LADDERS -> net.minecraft.world.level.block.Blocks.LADDER;
+            case BRICK_BLOCKS -> net.minecraft.world.level.block.Blocks.BRICKS;
+            default -> net.minecraft.world.level.block.Blocks.DECORATED_POT;
+        };
+        double yaw = Math.toRadians(ctx.npc().getYRot());
+        BlockPos table = job.station();
+        // on the table's near half, where its hands are
+        double x = table.getX() + 0.5 + Math.sin(yaw) * 0.2, y = table.getY() + 1.1, z = table.getZ() + 0.5 - Math.cos(yaw) * 0.2;
+        net.minecraft.world.level.block.SoundType sound = of.defaultBlockState().getSoundType(ctx.level(), table, ctx.npc());
+        float pitch = 0.95f + ctx.level().random.nextFloat() * 0.1f;
+        switch (cue) {
+            case LAY -> ctx.level().playSound(null, x, y, z, sound.getHitSound(), SoundSource.NEUTRAL, 0.35f, pitch);
+            case KNOCK -> ctx.level().playSound(null, x, y, z, sound.getHitSound(), SoundSource.NEUTRAL, 0.6f, pitch);
+            case PRESS -> ctx.level().playSound(null, x, y, z, sound.getPlaceSound(), SoundSource.NEUTRAL, 0.6f, pitch);
+            default -> { }
+        }
+        if (cue == DelverShow.Cue.PRESS || cue == DelverShow.Cue.DUST) {
+            BlockState crumbs = job.kind() == WorkshopWork.Kind.LADDERS ? of.defaultBlockState() : net.minecraft.world.level.block.Blocks.BRICKS.defaultBlockState();
+            ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, crumbs), x, y + (job.kind() == WorkshopWork.Kind.POT ? 0.3 : 0.05), z, 4, 0.12, 0.03, 0.12, 0.0);
+        }
+    }
+
+    /** What a job makes. */
+    private static ItemStack product(WorkshopWork.Job job) {
+        return switch (job.kind()) {
             case LADDERS -> new ItemStack(Items.LADDER, 3);
             case BRICKS -> new ItemStack(Items.BRICK, job.needs().getOrDefault(Items.CLAY_BALL, 0));
             case POT -> {
@@ -949,6 +1312,18 @@ public final class RelicHunterActivity extends WorkActivity {
             case FLOWER_POT -> new ItemStack(Items.FLOWER_POT);
             case BRICK_BLOCKS -> new ItemStack(Items.BRICKS, job.batches());
         };
+    }
+
+    private void finishWorkshop(Context ctx) {
+        if (job == null) return;
+        NpcEntity npc = ctx.npc();
+        for (Map.Entry<Item, Integer> need : job.needs().entrySet()) {
+            if (BrushSupply.count(npc, need.getKey()) < need.getValue()) return;
+        }
+        for (Map.Entry<Item, Integer> need : job.needs().entrySet()) {
+            BrushSupply.consume(npc, need.getKey(), need.getValue());
+        }
+        ItemStack made = product(job);
         give(ctx, made);
         ctx.level().playSound(null, job.station(), SoundEvents.VILLAGER_WORK_MASON, SoundSource.NEUTRAL, 0.8f, 1.0f);
         diary(ctx, "RELIC made " + made.getCount() + " " + made.getHoverName().getString());
@@ -958,6 +1333,7 @@ public final class RelicHunterActivity extends WorkActivity {
 
     private void endWorkshop(Context ctx) {
         job = null;
+        leaveStation(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         phase = Phase.CHOOSE;
         chooseGate.progressed();
@@ -970,15 +1346,15 @@ public final class RelicHunterActivity extends WorkActivity {
     private void startGrind(Context ctx) {
         if (grind == null) return;
         if (BrushSupply.count(ctx.npc(), grind.input()) < grind.needs().getOrDefault(grind.input(), 0)) {
+            leaveStation(ctx);
             grind = null;
             phase = Phase.CHOOSE;
             return;
         }
         phase = Phase.GRIND;
         timer = grind.ticks();
+        begunAnew = 0;
         ctx.model().stopMoving();
-        // No grinding clip yet: the crafting table's (plan: art later).
-        ctx.npc().startWorkAnimation(VillagerAnimationState.CRAFT_TABLE, 1f);
     }
 
     private Status tickGrind(Context ctx) {
@@ -986,14 +1362,58 @@ public final class RelicHunterActivity extends WorkActivity {
             endGrind(ctx);
             return Status.RUNNING;
         }
-        CraftingStation.face(ctx.npc(), grind.station());
-        if (timer % 40 == 0) {
-            ctx.level().playSound(null, grind.station(), SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.6f, 1.0f);
+        if (!atStation(ctx)) return Status.RUNNING;
+        // The last of a batch: what came of it on its palm, a look, and away. A short batch is over before that.
+        boolean done = !plain && grind.ticks() >= DelverShow.GRIND_SHORT && timer <= DelverShow.GRIND_DONE_WHOLE;
+        if (done) {
+            boolean again = playing == VillagerAnimationState.RELIC_GRIND_DONE && outOfMove(ctx) && begunAnew < 3;
+            if (again) {
+                begunAnew++;
+                timer = DelverShow.GRIND_DONE_WHOLE;
+            }
+            if (again || playing != VillagerAnimationState.RELIC_GRIND_DONE) play(ctx, VillagerAnimationState.RELIC_GRIND_DONE, grind.made());
+        } else if (plain) {
+            if (outOfMove(ctx)) play(ctx, VillagerAnimationState.CRAFT_TABLE, ItemStack.EMPTY);
+            if (timer % 40 == 0) grindSound(ctx);
+        } else {
+            if (outOfMove(ctx) || moveTicks >= VillagerAnimationState.WORK_BLEND_TICKS + DelverShow.GRIND_TICKS) {
+                version = ctx.npc().nextDelverMove(DelverShow.Kind.GRIND);
+                play(ctx, DelverShow.grind(version), new ItemStack(grind.input()));
+            }
+            grindEffects(ctx, DelverShow.grindCue(version, moveTicks));
         }
+        moveTicks++;
         if (--timer > 0) return Status.RUNNING;
         finishGrind(ctx);
         endGrind(ctx);
         return Status.RUNNING;
+    }
+
+    private void grindSound(Context ctx) {
+        if (grind == null) return;
+        ctx.level().playSound(null, grind.station(), SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.6f, 0.95f + ctx.level().random.nextFloat() * 0.1f);
+    }
+
+    /** Sparks fly from under the stone while it is on the wheel, and its dust where it blows or wipes it off. */
+    private void grindEffects(Context ctx, DelverShow.Cue cue) {
+        if (grind == null || cue == DelverShow.Cue.NONE) return;
+        BlockPos wheel = grind.station();
+        double yaw = Math.toRadians(ctx.npc().getYRot()), ahead = -Math.sin(yaw), aside = Math.cos(yaw);
+        // on the wheel's top, a little to its own side of the middle
+        double x = wheel.getX() + 0.5 - ahead * 0.1, y = wheel.getY() + 1.02, z = wheel.getZ() + 0.5 - aside * 0.1;
+        if (cue == DelverShow.Cue.SCRAPE) grindSound(ctx);
+        if (cue == DelverShow.Cue.DUST) {
+            Block stone = Block.byItem(grind.input());
+            if (!stone.defaultBlockState().isAir()) {
+                ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, stone.defaultBlockState()), x, y + 0.3, z, 6, 0.12, 0.05, 0.12, 0.0);
+            }
+            return;
+        }
+        // thrown on, away from it, by the turning wheel
+        for (int i = 0; i < 2; i++) {
+            ctx.level().sendParticles(ParticleTypes.ELECTRIC_SPARK, x + aside * (ctx.level().random.nextDouble() - 0.5) * 0.3, y,
+                    z - ahead * (ctx.level().random.nextDouble() - 0.5) * 0.3, 0, ahead, 0.5, aside, 0.25);
+        }
     }
 
     private void finishGrind(Context ctx) {
@@ -1019,6 +1439,7 @@ public final class RelicHunterActivity extends WorkActivity {
 
     private void endGrind(Context ctx) {
         grind = null;
+        leaveStation(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         phase = Phase.CHOOSE;
         chooseGate.progressed();
@@ -1056,9 +1477,11 @@ public final class RelicHunterActivity extends WorkActivity {
         }
         if (DepositActivity.countDepositable(ctx) > 0 && !ctx.npc().getInventory().hasEmptySlot()) return true;
         if (PotSale.next(ctx) != null) return true;
-        if (WorkshopWork.next(ctx, site) != null) return true;
+        WorkshopWork.Job making = WorkshopWork.next(ctx, site);
+        if (making != null && hasPlace(ctx, site, making.station())) return true;
         // Grinding needs no brush and no pit: it fills the time when the pit has no work.
-        if (GrindWork.next(ctx, site) != null) return true;
+        GrindWork.Job grinding = GrindWork.next(ctx, site);
+        if (grinding != null && hasPlace(ctx, site, grinding.station())) return true;
         boolean brush = couldBrush(ctx);
         boolean pickaxe = noteCutting(ctx, site, now);
         if (!brush && !pickaxe) {
@@ -1067,7 +1490,7 @@ public final class RelicHunterActivity extends WorkActivity {
             if (PickaxeSupply.cutsStone(ctx.npc()) && blockFor(ctx, site, false, true)) {
                 return WorkTrouble.because(WorkReason.NEEDS_PICKAXE);
             }
-            return WorkTrouble.because(DigSites.druidHere(site, now) ? WorkReason.DIG_SITE_REFILLING : WorkReason.DIG_SITE_DUG_OUT);
+            return WorkTrouble.because(DigSites.druidHere(site, now) ? WorkReason.DIG_SITE_REFILLING : nothingToDig(site));
         }
         if (DigSites.druidHere(site, now)) {
             // Asked only by one with work there: the druid then hands the pit back.
@@ -1079,7 +1502,10 @@ public final class RelicHunterActivity extends WorkActivity {
                 && WorkshopWork.fetchable(ctx, Items.LADDER) <= 0) {
             return WorkTrouble.because(WorkReason.NEEDS_LADDERS, Items.LADDER);
         }
-        if (blockFor(ctx, site, brush, pickaxe)) return true;
+        if (blockFor(ctx, site, brush, pickaxe)) {
+            if (hasRung(ctx) || blockFor(ctx, site, brush, pickaxe, false)) return true;
+            return WorkTrouble.because(WorkReason.NEEDS_LADDERS, Items.LADDER);
+        }
         // Nothing for the tools it has or can get: the other tool may be all that is missing.
         if (!brush && blockFor(ctx, site, true, pickaxe)) {
             return WorkTrouble.because(WorkReason.NEEDS_BRUSH, Items.BRUSH);
@@ -1087,13 +1513,23 @@ public final class RelicHunterActivity extends WorkActivity {
         if (!pickaxe && PickaxeSupply.cutsStone(ctx.npc()) && blockFor(ctx, site, brush, true)) {
             return WorkTrouble.because(WorkReason.NEEDS_PICKAXE);
         }
-        return WorkTrouble.because(WorkReason.DIG_SITE_DUG_OUT);
+        return WorkTrouble.because(nothingToDig(site));
+    }
+
+    /** Why the pit has no block to dig: without the ground its ladder hangs beside, all of it counts as out of reach. */
+    private static WorkReason nothingToDig(DigSiteBuilding site) {
+        return site.ladderBlocked() ? WorkReason.DIG_SITE_LADDER_BLOCKED : WorkReason.DIG_SITE_DUG_OUT;
     }
 
     /** Whether the pit has a block these tools dig, by the same rules {@link #nextBlock} picks one. */
     private static boolean blockFor(Context ctx, DigSiteBuilding site, boolean brush, boolean pickaxe) {
+        return blockFor(ctx, site, brush, pickaxe, true);
+    }
+
+    /** {@code rung}: false leaves out the ladder's own column. */
+    private static boolean blockFor(Context ctx, DigSiteBuilding site, boolean brush, boolean pickaxe, boolean rung) {
         return DigOrder.next(new DigWorld(ctx.level(), brush, pickaxe), site.pitCells(),
-                withoutSkipped(site.pitCells(), ctx.level().getGameTime()),
+                diggable(site, site.pitCells(), ctx.level().getGameTime(), rung),
                 site.rimY(), DigSites.brushLimitY(ctx.mgr(), site), ctx.npc().getBlockX(), ctx.npc().getBlockZ(),
                 DigWorld.ladder(ctx.level(), site), DigWorld.peopleIn(ctx.level(), site)).isPresent();
     }

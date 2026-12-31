@@ -198,7 +198,9 @@ public final class NewcomerVisit {
             LettersClock.tell(village, level, OpenJobs.villageLine(at != null
                     ? Tr.c("chat.dynamicvillages.letters.watch_at", "%s is at the %s and wants to show you something. Go and have a look!",
                             who.fullName(), at.getDisplayName())
-                    : Tr.c("chat.dynamicvillages.letters.watch", "%s wants to show you something. Go and have a look!", who.fullName())));
+                    : who == Newcomer.DRUID && spot != null && spot.face() != null
+                    ? Tr.c("chat.dynamicvillages.letters.watch_flowers", "%s is at your flowers and wants to show you something. Go and have a look!", who.fullName())
+                    : Tr.c("chat.dynamicvillages.letters.watch_hall", "%s is at the Town Hall and wants to show you something. Go and have a look!", who.fullName())));
         }
         if (phaseTicks % 200 == 60) npc.showBubble(ThoughtIcon.EMOTE_GREETING, true, 60);
         if (watching && phaseTicks >= 30 || phaseTicks >= PATIENCE_TICKS) go(Phase.SHOWING);

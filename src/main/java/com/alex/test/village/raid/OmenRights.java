@@ -24,15 +24,15 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Who may bring a Bad Omen raid on a village. In a village someone owns (claims on), only players its
+ * Who may call the Toller to a village with a Bad Omen. In a village someone owns (claims on), only players its
  * {@link ClaimLock.Act#RAID_OMEN} row allows: the Owner, and Officers and Friends to start with. A passing stranger's
  * Bad Omen does nothing there, even while nobody from the village is online. Operators with
  * {@code /villager claim bypass} and machines pass; {@code /raid omen} is not asked. Server switch:
  * {@link Config#badOmenNeedsRight()}.
  *
- * <p>Two ways in, both covered: our own Bad Omen raid ({@link RaidEvents#onPlayerTick}, a player in the border), and
+ * <p>Two ways in, both covered: our own look at the omen ({@link RaidEvents#onPlayerTick}, a player in the border), and
  * Minecraft's own raid ({@code RaidsOmenRightsMixin}), which a Raid Omen taken just outside the border can start: it
- * centres on the occupied village beds and workstations within 64 blocks, and the village then takes it over.
+ * centres on the occupied village beds and workstations within 64 blocks. On a village of ours it never comes (12-30).
  */
 public final class OmenRights {
     private OmenRights() {}
@@ -64,6 +64,29 @@ public final class OmenRights {
     @Nullable
     public static VillageManager near(ServerLevel level, BlockPos pos) {
         return near(level, pos, village -> village.raids().canTakeOmen(level));
+    }
+
+    /**
+     * The village of ours Minecraft's own raid would have its middle in, too small for the Toller or with raids switched off: no raid there either
+     * (its raiders walk as Minecraft has them, and stood before walls). Null: none, or Minecraft would not raid at all.
+     */
+    @Nullable
+    public static VillageManager under(ServerLevel level, BlockPos pos) {
+        if (level.getServer() == null || level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL || !level.dimensionType().hasRaids()
+                || level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DISABLE_RAIDS)) return null;
+        // As Raids.createOrExtendRaid works out the middle.
+        java.util.List<net.minecraft.world.entity.ai.village.poi.PoiRecord> taken = level.getPoiManager().getInRange(
+                kind -> kind.is(net.minecraft.tags.PoiTypeTags.VILLAGE), pos, VANILLA_REACH,
+                net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.IS_OCCUPIED).toList();
+        double x = 0, y = 0, z = 0;
+        for (net.minecraft.world.entity.ai.village.poi.PoiRecord one : taken) {
+            x += one.getPos().getX();
+            y += one.getPos().getY();
+            z += one.getPos().getZ();
+        }
+        BlockPos middle = taken.isEmpty() ? pos : BlockPos.containing(x / taken.size(), y / taken.size(), z / taken.size());
+        VillageManager village = VillageManagerRegistry.get(level.getServer()).findVillageAt(level, middle);
+        return village == null || VillageManagerRegistry.get(level.getServer()).isVillageInactive(village.getVillageId()) ? null : village;
     }
 
     @Nullable

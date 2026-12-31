@@ -3,8 +3,8 @@ package com.alex.test.village.building;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.ForgeRoomMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.villagers.builder.project.BuildingNames;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -52,7 +52,7 @@ public final class ForgeRoomAccess {
         ForgeRoomMenu.Snapshot snapshot = ForgeRoomMenu.look(village, forge);
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new ForgeRoomMenu(id, inventory, village, forge, snapshot, mayor),
-                Component.literal(forge.getDisplayName())),
+                BuildingNames.of(forge)),
                 buffer -> ForgeRoomMenu.writeOpeningData(buffer, forge, snapshot, mayor));
     }
 }

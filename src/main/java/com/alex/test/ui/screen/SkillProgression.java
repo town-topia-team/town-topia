@@ -2,6 +2,7 @@ package com.alex.test.ui.screen;
 
 import com.alex.test.village.villagers.archer.ArcherBalance;
 import com.alex.test.village.villagers.bard.BardBalance;
+import com.alex.test.village.villagers.builder.BuilderBalance;
 import com.alex.test.village.villagers.butcher.ButcherBalance;
 import com.alex.test.village.villagers.cartographer.CartographerBalance;
 import com.alex.test.village.villagers.cleric.ClericBalance;
@@ -73,6 +74,7 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
             case RELIC_HUNTER -> relicHunter();
             case CARTOGRAPHER -> cartographer();
             case SCULPTOR -> sculptor();
+            case BUILDER -> builder();
             default -> null;
         };
     }
@@ -440,11 +442,11 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
     private static SkillProgression sculptor() {
         return new SkillProgression(List.of(
                 new Milestone(1, "Apprentice", Items.CARVED_PUMPKIN, List.of(
-                        new Unlock(Items.CARVED_PUMPKIN, "Iron and snow golems",
+                        new Unlock(Items.CARVED_PUMPKIN, "Iron, snow and copper golems",
                                 "Makes golems for the village at the Golem Workshop, up to "
                                         + SculptorBalance.golemLimit(1) + " of each kind"),
                         new Unlock(Items.IRON_INGOT, "Mending",
-                                "Hammers iron or pats snow into hurt golems until they are whole again"))),
+                                "Puts iron, snow or copper into hurt golems until they are whole again"))),
                 new Milestone(SculptorBalance.LEVEL_THIRD_GOLEM, "Golem keeper", Items.IRON_BLOCK, List.of(
                         new Unlock(Items.IRON_BLOCK, "A third golem",
                                 "Can care for " + SculptorBalance.golemLimit(SculptorBalance.LEVEL_THIRD_GOLEM)
@@ -467,9 +469,46 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
                         new Stat("Time per golem",
                                 String.format(Locale.ROOT, "%.1f hours", SculptorBalance.makeTicks(level) / 1000f),
                                 "Village hours of work on an iron golem. A snow golem is quicker"),
+                        new Stat("Upgrades for a golem", level < SculptorBalance.LEVEL_UPGRADE ? "None yet" : level < SculptorBalance.LEVEL_SECOND_UPGRADE ? "1" : level < SculptorBalance.LEVEL_COLOSSUS ? "2" : "2 and Colossus",
+                                "The first from level " + SculptorBalance.LEVEL_UPGRADE + ", a second from level " + SculptorBalance.LEVEL_SECOND_UPGRADE + ", a Colossus from level " + SculptorBalance.LEVEL_COLOSSUS),
                         new Stat("Iron to rebuild one", SculptorBalance.rebuildBlocks(level) + " blocks",
                                 "What it takes to put a crumbled iron golem together again")));
     }
+
+    private static SkillProgression builder() {
+        int both = BuilderBalance.BOTH_HANDS_LEVEL, top = BuilderBalance.MAX_LEVEL;
+        return new SkillProgression(List.of(
+                new Milestone(1, "Apprentice", Items.BRICKS, List.of(
+                        new Unlock(Items.BRICKS, "Builds your orders",
+                                "Learns from every block, and more from a finished building"),
+                        new Unlock(Items.CRAFTING_TABLE, "Makes missing blocks",
+                                "Makes blocks the village has run out of, if it has what they are made from"))),
+                new Milestone(25, "Sure Hands", Items.IRON_SHOVEL, List.of(
+                        new Unlock(Items.IRON_SHOVEL, "Sure hands",
+                                "A block takes " + builderSeconds(25) + " seconds instead of " + builderSeconds(1)))),
+                new Milestone(50, "Strong Back", Items.CHEST, List.of(
+                        new Unlock(Items.CHEST, "Strong back",
+                                "Carries " + BuilderBalance.carry(50) + " blocks instead of " + BuilderBalance.carry(1)))),
+                new Milestone(both, "Both Hands Full", Items.BUNDLE, List.of(
+                        new Unlock(Items.BUNDLE, "Both hands full",
+                                "Brings up to " + BuilderBalance.kindsPerTrip(both) + " kinds of block on one trip instead of "
+                                        + BuilderBalance.kindsPerTrip(1)))),
+                new Milestone(top, "Master Builder", Items.GOLDEN_PICKAXE, List.of(
+                        new Unlock(Items.GOLDEN_PICKAXE, "Master Builder", "A block takes "
+                                + builderSeconds(top) + " seconds, a load is " + BuilderBalance.carry(top) + " blocks")))),
+                level -> List.of(
+                        new Stat("Time per block", builderSeconds(level) + " s",
+                                "To set or break one. Some villagers are a little quicker or slower by nature"),
+                        new Stat("Blocks per trip", Integer.toString(BuilderBalance.carry(level)),
+                                "From storage at a time, all kinds together"),
+                        new Stat("Kinds per trip", Integer.toString(BuilderBalance.kindsPerTrip(level)),
+                                "Most kinds of block it brings at a time")));
+    }
+
+    private static String builderSeconds(int level) {
+        return String.format(Locale.ROOT, "%.2f", BuilderBalance.blockTicks(level) / 20.0);
+    }
+
     private static SkillProgression relicHunter() {
         return new SkillProgression(List.of(
                 new Milestone(1, "Apprentice", Items.BRUSH, List.of(
