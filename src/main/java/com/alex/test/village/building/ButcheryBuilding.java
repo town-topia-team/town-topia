@@ -61,7 +61,7 @@ public final class ButcheryBuilding extends Building {
      */
     @Nullable private BlockPos chosenKillSpot;
     private ChoiceTrouble choiceTrouble = ChoiceTrouble.NONE;
-    /** Give-ups the room could help with that pause culls here until the next morning... */
+    /** Give-ups the room could help with, or animals that survived the blows, that pause culls here until the next morning... */
     public static final int PAUSE_GIVE_UPS = 3;
     /** ...when they come within this many ticks (10 minutes). */
     public static final long PAUSE_WINDOW_TICKS = 12_000L;
@@ -241,14 +241,16 @@ public final class ButcheryBuilding extends Building {
      * The {@link #PAUSE_GIVE_UPS}th give-up the room could help with inside
      * {@link #PAUSE_WINDOW_TICKS} pauses culls here for the rest of village day {@code day}
      * (round 3), so animals stop going back and forth between the butcher and the rancher.
+     * As many animals that survived the blows do the same, counted on their own: see {@link #animalsSurvived}.
      * True when this one paused it.
      */
     public boolean noteTrouble(ButcheryTrouble trouble, long day) {
         troubles.addFirst(trouble);
         while (troubles.size() > TROUBLES_KEPT) troubles.removeLast();
-        if (!trouble.kind().roomTrouble() || isPaused(day)) return false;
+        boolean survived = trouble.kind().survived();
+        if (!trouble.kind().roomTrouble() && !survived || isPaused(day)) return false;
         long since = Math.max(countAfter, trouble.gameTime() - PAUSE_WINDOW_TICKS);
-        long count = troubles.stream().filter(t -> t.kind().roomTrouble() && t.gameTime() > since).count();
+        long count = troubles.stream().filter(t -> (survived ? t.kind().survived() : t.kind().roomTrouble()) && t.gameTime() > since).count();
         if (count < PAUSE_GIVE_UPS) return false;
         pausedDay = day;
         countAfter = trouble.gameTime(); // a fresh count once the pause is over
@@ -258,6 +260,15 @@ public final class ButcheryBuilding extends Building {
     /** Whether culls here are paused on village day {@code day}. */
     public boolean isPaused(long day) {
         return pausedDay == day;
+    }
+
+    /**
+     * For a paused Butchery: whether its pause came from animals that survived the blows, not from the room.
+     * Read from its kept give-ups ({@link #recentTroubles}), so the window needs nothing more sent: of
+     * {@link #TROUBLES_KEPT}, only one of the two can be there {@link #PAUSE_GIVE_UPS} times.
+     */
+    public static boolean animalsSurvived(List<ButcheryTrouble> troubles) {
+        return troubles.stream().filter(t -> t.kind().survived()).count() >= PAUSE_GIVE_UPS;
     }
 
     /** "Try again now" in the window: culls here again, and the give-ups so far no longer count. */

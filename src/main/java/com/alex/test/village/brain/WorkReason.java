@@ -194,7 +194,10 @@ public enum WorkReason {
 
     // Delver (docs/features/relic-hunter/2026-12-29-ladder-spot-message.md).
     /** The rim ground beside the top of its pit's ladder is covered or gone: no ladder can hang, so nothing below may be dug. */
-    DIG_SITE_LADDER_BLOCKED(Tone.WAITING, Items.LADDER);
+    DIG_SITE_LADDER_BLOCKED(Tone.WAITING, Items.LADDER),
+
+    /** Butcher: animals kept surviving the blows at the Butchery, so it rests until tomorrow; the room is not at fault. */
+    BUTCHERY_PAUSED_SURVIVED(Tone.STUCK, null);
 
     /** How the villager screen colours it: grey all is well, gold waiting on the player, red something is broken. */
     public enum Tone { DOING, WAITING, STUCK }
