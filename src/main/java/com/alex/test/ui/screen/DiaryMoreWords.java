@@ -411,6 +411,7 @@ final class DiaryMoreWords {
             case NO_FARMLAND -> Tr.s("screen.dynamicvillages.diary.ask.farmland", "Please till some dirt next to water in the village.");
             case WORK_UNREACHABLE -> Tr.s("screen.dynamicvillages.diary.ask.work_reach", "Please check the way to my work: a wall, water, a fence or a missing door?");
             case BUTCHERY_TOO_FAR -> Tr.s("screen.dynamicvillages.diary.ask.butchery_far", "Please build the Butchery closer to the pens.");
+            case BUTCHERY_PAUSED_SURVIVED -> Tr.s("screen.dynamicvillages.diary.ask.butchery_paused_survived", "Please press Try again now on the Butchery token if I should try sooner.");
             case BUTCHERY_PAUSED -> Tr.s("screen.dynamicvillages.diary.ask.butchery_paused", "Please fix the Butchery room, then press Try again now on its token.");
             case MINE_PAUSED -> Tr.s("screen.dynamicvillages.diary.ask.mine_paused", "Please press Resume this mine on its token.");
             case MINE_DUG_OUT -> Tr.s("screen.dynamicvillages.diary.ask.mine_dug_out", "Please make my mine bigger, or set up a new one.");

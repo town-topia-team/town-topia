@@ -29,6 +29,10 @@ public final class ButcherStatus {
     public static final String PAUSED = "Paused: animals kept getting stuck at the Butchery\n"
             + "No more animals go there until tomorrow morning.\n"
             + "Fix the room, then right-click the Butchery token and press Try again now.";
+    /** The same pause, because animals were still alive after the blows: the room is not at fault. */
+    public static final String PAUSED_SURVIVED = "Paused: animals kept surviving the blows\n"
+            + "No more animals go to the Butchery until tomorrow morning. The room is fine.\n"
+            + "To try sooner, right-click the Butchery token and press Try again now.";
     /** The pack has no room for meat and storage will not take what it could bank. */
     public static final String STORAGE_FULL = "Storage is full";
     /** The pack has no room for meat and everything in it is something the butcher keeps. */
@@ -72,6 +76,7 @@ public final class ButcherStatus {
             case NEEDS_CHOPPING_BLOCK -> WorkReason.NO_CHOPPING_BLOCK;
             case TOO_FAR -> WorkReason.BUTCHERY_TOO_FAR;
             case PAUSED -> WorkReason.BUTCHERY_PAUSED;
+            case PAUSED_SURVIVED -> WorkReason.BUTCHERY_PAUSED_SURVIVED;
             case STORAGE_FULL -> WorkReason.STORAGE_FULL;
             case PACK_FULL -> WorkReason.PACK_FULL;
             default -> WorkReason.NO_WORK;

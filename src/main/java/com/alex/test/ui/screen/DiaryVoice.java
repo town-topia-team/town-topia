@@ -1019,7 +1019,7 @@ final class DiaryVoice {
             case WORK_UNREACHABLE -> Trouble.REACH;
             // Nothing is in the way: the pens and the Butchery are only too far apart.
             case BUTCHERY_TOO_FAR -> Trouble.FAR;
-            case BUTCHERY_PAUSED, MINE_PAUSED -> Trouble.PAUSED;
+            case BUTCHERY_PAUSED, BUTCHERY_PAUSED_SURVIVED, MINE_PAUSED -> Trouble.PAUSED;
             case MINE_DUG_OUT -> Trouble.DUG_OUT;
             case STORAGE_FULL -> Trouble.FULL;
             case PACK_FULL -> Trouble.PACK;

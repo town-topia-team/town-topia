@@ -32,6 +32,11 @@ public record ButcheryTrouble(Kind kind, String animal, BlockPos where, Place pl
         public boolean roomTrouble() {
             return roomTrouble;
         }
+
+        /** Struck and still alive: the room is not at fault, but the next animal would likely go the same way. */
+        public boolean survived() {
+            return this == WOULD_NOT_GO_DOWN;
+        }
     }
 
     /** On a room tile, outside within {@link #DOOR_REACH} of the door, or further off on the way. */

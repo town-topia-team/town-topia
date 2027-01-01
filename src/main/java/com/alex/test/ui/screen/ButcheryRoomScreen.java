@@ -453,11 +453,15 @@ public final class ButcheryRoomScreen extends WorkRoomScreen<ButcheryRoomMenu> {
     private int renderRoom(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY, int hoverY) {
         Snapshot room = room();
         if (paused()) {
-            y = drawNote(graphics, Tr.s("screen.dynamicvillages.butchery.note.paused", "%s animals were given up here within %s minutes, so the butcher brings no more until tomorrow morning. Fix what the crosses show, then try again.",
+            boolean survived = ButcheryBuilding.animalsSurvived(room.troubles());
+            y = drawNote(graphics, survived ? Tr.s("screen.dynamicvillages.butchery.note.paused_survived", "%s animals were still alive after the butcher's blows here within %s minutes, so the butcher brings no more until tomorrow morning. The room is not the problem.",
+                    ButcheryBuilding.PAUSE_GIVE_UPS, ButcheryBuilding.PAUSE_WINDOW_TICKS / 1200)
+                    : Tr.s("screen.dynamicvillages.butchery.note.paused", "%s animals were given up here within %s minutes, so the butcher brings no more until tomorrow morning. Fix what the crosses show, then try again.",
                     ButcheryBuilding.PAUSE_GIVE_UPS, ButcheryBuilding.PAUSE_WINDOW_TICKS / 1200), x + 2, y, width - 4, StorageUi.TEXT);
             bigButton(graphics, new ItemStack(Items.LEAD), Tr.s("screen.dynamicvillages.butchery.try_again", "Try again now"), menu.rights().mayChange(), x, y + 3, width, mouseX, hoverY,
                     () -> send(new ButcheryRoomPayloads.TryAgain(menu.frameId())),
-                    buttonWords(Tr.s("screen.dynamicvillages.butchery.try_again.desc", "The butcher takes animals here again right away. Fix the room first, or they may get stuck again.")));
+                    buttonWords(survived ? Tr.s("screen.dynamicvillages.butchery.try_again.desc_survived", "The butcher takes animals here again right away.")
+                            : Tr.s("screen.dynamicvillages.butchery.try_again.desc", "The butcher takes animals here again right away. Fix the room first, or they may get stuck again.")));
             y += BIG_BUTTON_H + 10;
         }
         if (!room.troubles().isEmpty()) y = renderTroubles(graphics, x, y, width) + 5;
@@ -682,7 +686,7 @@ public final class ButcheryRoomScreen extends WorkRoomScreen<ButcheryRoomMenu> {
             case NO_WAY -> Tr.s("screen.dynamicvillages.butchery.fix.no_way", "The butcher found no path here with the animal. Look for iron doors, high steps or water on the way.");
             case FELL_BEHIND -> Tr.s("screen.dynamicvillages.butchery.fix.fell_behind", "The animal fell too far behind on the way. A shorter, flatter path from the Ranch helps.");
             case ROOM_BROKE -> Tr.s("screen.dynamicvillages.butchery.fix.room_broke", "A door, a wall or the chopping block changed while the animal was on its way.");
-            case WOULD_NOT_GO_DOWN -> Tr.s("screen.dynamicvillages.butchery.fix.not_down", "It took too many blows. A better or sharper sword helps.");
+            case WOULD_NOT_GO_DOWN -> Tr.s("screen.dynamicvillages.butchery.fix.not_down", "It was still alive after the blows. A better or sharper sword helps. If it should have died, another mod may be keeping it alive.");
             case CALLED_AWAY -> Tr.s("screen.dynamicvillages.butchery.fix.called_away", "Something more urgent came first, like danger or the alarm bell. Nothing to fix in the room.");
             case PLAYERS_ANIMAL -> Tr.s("screen.dynamicvillages.butchery.fix.players", "It was named or saddled on the way. Pets and rides are never culled.");
         };

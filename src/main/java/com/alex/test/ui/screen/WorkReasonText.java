@@ -97,6 +97,7 @@ final class WorkReasonText {
             case NO_BUTCHERY -> Tr.s("screen.dynamicvillages.why.no_butchery", "Needs a Butchery");
             case NO_CHOPPING_BLOCK -> Tr.s("screen.dynamicvillages.why.no_chopping_block", "Needs a chopping block");
             case BUTCHERY_TOO_FAR -> Tr.s("screen.dynamicvillages.why.butchery_too_far", "Butchery too far from pens");
+            case BUTCHERY_PAUSED_SURVIVED -> Tr.s("screen.dynamicvillages.why.butchery_paused_survived", "Butchery paused today");
             case BUTCHERY_PAUSED -> Tr.s("screen.dynamicvillages.why.butchery_paused", "Butchery paused today");
             case STORAGE_FULL -> Tr.s("screen.dynamicvillages.why.storage_full", "Storage is full");
             case PACK_FULL -> Tr.s("screen.dynamicvillages.why.pack_full", "Pack is full");
@@ -209,6 +210,8 @@ final class WorkReasonText {
                     "The Butchery needs a chopping\nblock inside it. Place one.");
             case BUTCHERY_TOO_FAR -> Tr.lines("screen.dynamicvillages.why.butchery_too_far.fix",
                     "The Butchery is too far from\nthe Ranch. Build one closer\nto the pens.");
+            case BUTCHERY_PAUSED_SURVIVED -> Tr.lines("screen.dynamicvillages.why.butchery_paused_survived.fix",
+                    "Animals kept surviving the blows,\nso none go until tomorrow.\nThe room is fine. To try sooner,\npress Try again now on the\nButchery token.");
             case BUTCHERY_PAUSED -> Tr.lines("screen.dynamicvillages.why.butchery_paused.fix",
                     "Animals kept getting stuck there,\nso none go until tomorrow.\nFix the room, then press Try\nagain now on the Butchery token.");
             case STORAGE_FULL -> Tr.lines("screen.dynamicvillages.why.storage_full.fix",
@@ -420,6 +423,9 @@ final class WorkReasonText {
             };
             case BUTCHERY_TOO_FAR -> new String[] {
                     Tr.s("screen.dynamicvillages.why.butchery_too_far.diary", "The Butchery was too far from the pens to walk the animals."),
+            };
+            case BUTCHERY_PAUSED_SURVIVED -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.butchery_paused_survived.diary", "The animals kept surviving my blows, so the Butchery rests until tomorrow."),
             };
             case BUTCHERY_PAUSED -> new String[] {
                     Tr.s("screen.dynamicvillages.why.butchery_paused.diary", "The animals kept getting stuck, so the Butchery rests until tomorrow."),

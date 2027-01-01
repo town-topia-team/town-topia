@@ -27,6 +27,7 @@ import com.alex.test.village.villagers.butcher.lead.RanchStrays;
 import com.alex.test.village.villagers.butcher.settings.ButcherSettingsSchema;
 import com.alex.test.village.villagers.guard.GuardSwordUtils;
 import com.alex.test.village.villagers.rancher.RanchAnimals;
+import com.alex.test.village.villagers.rancher.RanchButcherKills;
 import com.alex.test.village.villagers.rancher.RanchClaims;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.village.villagers.tools.GetToolActivity;
@@ -41,6 +42,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -105,6 +107,8 @@ public final class ButcherActivity extends WorkActivity {
     private static final int STRIKE_TICKS = VillagerAnimationState.BUTCHER_BLOW_HIT;
     /** Blows without a kill before the butcher gives the animal up. */
     private static final int MAX_BLOWS = 12;
+    /** An animal that keeps coming off its lead under the blows gets it back on this often, then it is given up. */
+    private static final int MAX_RELEADS = 6;
     /** Meat the pack must have room for before a kill: a vanilla roll's worth. */
     private static final int MIN_MEAT_ROOM = 3;
     /** Ticks the drops get to land before the butcher gathers them. */
@@ -208,6 +212,10 @@ public final class ButcherActivity extends WorkActivity {
     @Nullable private ButcherMoves.Stance stance;
     private boolean squaredUp;
     private int blows;
+    /** How often the lead went back on since the first blow ({@link #putBackOn}). */
+    private int releads;
+    /** Went down under the last blow, not counted yet: another mod may bring it back while the drops land ({@link #confirmKill}). */
+    @Nullable private Animal downed;
     /** The last stroke of a kill is still being played, sword in hand, while the drops land. */
     private boolean swordOut;
     /** Ticks the drops get this time: at least {@link #DROP_SETTLE_TICKS}, and the end of that stroke. */
@@ -274,6 +282,7 @@ public final class ButcherActivity extends WorkActivity {
         List<UUID> wanted = new ArrayList<>(2);
         if (target != null && target.isAlive()) wanted.add(target.getUUID());
         if (strandedInside != null && !wanted.contains(strandedInside)) wanted.add(strandedInside);
+        if (downed != null && downed.isAlive()) wanted.add(downed.getUUID());
         for (UUID old : claimed) if (!wanted.contains(old)) RanchClaims.release(old, me);
         for (UUID id : wanted) RanchClaims.claim(id, me, now);
         claimed.clear();
@@ -335,6 +344,7 @@ public final class ButcherActivity extends WorkActivity {
         for (UUID id : claimed) RanchClaims.release(id, me);
         claimed.clear();
         target = null;
+        if (downed != null) confirmKill(ctx);
         // Called away (a raid, a fright) right after a kill: what lies at its feet comes along, nobody comes back for it.
         if (state == State.COLLECT && dropsAt != null && ctx.npc().isAlive()) {
             for (ItemEntity drop : dropsInReach(ctx)) take(ctx, drop);
@@ -910,6 +920,7 @@ public final class ButcherActivity extends WorkActivity {
             return goDeposit(ctx);
         }
         blows = 0;
+        releads = 0;
         actTimer = 0;
         endMoves(ctx);
         // It stands from here on: no last footsteps to follow while it is put in its place.
@@ -944,11 +955,19 @@ public final class ButcherActivity extends WorkActivity {
     private Status tickKill(Context ctx) {
         // Down between blows (it burned): the kill is still the butcher's.
         if (target != null && blows > 0 && target.isDeadOrDying()) return onKilled(ctx, target);
-        if (target == null || !target.isAlive() || !LedAnimals.isLedBy(target, ctx.npc())) {
+        // Another mod took the lead off under the blow: back on, and the next blow goes on from here.
+        if ((target == null || !LedAnimals.isLedBy(target, ctx.npc())) && !putBackOn(ctx)) {
             leading = false;
             actTimer = 0;
             closeDoorways(ctx);
             showNothing(ctx);
+            // Hit, alive and not on the lead again: a give-up like any other.
+            if (target != null && target.isAlive() && blows > 0) {
+                if (isPlayersAnimal(target)) abandonLead(ctx, Kind.PLAYERS_ANIMAL, name(target) + whyPlayers(target));
+                else if (heldByOther(ctx, target)) abandonLead(ctx, Kind.PLAYERS_ANIMAL, "somebody else has " + name(target) + " now");
+                else abandonLead(ctx, Kind.WOULD_NOT_GO_DOWN, name(target) + " survived the blow and came off its lead");
+                return Status.RUNNING;
+            }
             // Still alive at the block with no lead on it: its pen takes it back.
             if (target != null) letGoToPen(ctx, ranch, target);
             dropTarget(ctx, "lost the animal at the block");
@@ -984,6 +1003,35 @@ public final class ButcherActivity extends WorkActivity {
     }
 
     /**
+     * The lead came off an animal that was hit and lives: on again, as long as it stands in reach, nobody else has it
+     * and it was not put back on {@link #MAX_RELEADS} times already. The blows so far still count.
+     */
+    private boolean putBackOn(Context ctx) {
+        Animal animal = target;
+        if (animal == null || !animal.isAlive() || blows == 0 || releads >= MAX_RELEADS) return false;
+        if (ctx.npc().distanceToSqr(animal) > REACH_SQ || isPlayersAnimal(animal) || heldByOther(ctx, animal)) return false;
+        // Still tied to him, only not led any more: a new lead goes on a free animal.
+        if (animal.getLeashHolder() == ctx.npc()) animal.dropLeash(true, false);
+        if (!LedAnimals.start(animal, ctx.npc())) return false;
+        releads++;
+        // It stands, as at the start of the kill.
+        LeadWalk walk = LedAnimals.trailOf(animal);
+        if (walk != null) walk.restartFrom(ctx.npc().position());
+        return true;
+    }
+
+    /** On somebody else's lead, a player's or another villager's, or another villager is busy with it. */
+    private static boolean heldByOther(Context ctx, Animal animal) {
+        if (LedAnimals.isLed(animal) && !LedAnimals.isLedBy(animal, ctx.npc())) return true;
+        if (RanchClaims.isClaimedByOther(animal.getUUID(), ctx.npc().getUUID(), ctx.level().getGameTime())) return true;
+        if (animal.isLeashed()) return animal.getLeashHolder() != ctx.npc();
+        // Its data was just loaded anew (a command changed it): who holds it is only known by id until its next tick.
+        Leashable.LeashData rope = animal.getLeashData();
+        return rope != null && rope.delayedLeashInfo != null
+                && !rope.delayedLeashInfo.left().filter(ctx.npc().getUUID()::equals).isPresent();
+    }
+
+    /**
      * One blow, the vanilla way: the sword's damage (Sharpness counted) as a
      * mob's attack, a critical from Clean Kill, Fire Aspect setting it alight
      * first so the meat comes off cooked. True when it went down.
@@ -1012,7 +1060,7 @@ public final class ButcherActivity extends WorkActivity {
         return animal.isDeadOrDying();
     }
 
-    /** It went down: the vanilla death has dropped its loot; gather it. */
+    /** It went down: the vanilla death has dropped its loot; gather it. It counts once the drops have landed ({@link #confirmKill}). */
     private Status onKilled(Context ctx, Animal animal) {
         if (LedAnimals.isLedBy(animal, ctx.npc())) LedAnimals.release(animal, "killed");
         leading = false;
@@ -1026,8 +1074,7 @@ public final class ButcherActivity extends WorkActivity {
         }
         closeDoorways(ctx);
         target = null;
-        workedThisSession = true;
-        culledThisSession++;
+        downed = animal;
         killNote = name(animal) + " (lvl " + skillLevel(ctx) + ", " + blows
                 + (blows == 1 ? " blow)" : " blows)");
         haul.clear();
@@ -1036,11 +1083,32 @@ public final class ButcherActivity extends WorkActivity {
         dropsAt = animal.blockPosition();
         ctx.npc().getBrainData().putLong(TAG_DROPS_AT, dropsAt.asLong());
         ctx.npc().getBrainData().putLong(TAG_DROPS_SINCE, ctx.level().getGameTime());
-        ctx.brain().onButcherKill(ctx);
-        beginCollect(ctx, "killed " + killNote + ", gathering the drops");
+        beginCollect(ctx, killNote + " went down, gathering the drops");
         swordOut = true;
         settleFor = Math.max(DROP_SETTLE_TICKS, strokeLeft);
         return Status.RUNNING;
+    }
+
+    /**
+     * The drops have had time to land (or the shift ended first): the animal that went down counts as
+     * killed if it is still dead or gone. One that is alive again was brought back by another mod: a
+     * give-up, and no kill. False then.
+     */
+    private boolean confirmKill(Context ctx) {
+        Animal animal = downed;
+        downed = null;
+        if (animal.isAlive()) {
+            gathered(ctx);
+            target = animal;
+            abandonLead(ctx, Kind.WOULD_NOT_GO_DOWN, name(animal) + " went down and got up again");
+            return false;
+        }
+        workedThisSession = true;
+        culledThisSession++;
+        ctx.brain().onButcherKill(ctx);
+        if (ctx.level() instanceof ServerLevel level) RanchButcherKills.note(level, ctx.npc(), animal);
+        diary(ctx, "BUTCHER killed " + killNote);
+        return true;
     }
 
     private void beginCollect(Context ctx, String why) {
@@ -1072,6 +1140,7 @@ public final class ButcherActivity extends WorkActivity {
             ctx.model().holdStillForCare();
             return Status.RUNNING;
         }
+        if (downed != null && !confirmKill(ctx)) return Status.RUNNING;
         if (swordOut) {
             endMoves(ctx);
             showNothing(ctx);
@@ -1780,6 +1849,7 @@ public final class ButcherActivity extends WorkActivity {
         boolean anyButchery = false;
         boolean anyChop = false;
         boolean pausedNear = false;
+        boolean roomPaused = false;
         double bestDist = Double.MAX_VALUE;
         BlockPos gate = ranch.getGatePos();
         long day = today(ctx);
@@ -1791,6 +1861,7 @@ public final class ButcherActivity extends WorkActivity {
             double dist = Math.sqrt(candidate.killSpot().distSqr(gate));
             if (candidate.isPaused(day)) {
                 pausedNear |= dist <= MAX_BUTCHERY_DIST;
+                roomPaused |= dist <= MAX_BUTCHERY_DIST && !ButcheryBuilding.animalsSurvived(candidate.recentTroubles());
                 continue;
             }
             if (dist < bestDist) {
@@ -1800,7 +1871,8 @@ public final class ButcherActivity extends WorkActivity {
         }
         if (!anyButchery) return new Place(null, ButcherStatus.NEEDS_BUTCHERY);
         if (!anyChop) return new Place(null, ButcherStatus.NEEDS_CHOPPING_BLOCK);
-        if (bestDist > MAX_BUTCHERY_DIST) return new Place(null, pausedNear ? ButcherStatus.PAUSED : ButcherStatus.TOO_FAR);
+        if (bestDist > MAX_BUTCHERY_DIST) return new Place(null, !pausedNear ? ButcherStatus.TOO_FAR
+                : roomPaused ? ButcherStatus.PAUSED : ButcherStatus.PAUSED_SURVIVED);
         return new Place(best, null);
     }
 
